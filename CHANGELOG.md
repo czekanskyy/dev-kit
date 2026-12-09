@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.4.1
 
 - Guard: `npx`, `bunx`, `npm exec` and `bun x` no longer ask when the package is a bare name already
   installed in a `node_modules` on the way up from the working directory (for example
