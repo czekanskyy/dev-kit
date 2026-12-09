@@ -1327,13 +1327,53 @@ function evalNetwork(cmd, ctx, state, out) {
   }
 }
 
-function evalPackages(cmd, out) {
+// Options of npx, bunx and npm exec that take a value, and options that name the package to run explicitly.
+const RUNNER_VALUE_OPTS = new Set(['--cwd', '--registry', '--cache', '--userconfig', '--loglevel', '--prefix', '-w', '--workspace']);
+const RUNNER_PACKAGE_OPTS = new Set(['-p', '--package', '-c', '--call']);
+const PLAIN_PACKAGE_RE = /^(?:@[a-z0-9][\w.-]*\/)?[a-z0-9][\w.-]*$/i;
+
+/** The package an npx, bunx or npm exec call would run, or null when it is named through an option. */
+function runnerTarget(words) {
+  for (let k = 0; k < words.length; k++) {
+    const a = words[k];
+    if (a === '--') return words[k + 1] ?? null;
+    if (RUNNER_PACKAGE_OPTS.has(a.split('=')[0])) return null;
+    if (a.startsWith('-')) {
+      if (!a.includes('=') && RUNNER_VALUE_OPTS.has(a)) k++;
+      continue;
+    }
+    return a;
+  }
+  return null;
+}
+
+/**
+ * True when `spec` is a bare package or bin name (no version, path or URL) already installed in a
+ * node_modules on the way up from cwd: npx, bunx and npm exec run it from there without downloading.
+ */
+export function isLocalPackage(spec, cwd) {
+  if (!spec || !PLAIN_PACKAGE_RE.test(spec) || !cwd || cwd === '/unknown-directory') return false;
+  let dir = path.resolve(cwd);
+  for (;;) {
+    const nm = path.join(dir, 'node_modules');
+    if (fs.existsSync(path.join(nm, spec, 'package.json'))) return true;
+    if (!spec.startsWith('@') && ['', '.cmd', '.exe', '.ps1'].some((ext) => fs.existsSync(path.join(nm, '.bin', spec + ext)))) return true;
+    const parent = path.dirname(dir);
+    if (parent === dir) return false;
+    dir = parent;
+  }
+}
+
+function evalPackages(cmd, state, out) {
   const argv = cmd.argv;
   const b = baseName(argv[0]);
   const ask = (reason) => out.push({ decision: 'ask', reason: `${reason} Dependency changes need the user's approval.` });
+  const local = (words) => isLocalPackage(runnerTarget(words), state.cwd);
   if (b === 'npx' || b === 'bunx' || b === 'pnpx') {
     if (b === 'npx' && (argv.includes('--no-install') || argv.includes('--no'))) return;
-    ask(`${b} ${argv.slice(1).join(' ')} may download and run a package.`);
+    // pnpx is pnpm dlx: it always fetches, even when the package is installed.
+    if (b !== 'pnpx' && local(argv.slice(1))) return;
+    ask(`${b} ${argv.slice(1).join(' ')} may download and run a package (it is not installed in node_modules).`);
     return;
   }
   if (!PACKAGE_MANAGERS.has(b)) return;
@@ -1359,8 +1399,9 @@ function evalPackages(cmd, out) {
   const rest = positionals;
   const line = argv.slice(1).join(' ');
   if (sub === 'dlx') return ask(`${b} ${line} downloads and runs a package.`);
-  if (sub === 'exec' && b === 'npm' && !argv.includes('--no-install') && !argv.includes('--no')) return ask(`npm ${line} may download and run a package.`);
-  if (sub === 'x' && b === 'bun') return ask(`bun ${line} may download and run a package.`);
+  const afterSub = () => argv.slice(argv.indexOf(sub, 1) + 1);
+  if (sub === 'exec' && b === 'npm' && !argv.includes('--no-install') && !argv.includes('--no') && !local(afterSub())) return ask(`npm ${line} may download and run a package (it is not installed in node_modules).`);
+  if (sub === 'x' && b === 'bun' && !local(afterSub())) return ask(`bun ${line} may download and run a package (it is not installed in node_modules).`);
   if (PKG_CHANGE.has(sub)) return ask(`${b} ${line} changes dependencies.`);
   if (['install', 'i', 'in', 'isntall'].includes(sub) && rest.length) return ask(`${b} ${line} adds packages.`);
   if (sub === 'audit' && rest[0] === 'fix') return ask(`${b} audit fix changes dependency versions.`);
@@ -1461,7 +1502,7 @@ export function evaluateBash(command, ctxOpts = {}) {
       evalRemoval(cmd, ctx, state, out);
       evalData(cmd, ctx, state, out, cmds);
       evalNetwork(cmd, ctx, state, out);
-      evalPackages(cmd, out);
+      evalPackages(cmd, state, out);
       evalClaudeConfig(cmd, ctx, state, out);
       if (ctx.scopeProtected) evalAgentScope(cmd, ctx, state, out);
       evalCustom(cmd, ctx, out);

