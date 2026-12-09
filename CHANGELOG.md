@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- Guard: `npx`, `bunx`, `npm exec` and `bun x` no longer ask when the package is a bare name already
+  installed in a `node_modules` on the way up from the working directory (for example
+  `bunx vitest run`). A version (`vitest@3`), a path, `-p`/`--package` or `pnpx` still ask.
+
 ## 0.4.0
 
 Night mode: a planned, time-boxed, unattended run that asks nothing and defers what gets stuck.
