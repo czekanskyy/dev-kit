@@ -94,12 +94,13 @@ up on Windows, so leftovers such as scratch databases must be swept by the next 
 Ctrl+C (or `SIGTERM`) during a parallel run: nothing new starts, the signal is passed on to the
 running steps (on Windows the console already delivers Ctrl+C to them), steps still running 5 seconds
 later are killed, and only then does the gate exit and release its lock. A second Ctrl+C kills them
-at once. No result file is written.
+at once, and the gate still waits for them to end. No result file is written.
 
 Known limit on Windows: the tree is found from the step's shell. A process that outlives that shell
-(a background server started by a step whose shell already exited) is not stopped; the gate stops
-waiting for its output after 8 seconds. On macOS and Linux it stays in the step's process group and
-is stopped with it.
+is not stopped: a background server started by a step whose shell already exited (the gate stops
+waiting for its output after 8 seconds), or a worker that ignores Ctrl+C after its shell ended, as in
+a sequential run. On macOS and Linux such processes stay in the step's process group and are stopped
+with it.
 
 Trade-off: parallel steps share CPU, memory and disk, so each one runs slower than alone. Pick
 `maxParallel` so the critical path (the longest chain of barriers plus the longest step or lock

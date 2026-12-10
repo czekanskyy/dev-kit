@@ -384,7 +384,8 @@ async function runSequential(steps, { log }) {
  * process trees; they are reported as stopped, not failed. Results come back in config order.
  * SIGINT/SIGTERM to the gate: nothing new starts, the signal is passed on (POSIX; a Windows console
  * already delivers Ctrl+C to every process), steps still running after KILL_GRACE_MS are killed, and
- * only then does the gate exit (and release its lock). A second signal kills them at once.
+ * only then does the gate exit (and release its lock). A second signal kills them at once; the gate
+ * still waits for them to close.
  */
 export async function runConcurrent(steps, { maxParallel, log, group = process.platform !== 'win32' }) {
   const results = steps.map((s) => (s.skip ? { name: s.name, run: s.run, skipped: s.skip } : null));
@@ -406,8 +407,10 @@ export async function runConcurrent(steps, { maxParallel, log, group = process.p
   let graceTimer = null;
   const onSignal = (sig) => {
     if (interrupted) {
+      // Kill now, but still wait for the steps to close before exiting and releasing the lock.
+      clearTimeout(graceTimer);
       forward('SIGKILL');
-      process.exit(interrupted === 'SIGINT' ? 130 : 143);
+      return;
     }
     interrupted = sig;
     log(`gate: ${sig} received, stopping the running steps`);

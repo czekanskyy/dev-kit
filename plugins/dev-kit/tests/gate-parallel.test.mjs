@@ -315,6 +315,24 @@ describe('gate parallel: interrupt', () => {
     assert.match(out, /STOP deaf1 .*\(the gate was interrupted\)/);
     assert.match(out, /interrupted by SIGINT; no result written/);
   });
+  test('a second SIGINT kills at once and the gate still waits for the steps to end', { skip: process.platform === 'win32' && 'POSIX only' }, async () => {
+    const m = newMarks();
+    const root = repoWith({ maxParallel: 2, exclusive: false, steps: [step(m, 'deaf1', 30000, { extra: 'grandchild,deaf', keys: { parallel: true } }), step(m, 'deaf2', 30000, { extra: 'grandchild,deaf', keys: { parallel: true } })] });
+    const { spawn } = await import('node:child_process');
+    const child = spawn(process.execPath, [path.join(SCRIPTS, 'gate.mjs'), '--base', 'HEAD', '--tier', 'T2'], { cwd: root, stdio: 'ignore' });
+    const exited = new Promise((res) => child.on('exit', (code) => res(code)));
+    const grandchildFile = (n) => path.join(m, `${n}.grandchild`);
+    const deadline = Date.now() + 10000;
+    while (!(fs.existsSync(grandchildFile('deaf1')) && fs.existsSync(grandchildFile('deaf2'))) && Date.now() < deadline) await new Promise((res) => setTimeout(res, 50));
+    const t0 = Date.now();
+    child.kill('SIGINT');
+    await new Promise((res) => setTimeout(res, 300));
+    child.kill('SIGINT');
+    assert.equal(await exited, 130);
+    const took = Date.now() - t0;
+    assert.ok(took < 3000, `second SIGINT did not kill at once (${took}ms)`);
+    for (const n of ['deaf1', 'deaf2']) assert.equal(alive(Number(fs.readFileSync(grandchildFile(n), 'utf8'))), false, `grandchild of ${n} outlived the gate`);
+  });
 });
 
 describe('gate parallel: reporting', () => {
