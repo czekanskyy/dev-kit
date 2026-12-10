@@ -91,6 +91,16 @@ and Linux, `SIGKILL` 5 seconds later). Stopped steps show as `STOP ... (another 
 are not failures, and the status names the step that failed. A stopped step gets no chance to clean
 up on Windows, so leftovers such as scratch databases must be swept by the next run.
 
+Ctrl+C (or `SIGTERM`) during a parallel run: nothing new starts, the signal is passed on to the
+running steps (on Windows the console already delivers Ctrl+C to them), steps still running 5 seconds
+later are killed, and only then does the gate exit and release its lock. A second Ctrl+C kills them
+at once. No result file is written.
+
+Known limit on Windows: the tree is found from the step's shell. A process that outlives that shell
+(a background server started by a step whose shell already exited) is not stopped; the gate stops
+waiting for its output after 8 seconds. On macOS and Linux it stays in the step's process group and
+is stopped with it.
+
 Trade-off: parallel steps share CPU, memory and disk, so each one runs slower than alone. Pick
 `maxParallel` so the critical path (the longest chain of barriers plus the longest step or lock
 chain in each block) shrinks without running out of memory; 2 to 4 suits most machines.

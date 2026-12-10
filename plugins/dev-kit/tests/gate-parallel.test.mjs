@@ -26,8 +26,11 @@ import { spawn } from 'node:child_process';
 const [marks, name, ms, code = '0', extra = ''] = process.argv.slice(2);
 const start = Date.now();
 fs.writeFileSync(path.join(marks, name + '.start'), String(start));
-if (extra === 'grandchild') {
-  const c = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { stdio: 'inherit' });
+const extras = extra.split(',');
+const deaf = "process.on('SIGINT', () => {}); process.on('SIGTERM', () => {});";
+if (extras.includes('deaf')) eval(deaf);
+if (extras.includes('grandchild')) {
+  const c = spawn(process.execPath, ['-e', (extras.includes('deaf') ? deaf : '') + 'setInterval(() => {}, 1000)'], { stdio: 'inherit' });
   fs.writeFileSync(path.join(marks, name + '.grandchild'), String(c.pid));
 }
 console.log('output of ' + name);
@@ -211,15 +214,18 @@ describe('gate parallel: concurrency', () => {
     const m = newMarks();
     const heavy = { keys: { parallel: true, locks: ['heavy'] } };
     const both = { keys: { parallel: true, locks: ['other', 'heavy'] } };
+    const other = { keys: { parallel: true, locks: ['other'] } };
     const root = repoWith({
       maxParallel: 3,
-      steps: [step(m, 'h1', 700, heavy), step(m, 'h2', 100, both), step(m, 'light', 600, { keys: { parallel: true } }), step(m, 'h3', 100, heavy)],
+      steps: [step(m, 'h1', 700, heavy), step(m, 'h2', 100, both), step(m, 'light', 600, { keys: { parallel: true } }), step(m, 'o', 100, other), step(m, 'h3', 100, heavy)],
     });
     const r = await gateIn(root);
     assert.equal(r.code, 0, r.text);
-    const [h1, h2, light, h3] = ['h1', 'h2', 'light', 'h3'].map((n) => interval(m, n));
+    const [h1, h2, light, o, h3] = ['h1', 'h2', 'light', 'o', 'h3'].map((n) => interval(m, n));
     assert.ok(h1.end <= h2.start, 'h2 started before h1 finished');
     assert.ok(h2.end <= h3.start, 'h3 overtook h2');
+    // o's lock is free while h2 waits for h1, but h2 wants it too and comes first.
+    assert.ok(h2.end <= o.start, 'o overtook h2 on the shared lock "other"');
     assert.equal(maxOverlap([h1, light]), 2, 'light did not run next to h1');
   });
 });
@@ -286,6 +292,28 @@ describe('gate parallel: interrupt', () => {
       while (alive(gc) && Date.now() < until) await new Promise((res) => setTimeout(res, 50));
       assert.equal(alive(gc), false, `grandchild of ${n} still running`);
     }
+  });
+  test('steps that ignore the signal are killed after the grace period, before the gate exits', { skip: process.platform === 'win32' && 'POSIX only' }, async () => {
+    const m = newMarks();
+    const root = repoWith({ maxParallel: 2, exclusive: false, steps: [step(m, 'deaf1', 30000, { extra: 'grandchild,deaf', keys: { parallel: true } }), step(m, 'deaf2', 30000, { extra: 'grandchild,deaf', keys: { parallel: true } })] });
+    const { spawn } = await import('node:child_process');
+    let out = '';
+    const child = spawn(process.execPath, [path.join(SCRIPTS, 'gate.mjs'), '--base', 'HEAD', '--tier', 'T2'], { cwd: root, stdio: ['ignore', 'pipe', 'pipe'] });
+    child.stdout.on('data', (d) => (out += d));
+    const exited = new Promise((res) => child.on('exit', (code) => res(code)));
+    const grandchildFile = (n) => path.join(m, `${n}.grandchild`);
+    const deadline = Date.now() + 10000;
+    while (!(fs.existsSync(grandchildFile('deaf1')) && fs.existsSync(grandchildFile('deaf2'))) && Date.now() < deadline) await new Promise((res) => setTimeout(res, 50));
+    const t0 = Date.now();
+    child.kill('SIGINT');
+    assert.equal(await exited, 130);
+    const took = Date.now() - t0;
+    assert.ok(took >= 4000 && took < 15000, `exited after ${took}ms`);
+    // Checked right at exit, without waiting: the gate must not leave before its steps are gone.
+    for (const n of ['deaf1', 'deaf2']) assert.equal(alive(Number(fs.readFileSync(grandchildFile(n), 'utf8'))), false, `grandchild of ${n} outlived the gate`);
+    assert.match(out, /SIGINT received, stopping the running steps/);
+    assert.match(out, /STOP deaf1 .*\(the gate was interrupted\)/);
+    assert.match(out, /interrupted by SIGINT; no result written/);
   });
 });
 

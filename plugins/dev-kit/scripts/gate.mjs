@@ -305,6 +305,7 @@ function startStep(step, { group = false } = {}) {
       if (settled) return;
       handle.killed = true;
       killTree(child.pid, { signal: sig });
+      if (child.exitCode !== null || child.signalCode !== null) armDrain();
     };
   });
   return handle;
@@ -377,10 +378,13 @@ async function runSequential(steps, { log }) {
 /**
  * Concurrent runner. Steps start in config order. A barrier (a step without `parallel`) starts only
  * when nothing runs and every earlier step is done, and nothing starts while it runs. Parallel steps
- * start while fewer than maxParallel steps run and none of their `locks` is held by a running step;
- * a step that waits for a lock lets later steps of the same block go first.
+ * start while fewer than maxParallel steps run and none of their `locks` is held by a running step
+ * or wanted by an earlier step that still waits; other later steps of the block may go first.
  * Fail-fast: after the first failure nothing new starts and the running steps are stopped with their
  * process trees; they are reported as stopped, not failed. Results come back in config order.
+ * SIGINT/SIGTERM to the gate: nothing new starts, the signal is passed on (POSIX; a Windows console
+ * already delivers Ctrl+C to every process), steps still running after KILL_GRACE_MS are killed, and
+ * only then does the gate exit (and release its lock). A second signal kills them at once.
  */
 export async function runConcurrent(steps, { maxParallel, log, group = process.platform !== 'win32' }) {
   const results = steps.map((s) => (s.skip ? { name: s.name, run: s.run, skipped: s.skip } : null));
@@ -397,9 +401,19 @@ export async function runConcurrent(steps, { maxParallel, log, group = process.p
     for (const h of running.values()) h.signal?.(sig);
   };
   const onExit = () => forward('SIGTERM');
+  let interrupted = null;
+  let wake = () => {};
+  let graceTimer = null;
   const onSignal = (sig) => {
-    forward(sig);
-    process.exit(sig === 'SIGINT' ? 130 : 143);
+    if (interrupted) {
+      forward('SIGKILL');
+      process.exit(interrupted === 'SIGINT' ? 130 : 143);
+    }
+    interrupted = sig;
+    log(`gate: ${sig} received, stopping the running steps`);
+    if (process.platform !== 'win32') forward(sig);
+    graceTimer = setTimeout(() => forward('SIGKILL'), KILL_GRACE_MS);
+    wake();
   };
   process.on('exit', onExit);
   process.on('SIGINT', onSignal);
@@ -417,9 +431,10 @@ export async function runConcurrent(steps, { maxParallel, log, group = process.p
           if (r.ok) {
             results[i] = { name: s.name, run: s.run, ok: true, seconds };
             log(`PASS ${s.name} ${r.seconds.toFixed(1)}s`);
-          } else if (h.killed) {
-            results[i] = { name: s.name, run: s.run, stopped: 'another step failed', seconds };
-            log(`STOP ${s.name} ${r.seconds.toFixed(1)}s (another step failed)`);
+          } else if (h.killed || interrupted) {
+            const reason = interrupted ? 'the gate was interrupted' : 'another step failed';
+            results[i] = { name: s.name, run: s.run, stopped: reason, seconds };
+            log(`STOP ${s.name} ${r.seconds.toFixed(1)}s (${reason})`);
           } else {
             results[i] = { name: s.name, run: s.run, ok: false, seconds };
             log(`FAIL ${s.name} ${r.seconds.toFixed(1)}s`);
@@ -433,8 +448,10 @@ export async function runConcurrent(steps, { maxParallel, log, group = process.p
         });
       };
       const pump = () => {
-        if (failedAt === null) {
+        if (failedAt === null && !interrupted) {
           const barrierRunning = [...running.keys()].some((j) => !steps[j].parallel);
+          // Locks of earlier steps that still wait: a later step must not overtake them on a shared lock.
+          const wanted = new Set();
           for (let k = 0; k < pending.length && running.size < maxParallel && !barrierRunning; ) {
             const i = pending[k];
             const s = steps[i];
@@ -446,7 +463,8 @@ export async function runConcurrent(steps, { maxParallel, log, group = process.p
               break;
             }
             const held = new Set([...running.keys()].flatMap((j) => steps[j].locks));
-            if (s.locks.some((l) => held.has(l))) {
+            if (s.locks.some((l) => held.has(l) || wanted.has(l))) {
+              for (const l of s.locks) wanted.add(l);
               k++;
               continue;
             }
@@ -456,12 +474,18 @@ export async function runConcurrent(steps, { maxParallel, log, group = process.p
         }
         if (running.size === 0) resolveAll();
       };
+      wake = pump;
       pump();
     });
   } finally {
+    clearTimeout(graceTimer);
     process.off('exit', onExit);
     process.off('SIGINT', onSignal);
     process.off('SIGTERM', onSignal);
+  }
+  if (interrupted) {
+    log(`gate: interrupted by ${interrupted}; no result written`);
+    process.exit(interrupted === 'SIGINT' ? 130 : 143);
   }
 
   for (const i of pending) {

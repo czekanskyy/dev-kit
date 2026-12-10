@@ -15,6 +15,8 @@ Parallel gate steps.
 - Fail-fast in parallel blocks: after the first failure nothing new starts and the running steps are
   stopped with their whole process tree (`taskkill /T /F` on Windows, the step's process group on
   macOS and Linux). They are reported as `STOP ... (another step failed)`, not as failures.
+- Ctrl+C or `SIGTERM` during a parallel run passes the signal on to the steps, kills what still runs
+  after 5 seconds and only then exits and releases the gate lock.
 - Output stays buffered per step. With parallel steps the gate also prints a summary in config order
   and the wall-clock time; `--dry-run` shows the parallel blocks and locks.
 - A config without the new keys runs exactly as before: in order, with the same output and status.
