@@ -61,6 +61,40 @@ whenever the diff matches or the tier is at least that tier (also for subproject
 overrides the "diff does not touch the subproject" skip). Only one gate runs at a time on a machine
 (`gate.exclusive`), so two builds never compete.
 
+### Parallel steps
+
+By default the steps run one after another. To run independent steps at the same time:
+
+- `gate.maxParallel` (default `1`): the most steps running at once. `--max-parallel <n>` overrides it
+  for one run (`--max-parallel 1` runs the gate in order again).
+- `"parallel": true` on a step (in `gate.steps` or a subproject `gate`): the step may run next to the
+  neighbouring parallel steps. Consecutive parallel steps form a block. A step without it is a
+  barrier: it starts only after every earlier step finished, and nothing after it starts until it
+  finished. So `install`, then `build:packages`, then a parallel block is written as two plain steps
+  followed by parallel ones. Skipped steps (`when`, `minTier`, untouched subproject, `--only`) take no
+  part and never split a block. Subproject steps come after `gate.steps`, so they join the block when
+  the last steps of `gate.steps` are parallel.
+- `"locks": ["name", ...]` on a parallel step: steps that share a lock never overlap and start in
+  config order. Use it for steps that compete for one resource (two jobs with a 4 GB heap, a build
+  and a type check that both read its output directory) and to order steps inside a block (the build
+  before the visual tests that serve it). Other steps fill the free slots meanwhile.
+
+Each step's output stays buffered, so nothing interleaves. `PASS`/`FAIL` lines are printed as steps
+finish; at the end the gate repeats every step in config order with its real duration, and prints
+the wall-clock time next to the sum of the step times. The result file and the commit status list
+the steps in config order. `--dry-run` marks each step `[alone]` or `[parallel block N]`, with its
+locks.
+
+Fail-fast: after the first failure no new step starts and the running ones are stopped with their
+whole process tree (`taskkill /T /F` on Windows, a `SIGTERM` to the step's process group on macOS
+and Linux, `SIGKILL` 5 seconds later). Stopped steps show as `STOP ... (another step failed)`; they
+are not failures, and the status names the step that failed. A stopped step gets no chance to clean
+up on Windows, so leftovers such as scratch databases must be swept by the next run.
+
+Trade-off: parallel steps share CPU, memory and disk, so each one runs slower than alone. Pick
+`maxParallel` so the critical path (the longest chain of barriers plus the longest step or lock
+chain in each block) shrinks without running out of memory; 2 to 4 suits most machines.
+
 On success it posts a commit status (`gate.statusContext`, default `local-gate`) on the tested SHA.
 The merge hook requires that status to be green **on the PR head** and the branch to contain the
 current `<integration>`. So what lands on the integration branch is exactly what was tested, and

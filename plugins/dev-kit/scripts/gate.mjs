@@ -1,9 +1,9 @@
 #!/usr/bin/env node
 // The local merge gate.
-// Usage: node gate.mjs [--tier T0..T3] [--base <ref>] [--post-status] [--only <stepName>] [--dry-run]
+// Usage: node gate.mjs [--tier T0..T3] [--base <ref>] [--post-status] [--only <stepName>] [--max-parallel <n>] [--dry-run]
 
 import { randomBytes } from 'node:crypto';
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -23,11 +23,22 @@ import { isMain } from './lib/hook.mjs';
 
 const TIERS = ['T0', 'T1', 'T2', 'T3'];
 const TAIL_LINES = 60;
+/** POSIX: time between SIGTERM and SIGKILL for a step stopped by fail-fast. */
+export const KILL_GRACE_MS = 5000;
+/** Time a stopped step's output pipes may stay open after its shell exited (a grandchild holding them). */
+export const KILL_DRAIN_MS = 8000;
+
+function concurrency(obj) {
+  return {
+    parallel: obj.parallel === true,
+    locks: Array.isArray(obj.locks) ? obj.locks.filter((l) => typeof l === 'string' && l) : [],
+  };
+}
 
 /**
  * Selects the gate steps to run.
  * changedFiles: array of repo-relative paths, or null when unknown (then every `when` step and subproject runs).
- * Returns [{name, run, cwd, env, skip}] where skip is a reason string or null.
+ * Returns [{name, run, cwd, env, parallel, locks, skip}] where skip is a reason string or null.
  */
 export function resolveSteps({ config, repoRoot, changedFiles, tier = 'T3', only }) {
   const tierIdx = TIERS.indexOf(tier);
@@ -48,7 +59,7 @@ export function resolveSteps({ config, repoRoot, changedFiles, tier = 'T3', only
       if (!scoped.some((f) => anyGlob(obj.when, f, { root: scope ? path.join(root, scope) : root }))) skip = 'diff does not touch its paths';
     }
     if (!skip && only && name !== only && obj.name !== only && obj.run !== only) skip = 'not selected by --only';
-    steps.push({ name, run, cwd, env: obj.env ?? {}, skip });
+    steps.push({ name, run, cwd, env: obj.env ?? {}, ...concurrency(obj), skip });
   };
 
   for (const s of config.gate?.steps ?? []) add(s);
@@ -59,7 +70,7 @@ export function resolveSteps({ config, repoRoot, changedFiles, tier = 'T3', only
       const always = typeof s === 'object' && s.alwaysFromTier && tierIdx >= TIERS.indexOf(s.alwaysFromTier);
       if (!touched && !always) {
         const obj = typeof s === 'string' ? { run: s } : s;
-        steps.push({ name: `${scope}: ${obj.name ?? obj.run}`, run: commandFor(obj.run, config), cwd: path.join(root, scope), env: obj.env ?? {}, skip: `diff does not touch ${scope}/` });
+        steps.push({ name: `${scope}: ${obj.name ?? obj.run}`, run: commandFor(obj.run, config), cwd: path.join(root, scope), env: obj.env ?? {}, ...concurrency(obj), skip: `diff does not touch ${scope}/` });
       } else {
         add(s, { prefix: `${scope}: `, cwd: path.join(root, scope), scope });
       }
@@ -167,6 +178,7 @@ export async function acquireLock(lockPath, { waitMs = 60 * 60 * 1000, pollMs = 
       const release = () => {
         if (released) return;
         released = true;
+        process.off('exit', release);
         try {
           const holder = JSON.parse(fs.readFileSync(lockPath, 'utf8'));
           if (holder.token === token) fs.unlinkSync(lockPath);
@@ -207,29 +219,261 @@ export async function acquireLock(lockPath, { waitMs = 60 * 60 * 1000, pollMs = 
   }
 }
 
-function runStep(step) {
-  return new Promise((resolve) => {
-    const t0 = Date.now();
-    let buf = '';
-    const push = (d) => {
-      buf += d.toString();
-      if (buf.length > 512 * 1024) buf = buf.slice(-256 * 1024);
+function taskkillPath() {
+  return path.join(process.env.SystemRoot || process.env.windir || 'C:\\Windows', 'System32', 'taskkill.exe');
+}
+
+/**
+ * Terminates a step's whole process tree. Synchronous, so it also works from an exit handler.
+ * Windows: `taskkill /T /F` on the shell (cmd.exe) and everything it started.
+ * POSIX: the step runs as its own process group (spawned detached), so the whole group gets the
+ * signal (SIGTERM by default). Returns true when the signal or taskkill was delivered.
+ */
+export function killTree(pid, { signal = 'SIGTERM', platform = process.platform } = {}) {
+  if (!pid) return false;
+  if (platform === 'win32') {
+    const r = spawnSync(taskkillPath(), ['/PID', String(pid), '/T', '/F'], { stdio: 'ignore', windowsHide: true });
+    return r.status === 0;
+  }
+  try {
+    process.kill(-pid, signal);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Starts one step. Returns { done, kill, signal, killed }. `done` resolves to { ok, seconds, tail }.
+ * With group (concurrent mode on POSIX) the step gets its own process group, so kill() reaches its
+ * children too. kill() sends SIGTERM and SIGKILL after KILL_GRACE_MS; signal(sig) only forwards sig
+ * (the gate itself is exiting). Neither throws. A killed step still resolves `done` once its pipes
+ * close, or KILL_DRAIN_MS after its shell exited when a stray grandchild keeps them open.
+ */
+function startStep(step, { group = false } = {}) {
+  const handle = { killed: false, kill: () => {}, done: null };
+  const t0 = Date.now();
+  let buf = '';
+  const push = (d) => {
+    buf += d.toString();
+    if (buf.length > 512 * 1024) buf = buf.slice(-256 * 1024);
+  };
+  let child;
+  try {
+    child = spawn(step.run, { shell: true, cwd: step.cwd, env: { ...process.env, ...step.env }, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true, ...(group ? { detached: true } : {}) });
+  } catch (err) {
+    handle.done = Promise.resolve({ ok: false, seconds: 0, tail: String(err.message) });
+    return handle;
+  }
+  handle.done = new Promise((resolve) => {
+    let settled = false;
+    let drainTimer = null;
+    let forceTimer = null;
+    const settle = (code) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(drainTimer);
+      clearTimeout(forceTimer);
+      // Sweep stragglers left in the step's process group (POSIX) once a stopped step is over.
+      if (handle.killed && group) killTree(child.pid, { signal: 'SIGKILL' });
+      const lines = buf.replace(/\s+$/, '').split(/\r?\n/);
+      resolve({ ok: code === 0, seconds: (Date.now() - t0) / 1000, tail: lines.slice(-TAIL_LINES).join('\n') });
     };
-    let child;
-    try {
-      child = spawn(step.run, { shell: true, cwd: step.cwd, env: { ...process.env, ...step.env }, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
-    } catch (err) {
-      resolve({ ok: false, seconds: 0, tail: String(err.message) });
-      return;
-    }
+    const armDrain = () => {
+      if (drainTimer || settled) return;
+      drainTimer = setTimeout(() => {
+        child.stdout?.destroy();
+        child.stderr?.destroy();
+        settle(child.exitCode ?? 1);
+      }, KILL_DRAIN_MS);
+    };
     child.stdout.on('data', push);
     child.stderr.on('data', push);
     child.on('error', (err) => push(`\n${err.message}`));
-    child.on('close', (code) => {
-      const lines = buf.replace(/\s+$/, '').split(/\r?\n/);
-      resolve({ ok: code === 0, seconds: (Date.now() - t0) / 1000, tail: lines.slice(-TAIL_LINES).join('\n') });
+    child.on('exit', () => {
+      if (handle.killed) armDrain();
     });
+    child.on('close', (code) => settle(code));
+    handle.kill = () => {
+      if (handle.killed || settled) return;
+      handle.killed = true;
+      killTree(child.pid);
+      if (process.platform !== 'win32') forceTimer = setTimeout(() => killTree(child.pid, { signal: 'SIGKILL' }), KILL_GRACE_MS);
+      if (child.exitCode !== null || child.signalCode !== null) armDrain();
+    };
+    handle.signal = (sig) => {
+      if (settled) return;
+      handle.killed = true;
+      killTree(child.pid, { signal: sig });
+    };
   });
+  return handle;
+}
+
+function runStep(step) {
+  return startStep(step).done;
+}
+
+/** gate.maxParallel (or --max-parallel) as a whole number >= 1. Anything else counts as 1. */
+export function maxParallelOf(config, override) {
+  const raw = override ?? config.gate?.maxParallel ?? 1;
+  const n = Number(raw);
+  return Number.isInteger(n) && n >= 1 ? n : 1;
+}
+
+/**
+ * Concurrency plan for resolved steps: blockOf[i] is the 1-based parallel block of step i, or null for
+ * a barrier or a skipped step. A block is a run of consecutive steps with `parallel: true`, counted
+ * among the steps that will run (skipped steps take no part and never split a block).
+ * concurrent is true when more than one step could ever run at a time.
+ */
+export function planSteps(steps, maxParallel) {
+  const blockOf = steps.map(() => null);
+  let block = 0;
+  let open = false;
+  steps.forEach((s, i) => {
+    if (s.skip) return;
+    if (!s.parallel) {
+      open = false;
+      return;
+    }
+    if (!open) {
+      block++;
+      open = true;
+    }
+    blockOf[i] = block;
+  });
+  const sizes = new Map();
+  for (const b of blockOf) if (b !== null) sizes.set(b, (sizes.get(b) ?? 0) + 1);
+  const concurrent = maxParallel > 1 && [...sizes.values()].some((n) => n > 1);
+  return { blockOf, blocks: block, concurrent };
+}
+
+/** The original runner: one step after another, nothing new after the first failure. */
+async function runSequential(steps, { log }) {
+  const results = [];
+  let ok = true;
+  for (const s of steps) {
+    if (s.skip) {
+      results.push({ name: s.name, run: s.run, skipped: s.skip });
+      continue;
+    }
+    if (!ok) {
+      results.push({ name: s.name, run: s.run, skipped: 'an earlier step failed' });
+      continue;
+    }
+    const r = await runStep(s);
+    results.push({ name: s.name, run: s.run, ok: r.ok, seconds: Number(r.seconds.toFixed(1)) });
+    if (r.ok) log(`PASS ${s.name} ${r.seconds.toFixed(1)}s`);
+    else {
+      ok = false;
+      log(`FAIL ${s.name} ${r.seconds.toFixed(1)}s`);
+      log(r.tail);
+    }
+  }
+  return { results, ok };
+}
+
+/**
+ * Concurrent runner. Steps start in config order. A barrier (a step without `parallel`) starts only
+ * when nothing runs and every earlier step is done, and nothing starts while it runs. Parallel steps
+ * start while fewer than maxParallel steps run and none of their `locks` is held by a running step;
+ * a step that waits for a lock lets later steps of the same block go first.
+ * Fail-fast: after the first failure nothing new starts and the running steps are stopped with their
+ * process trees; they are reported as stopped, not failed. Results come back in config order.
+ */
+export async function runConcurrent(steps, { maxParallel, log, group = process.platform !== 'win32' }) {
+  const results = steps.map((s) => (s.skip ? { name: s.name, run: s.run, skipped: s.skip } : null));
+  const pending = steps.map((s, i) => i).filter((i) => !steps[i].skip);
+  const running = new Map();
+  let failedAt = null;
+
+  const stopAll = () => {
+    for (const h of running.values()) h.kill();
+  };
+  // The gate itself interrupted or exiting early: pass the signal on to the running step trees (they
+  // run in their own process groups on POSIX, so the terminal's Ctrl+C no longer reaches them).
+  const forward = (sig) => {
+    for (const h of running.values()) h.signal?.(sig);
+  };
+  const onExit = () => forward('SIGTERM');
+  const onSignal = (sig) => {
+    forward(sig);
+    process.exit(sig === 'SIGINT' ? 130 : 143);
+  };
+  process.on('exit', onExit);
+  process.on('SIGINT', onSignal);
+  process.on('SIGTERM', onSignal);
+
+  try {
+    await new Promise((resolveAll) => {
+      const start = (i) => {
+        const s = steps[i];
+        const h = startStep(s, { group });
+        running.set(i, h);
+        h.done.then((r) => {
+          running.delete(i);
+          const seconds = Number(r.seconds.toFixed(1));
+          if (r.ok) {
+            results[i] = { name: s.name, run: s.run, ok: true, seconds };
+            log(`PASS ${s.name} ${r.seconds.toFixed(1)}s`);
+          } else if (h.killed) {
+            results[i] = { name: s.name, run: s.run, stopped: 'another step failed', seconds };
+            log(`STOP ${s.name} ${r.seconds.toFixed(1)}s (another step failed)`);
+          } else {
+            results[i] = { name: s.name, run: s.run, ok: false, seconds };
+            log(`FAIL ${s.name} ${r.seconds.toFixed(1)}s`);
+            log(r.tail);
+            if (failedAt === null) {
+              failedAt = i;
+              stopAll();
+            }
+          }
+          pump();
+        });
+      };
+      const pump = () => {
+        if (failedAt === null) {
+          const barrierRunning = [...running.keys()].some((j) => !steps[j].parallel);
+          for (let k = 0; k < pending.length && running.size < maxParallel && !barrierRunning; ) {
+            const i = pending[k];
+            const s = steps[i];
+            if (!s.parallel) {
+              if (k === 0 && running.size === 0) {
+                pending.splice(k, 1);
+                start(i);
+              }
+              break;
+            }
+            const held = new Set([...running.keys()].flatMap((j) => steps[j].locks));
+            if (s.locks.some((l) => held.has(l))) {
+              k++;
+              continue;
+            }
+            pending.splice(k, 1);
+            start(i);
+          }
+        }
+        if (running.size === 0) resolveAll();
+      };
+      pump();
+    });
+  } finally {
+    process.off('exit', onExit);
+    process.off('SIGINT', onSignal);
+    process.off('SIGTERM', onSignal);
+  }
+
+  for (const i of pending) {
+    results[i] = { name: steps[i].name, run: steps[i].run, skipped: failedAt !== null && failedAt < i ? 'an earlier step failed' : 'another step failed' };
+  }
+  return { results, ok: failedAt === null };
+}
+
+function formatSeconds(sec) {
+  if (sec < 60) return `${sec.toFixed(1)}s`;
+  const m = Math.floor(sec / 60);
+  return `${m}m ${(sec - m * 60).toFixed(1)}s`;
 }
 
 function parseArgs(argv) {
@@ -239,7 +483,11 @@ function parseArgs(argv) {
     if (a === '--tier') out.tier = String(argv[++k] ?? '').toUpperCase();
     else if (a === '--base') out.base = argv[++k];
     else if (a === '--only') out.only = argv[++k];
-    else if (a === '--post-status') out.postStatus = true;
+    else if (a === '--max-parallel') {
+      const n = Number(argv[++k]);
+      if (!Number.isInteger(n) || n < 1) throw new Error('--max-parallel needs a whole number >= 1');
+      out.maxParallel = n;
+    } else if (a === '--post-status') out.postStatus = true;
     else if (a === '--dry-run') out.dryRun = true;
     else if (a === '--help' || a === '-h') out.help = true;
     else throw new Error(`unknown argument: ${a}`);
@@ -285,7 +533,19 @@ export async function runGate(args, deps = {}) {
 
   if (args.dryRun) {
     log(`gate plan: tier ${args.tier}, base ${base}, ${diff ? diff.files.length : 'unknown'} changed files`);
-    for (const s of steps) log(s.skip ? `SKIP ${s.name} (${s.skip})` : `RUN  ${s.name}: ${s.run}`);
+    const maxParallel = maxParallelOf(config, args.maxParallel);
+    const plan = planSteps(steps, maxParallel);
+    if (!plan.concurrent) {
+      for (const s of steps) log(s.skip ? `SKIP ${s.name} (${s.skip})` : `RUN  ${s.name}: ${s.run}`);
+      return 0;
+    }
+    log(`gate plan: up to ${maxParallel} steps at a time; steps in the same parallel block run concurrently, every other step runs alone`);
+    steps.forEach((s, i) => {
+      if (s.skip) return log(`SKIP ${s.name} (${s.skip})`);
+      const b = plan.blockOf[i];
+      const tags = [b === null ? 'alone' : `parallel block ${b}`, ...s.locks.map((l) => `lock ${l}`)];
+      return log(`RUN  ${s.name}: ${s.run}  [${tags.join(', ')}]`);
+    });
     return 0;
   }
 
@@ -342,26 +602,21 @@ async function runLocked({ args, config, root, base, steps, exec, gh, log }) {
     }
   }
 
-  const results = [];
-  let ok = true;
+  const maxParallel = maxParallelOf(config, args.maxParallel);
+  const plan = planSteps(steps, maxParallel);
   const t0 = Date.now();
-  for (const s of steps) {
-    if (s.skip) {
-      results.push({ name: s.name, run: s.run, skipped: s.skip });
-      continue;
+  if (plan.concurrent) log(`gate: running up to ${maxParallel} steps at a time`);
+  const { results, ok } = plan.concurrent ? await runConcurrent(steps, { maxParallel, log }) : await runSequential(steps, { log });
+  if (plan.concurrent) {
+    // PASS/FAIL lines came in finishing order; repeat them in config order.
+    log('gate: summary in config order:');
+    for (const r of results) {
+      if (r.ok !== undefined) log(`  ${r.ok ? 'PASS' : 'FAIL'} ${r.name} ${r.seconds.toFixed(1)}s`);
+      else if (r.stopped) log(`  STOP ${r.name} ${r.seconds.toFixed(1)}s (${r.stopped})`);
+      else log(`  SKIP ${r.name} (${r.skipped})`);
     }
-    if (!ok) {
-      results.push({ name: s.name, run: s.run, skipped: 'an earlier step failed' });
-      continue;
-    }
-    const r = await runStep(s);
-    results.push({ name: s.name, run: s.run, ok: r.ok, seconds: Number(r.seconds.toFixed(1)) });
-    if (r.ok) log(`PASS ${s.name} ${r.seconds.toFixed(1)}s`);
-    else {
-      ok = false;
-      log(`FAIL ${s.name} ${r.seconds.toFixed(1)}s`);
-      log(r.tail);
-    }
+    const stepSeconds = results.reduce((sum, r) => sum + (r.seconds ?? 0), 0);
+    log(`gate: wall clock ${formatSeconds((Date.now() - t0) / 1000)} (sum of step times ${formatSeconds(stepSeconds)}, up to ${maxParallel} at a time)`);
   }
   const ran = results.filter((r) => r.ok !== undefined);
   if (!ran.length) log('gate: no steps ran (check gate.steps in .claude/workflow.json)');
@@ -429,7 +684,7 @@ if (isMain(import.meta.url)) {
     process.exit(2);
   }
   if (args.help) {
-    console.log('Usage: node gate.mjs [--tier T0..T3] [--base <ref>] [--post-status] [--only <stepName>] [--dry-run]');
+    console.log('Usage: node gate.mjs [--tier T0..T3] [--base <ref>] [--post-status] [--only <stepName>] [--max-parallel <n>] [--dry-run]');
     process.exit(0);
   }
   try {

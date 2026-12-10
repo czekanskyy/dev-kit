@@ -6,7 +6,7 @@
     "titleFormat": "{summary}",
     "sections": ["What", "Why", "How it was checked", "Risk and migrations", "Assumptions"]
   },
-  "gate": { "statusContext": "local-gate", "exclusive": true },
+  "gate": { "statusContext": "local-gate", "exclusive": true, "maxParallel": 1 },
   "tiers": {
     "T0": { "merge": "orchestrator", "e2e": false },
     "T1": { "merge": "orchestrator", "e2e": false },

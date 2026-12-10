@@ -46,24 +46,26 @@
   },
   "gate": {
     "steps": [
-      "docs",
       "install",
-      "lint",
-      "typecheck",
-      "test",
-      { "name": "migrate on a fresh database", "run": "pnpm db:fresh-check", "when": ["src/migrations/**", "src/collections/**"] },
-      "build",
-      { "name": "e2e", "run": "pnpm exec playwright test", "minTier": "T2" }
+      { "name": "build:packages", "run": "pnpm build:packages" },
+      { "name": "test (with scratch databases)", "run": "pnpm test:gate", "parallel": true },
+      { "name": "typecheck", "run": "typecheck", "parallel": true, "locks": ["next-output"] },
+      { "name": "build", "run": "build", "parallel": true, "locks": ["next-output"] },
+      { "name": "lint", "run": "lint", "parallel": true },
+      { "name": "docs", "run": "docs", "parallel": true },
+      { "name": "migrate on a fresh database", "run": "pnpm db:fresh-check", "when": ["src/migrations/**", "src/collections/**"], "parallel": true },
+      { "name": "e2e", "run": "pnpm exec playwright test", "minTier": "T2", "parallel": true, "locks": ["next-output"] }
     ],
     "statusContext": "local-gate",
-    "exclusive": true
+    "exclusive": true,
+    "maxParallel": 3
   },
   "subprojects": [
     {
       "path": "packages/ui/",
       "gate": [
-        { "name": "ui tests", "run": "pnpm --filter @acme/ui test" },
-        { "name": "ui build", "run": "pnpm --filter @acme/ui build" }
+        { "name": "ui tests", "run": "pnpm --filter @acme/ui test", "parallel": true },
+        { "name": "ui lint", "run": "pnpm --filter @acme/ui lint", "parallel": true }
       ]
     }
   ],
