@@ -1,5 +1,27 @@
 # Changelog
 
+## 0.5.0
+
+Parallel gate steps.
+
+- `gate.maxParallel` (default `1`): the most gate steps running at the same time. `--max-parallel <n>`
+  overrides it for one run.
+- `"parallel": true` on a gate step, also in a subproject `gate`: the step may run next to the
+  neighbouring parallel steps. A step without it is a barrier that runs alone, after everything
+  before it and before everything after it, so `install` then `build:packages` then a parallel block
+  stays expressible. Skipped steps never split a block.
+- `"locks": [...]` on a gate step: steps that share a lock never overlap and start in config order,
+  for steps that compete for memory or an output directory, or that need another step's output.
+- Fail-fast in parallel blocks: after the first failure nothing new starts and the running steps are
+  stopped with their whole process tree (`taskkill /T /F` on Windows, the step's process group on
+  macOS and Linux). They are reported as `STOP ... (another step failed)`, not as failures.
+- Ctrl+C or `SIGTERM` during a parallel run passes the signal on to the steps, kills what still runs
+  after 5 seconds and only then exits and releases the gate lock.
+- Output stays buffered per step. With parallel steps the gate also prints a summary in config order
+  and the wall-clock time; `--dry-run` shows the parallel blocks and locks.
+- A config without the new keys runs exactly as before: in order, with the same output and status.
+- The gate lock's exit handler is removed again on release.
+
 ## 0.4.1
 
 - Guard: `npx`, `bunx`, `npm exec` and `bun x` no longer ask when the package is a bare name already

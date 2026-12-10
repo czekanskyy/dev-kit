@@ -151,6 +151,12 @@
           "type": "boolean",
           "default": true,
           "description": "Only one gate at a time on this machine (heavy builds)."
+        },
+        "maxParallel": {
+          "type": "integer",
+          "minimum": 1,
+          "default": 1,
+          "description": "Most gate steps running at the same time. Only steps with parallel: true ever share that time; 1 runs the gate strictly in order. Override per run with --max-parallel <n>."
         }
       }
     },
@@ -387,7 +393,17 @@
             },
             "minTier": { "enum": ["T0", "T1", "T2", "T3"] },
             "alwaysFromTier": { "enum": ["T0", "T1", "T2", "T3"], "description": "With when: the step also runs whenever the tier is at least this tier, whatever the diff touches." },
-            "env": { "type": "object", "additionalProperties": { "type": "string" } }
+            "env": { "type": "object", "additionalProperties": { "type": "string" } },
+            "parallel": {
+              "type": "boolean",
+              "default": false,
+              "description": "May run at the same time as the neighbouring parallel steps (up to gate.maxParallel). A step without it is a barrier: it starts after every earlier step finished and nothing later starts until it finished. Skipped steps never split a block. Subproject steps join the block of the steps around them."
+            },
+            "locks": {
+              "type": "array",
+              "items": { "type": "string" },
+              "description": "Names of shared resources the step holds while it runs (for example heavy, db, next-output). Parallel steps that name the same lock never run at the same time and start in config order, so a lock also orders steps (a build before the tests that need its output). Other steps of the block fill the free slots meanwhile."
+            }
           }
         }
       ]
