@@ -9,7 +9,7 @@ import { configFor, fakeRepo } from './helpers.mjs';
 
 const NOW = Date.parse('2026-01-10T22:00:00Z');
 const HOUR = 3600 * 1000;
-const QUEUE = '# Night queue\n\n## t1: first task\ntier: T1\nmerge: no\n\n## t2: second task\ntier: T1\nmerge: no\n';
+const QUEUE = '# Night queue\n\n## t1: first task\ntier: T1\n\n## t2: second task\ntier: T1\n';
 
 function setup({ sessions = ['s1'], end = NOW + 4 * HOUR, running = 't1', state = true } = {}) {
   const root = fakeRepo('superflow-notify-night-');
@@ -30,7 +30,7 @@ function setup({ sessions = ['s1'], end = NOW + 4 * HOUR, running = 't1', state 
 const statusOf = (stateFile, id) => JSON.parse(fs.readFileSync(stateFile, 'utf8')).tasks[id].status;
 const failure = (kind, extra = {}) => ({ hook_event_name: 'StopFailure', error_type: kind, session_id: 's1', ...extra });
 
-async function run(input, env) {
+async function run(input, env, deps = {}) {
   const sent = [];
   await handleHook({ ...input, cwd: env.root }, {
     config: env.config,
@@ -38,9 +38,12 @@ async function run(input, env) {
     cwd: env.root,
     notifyFn: async (n) => sent.push(n),
     nightOpts: { now: NOW },
+    ...deps,
   });
   return sent;
 }
+
+const lockFile = (env) => path.join(path.dirname(env.stateFile), 'night-state.lock');
 
 describe('notify-hook night branch', () => {
   test('night rate_limit sends high and marks the running task interrupted', async () => {
@@ -123,6 +126,44 @@ describe('notify-hook night branch', () => {
     const input = { hook_event_name: 'Notification', notification_type: 'permission_prompt', session_id: 's1' };
     const sent = await run(input, env);
     assert.equal(JSON.stringify(sent), JSON.stringify([buildNotification({ ...input, cwd: env.root }, 'demo')]));
+  });
+
+  test('while another writer holds the state lock the hook leaves the state alone and still pushes', async () => {
+    const env = setup();
+    fs.writeFileSync(lockFile(env), '');
+    const sent = await run(failure('rate_limit'), env, { lockWaitMs: 150 });
+    assert.equal(statusOf(env.stateFile, 't1'), 'running');
+    assert.equal(sent.length, 1);
+    assert.equal(sent[0].priority, 'high');
+    assert.equal(fs.existsSync(lockFile(env)), true, 'the other writer keeps its lock');
+  });
+
+  test('a stale state lock (over 10 seconds old) is broken, the task is marked and no lock is left', async () => {
+    const env = setup();
+    fs.writeFileSync(lockFile(env), '');
+    const old = new Date(Date.now() - 60 * 1000);
+    fs.utimesSync(lockFile(env), old, old);
+    await run(failure('rate_limit'), env, { lockWaitMs: 150 });
+    assert.equal(statusOf(env.stateFile, 't1'), 'interrupted');
+    assert.equal(fs.existsSync(lockFile(env)), false);
+  });
+
+  test('marking the task leaves no lock file behind', async () => {
+    const env = setup();
+    await run(failure('rate_limit'), env);
+    assert.equal(statusOf(env.stateFile, 't1'), 'interrupted');
+    assert.equal(fs.existsSync(lockFile(env)), false);
+  });
+
+  test('by default the hook waits about 3 s for a held lock, well inside its 10 s timeout', async () => {
+    const env = setup();
+    fs.writeFileSync(lockFile(env), '');
+    const t0 = Date.now();
+    const sent = await run(failure('rate_limit'), env);
+    const waited = Date.now() - t0;
+    assert.equal(statusOf(env.stateFile, 't1'), 'running');
+    assert.equal(sent[0].priority, 'high');
+    assert.ok(waited >= 2500 && waited < 6000, `waited ${waited} ms`);
   });
 
   test('a throwing notifier never escapes', async () => {

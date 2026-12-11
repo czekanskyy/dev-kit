@@ -103,12 +103,17 @@ export function withoutRemovedKeys(project) {
 }
 
 /**
- * Fills `night.target` from `branches.integration` when the project sets no target (an empty string
- * counts as none). With neither, `night.target` stays unset, so `config.mjs night.target` exits 1.
+ * The branch a night run starts from and opens its final pull request into: `night.target`, else
+ * `branches.integration` (an empty string counts as unset), else null.
  */
+export function nightTarget(config) {
+  return config?.night?.target || config?.branches?.integration || null;
+}
+
+/** Fills `night.target` (see nightTarget); with neither key set it stays unset, so `config.mjs night.target` exits 1. */
 function resolveNightTarget(merged) {
   if (!isPlainObject(merged.night)) return;
-  const target = merged.night.target || merged.branches?.integration;
+  const target = nightTarget(merged);
   if (target) merged.night.target = target;
   else delete merged.night.target;
 }
