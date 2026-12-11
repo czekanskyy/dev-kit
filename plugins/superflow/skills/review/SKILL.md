@@ -1,6 +1,6 @@
 ---
 name: review
-description: Reviews a PR or branch diff against its spec: reviewer agent per tier, security pass on risk paths, Codex for risky T2 and all T3, one PR comment, APPROVE or CHANGES. Never edits code.
+description: Reviews a PR or branch diff against its spec with the reviewer agent per tier, a security pass on risk paths and Codex for risky T2 and all T3. One PR comment, APPROVE or CHANGES.
 argument-hint: <PR number | branch> [tier] [spec path]
 ---
 

@@ -1,6 +1,6 @@
 ---
 name: triage
-description: Classifies a request into tier T0 to T3, predicts the risk paths, asks blocking questions in one round and gives the route: tweak, build, fix, or a spec first. Use at the start of any task.
+description: Classifies a request into tier T0 to T3, predicts the risk paths, asks blocking questions in one round and gives the route (tweak, build, fix, or a spec first). Use at the start of any task.
 argument-hint: <task description>
 ---
 
@@ -39,7 +39,7 @@ If the request is empty, ask the user what the task is and stop.
 | Tier | Typical work | Route |
 |---|---|---|
 | T0 | copy, colour, spacing, typo, translation string | `/superflow:tweak` |
-| T1 | bug fix, small component, form field without schema change | `/superflow:build` with a 3 to 5 point plan in the PR; a bug goes to `/superflow:fix` |
+| T1 | bug fix, small component, form field without schema change | a bug: `/superflow:fix`; anything else: `/superflow:build` with a 3 to 5 point plan in the PR |
 | T2 | new section, schema or collection change with migration, integration | `/superflow:specify` first, then `/superflow:build` per task |
 | T3 | architecture, page-builder-scale feature, checkout or payments, destructive migration | `/superflow:specify` first, the user accepts the spec, then tasks one by one |
 
@@ -85,7 +85,7 @@ or two when a realistic alternative exists):
 - A bug, in any tier: **Next step:** fix it red first.
   Prompt: `/superflow:fix <what happens, what should happen, how to reproduce>`
 - T2 or T3: **Next step:** write the spec before any code. `specify` starts only when you type it.
-  Prompt: `/superflow:specify <request in your own words, with the answers from step 4> <slug>`
+  Prompt: `/superflow:specify <request in your own words, with the answers from step 4>, tier Tn, risk paths: <expected risk paths or none>, slug <slug>`
 
 **Next step:** once the routed task is merged, triage the next request the same way.
 Prompt: `/superflow:triage <the next request in your own words>`

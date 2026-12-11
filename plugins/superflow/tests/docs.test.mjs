@@ -39,12 +39,15 @@ function sentences(text) {
 
 const rel = (f) => path.relative(REPO, f).replaceAll('\\', '/');
 
+// Words that mark a sentence about a scheduled start: a trigger, a schedule, cron or /loop.
+const SCHEDULED = /\btriggers?\b|\bschedul|\bcron\b|\/loop\b/i;
+
 describe('trigger prompts (criterion 14)', () => {
   test('no sentence about a trigger shows a slash command', () => {
     const offenders = [];
     for (const file of docs()) {
       for (const s of sentences(fs.readFileSync(file, 'utf8'))) {
-        if (!/\btriggers?\b/i.test(s)) continue;
+        if (!SCHEDULED.test(s)) continue;
         for (const [, code] of s.matchAll(/`([^`]+)`/g)) {
           if (/^\/\w/.test(code.trim())) offenders.push(`${rel(file)}: ${code}  <-  ${s.slice(0, 120)}`);
         }
@@ -64,9 +67,11 @@ describe('trigger prompts (criterion 14)', () => {
   test('the check reads prose sentence by sentence and tables row by row', () => {
     const hits = (text) =>
       sentences(text)
-        .filter((x) => /\btrigger/i.test(x))
+        .filter((x) => SCHEDULED.test(x))
         .flatMap((x) => [...x.matchAll(/`(\/[^`]+)`/g)]).length;
     assert.equal(hits('A trigger runs `/superflow:night --until 06:00` once. By hand, type `/superflow:night`.'), 1);
     assert.equal(hits('| `/superflow:queue` | plans a run |\n| `/superflow:night` | the run, from a trigger |'), 1);
+    assert.equal(hits('| `/superflow:night` | the run, typed or on a schedule |'), 1);
+    assert.equal(hits('A scheduled task fires `/superflow:night` hourly.'), 1);
   });
 });

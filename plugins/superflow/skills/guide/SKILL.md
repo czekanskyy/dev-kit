@@ -71,9 +71,13 @@ When the question is which skill fits, pick from the whole set:
 | `/superflow:align` | docs and agent setup out of step with the code (starts only when you type it) |
 | `/superflow:upgrade` | the periodic dependency review (starts only when you type it) |
 | `/superflow:queue` | planning a night run (starts only when you type it) |
-| `/superflow:night` | the night run itself, typed or on a schedule |
+| `/superflow:night` | the night run itself, typed by you |
 | `/superflow:report` | the report that ends a night run, or the morning digest |
 | `/superflow:guide` | this guide: where the work stands and what to run next |
+
+A night run can also start on its own from a trigger in the desktop app. Its prompt is written in
+plain words, because a scheduled fire runs only skills Claude may invoke itself:
+`Run the superflow night skill with --until 06:00`.
 
 ## 4. Next step
 

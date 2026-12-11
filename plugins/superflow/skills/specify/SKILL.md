@@ -1,6 +1,6 @@
 ---
 name: specify
-description: Writes the spec for a T2 or T3 feature: criteria with their proofs, tiered tasks, decisions and risks. Asks open decisions in one round and stops for your acceptance. Writes no code.
+description: Writes the spec for a T2 or T3 feature (criteria with their proofs, tiered tasks, decisions, risks), asks open decisions in one round and stops for your acceptance. Writes no code.
 argument-hint: <feature request in your own words> [slug]
 disable-model-invocation: true
 ---

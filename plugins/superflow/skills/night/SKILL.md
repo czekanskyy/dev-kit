@@ -1,7 +1,7 @@
 ---
 name: night
-description: Works the planned night queue unattended in a time-boxed run: each task through tweak or build in its own worktree, defers what needs you, ends with the report. --until or --for arms it.
-argument-hint: [--until <HH:MM | ISO time> | --for <hours>] [--start <time>] [--resumable]
+description: Works the planned night queue unattended in a time-boxed run. Each task goes through tweak or build in its own worktree, what needs you is deferred, the report ends it. --until or --for arms it.
+argument-hint: "[--until <HH:MM | ISO time> | --for <hours>] [--start <time>] [--resumable]"
 ---
 
 # Night run (unattended, time-boxed)

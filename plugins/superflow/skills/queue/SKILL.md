@@ -1,6 +1,6 @@
 ---
 name: queue
-description: Plans an unattended night run: triages each request, asks every open question in one round, writes and validates the queue file and offers to arm the run or set up a trigger. No code.
+description: Plans an unattended night run. Triages each request, asks every open question in one round, writes and validates the queue file and offers to arm the run or set up a trigger. No code.
 argument-hint: <one or more requests, each in your own words>
 disable-model-invocation: true
 ---
@@ -174,5 +174,5 @@ Warnings: <dependents that will defer, queue longer than the box, unchecked prec
 End your reply with exactly one Next step paragraph, filled in:
 
 **Next step:** start the run, or settle what is not queued yet.
-Prompt: `/superflow:night --until <HH:MM>` (or `--for <hours>`; skip it when the run is already armed or a scheduled task arms it)
+Prompt: `/superflow:night --until <HH:MM>` (or `--for <hours>`; skip it when the run is already armed or set to arm on its own)
 Prompt: `/superflow:specify <request that has no accepted spec>` (only when something was not queued)

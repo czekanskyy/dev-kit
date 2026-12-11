@@ -1,7 +1,7 @@
 ---
 name: fix
-description: Fixes a reported bug red first in every tier: reproduce, root cause, failing regression test, minimal fix, green, then gate, review and PR. Use for any defect instead of build.
-argument-hint: <bug report: what happens, what should happen, how to reproduce>
+description: Fixes a reported bug red first in every tier (reproduce, root cause, failing regression test, minimal fix, green), then gate, review and PR. Use for any defect instead of build.
+argument-hint: "<bug report: what happens, what should happen, how to reproduce>"
 ---
 
 # Fix a bug

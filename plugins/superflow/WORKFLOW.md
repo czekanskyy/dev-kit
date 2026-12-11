@@ -317,12 +317,14 @@ You get a quiet notification with the link.
 criteria. `/superflow:fix ...` then has the implementer commit a failing regression test, fix it,
 pass the gate; a fresh reviewer checks the red-to-green evidence; the PR merges.
 
-**New feature (T2).** Triage says T2 because it adds a collection field and a migration (risk path).
-The planner writes `specs/<slug>.md` in the shape of `templates/spec.md`; you answer the `Needs decision` rows once. Each task goes
+**New feature (T2).** Triage says T2 because it adds a collection field and a migration (risk path)
+and prints a `/superflow:specify` prompt; you run it (`specify` starts only when you type it), and
+the planner writes `specs/<slug>.md` in the shape of `templates/spec.md`; you answer the `Needs decision` rows once. Each task goes
 through `/superflow:build`, with a security pass and a Codex review. The merge command asks for
 your yes because risk paths are touched.
 
-**Big change (T3).** The planner splits it into T1/T2 tasks. Nothing is built until you accept the
+**Big change (T3).** Triage prints the `/superflow:specify` prompt; you run it, and the planner
+splits the work into T1/T2 tasks. Nothing is built until you accept the
 spec. Every task follows its own path; the final review is adversarial; every merge waits for your
 yes.
 

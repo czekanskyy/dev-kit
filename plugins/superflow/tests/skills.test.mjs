@@ -42,15 +42,43 @@ const D9 = {
   learn: { flag: true, night: false },
 };
 
-/** The frontmatter of a SKILL.md as a map of top-level keys to their raw values. */
+/**
+ * Why a one-line YAML value would not parse, or null. Plain values may not hold `: ` or ` #` and may
+ * not start with an indicator; quoted values close their quote at the end; a flow list closes too.
+ */
+function yamlProblem(value) {
+  if (value === '') return null;
+  if (value.startsWith('"')) return /^"(?:[^"\\]|\\.)*"$/.test(value) ? null : 'unclosed double quote';
+  if (value.startsWith("'")) return /^'(?:[^']|'')*'$/.test(value) ? null : 'unclosed single quote';
+  if (value.startsWith('[')) return /^\[[^[\]{}]*\]$/.test(value) ? null : 'text after a flow list';
+  if (/^[-?:,\]{}#&*!|>%@`]/.test(value)) return 'starts with a YAML indicator';
+  if (/: |:$/.test(value)) return 'plain value holds ": " (quote it, or reword)';
+  if (/ #/.test(value)) return 'plain value holds " #" (quote it)';
+  return null;
+}
+
+/** A one-line YAML value without its quotes. */
+function unquote(value) {
+  if (/^".*"$/.test(value)) return JSON.parse(value);
+  if (/^'.*'$/.test(value)) return value.slice(1, -1).replace(/''/g, "'");
+  return value;
+}
+
+/** The frontmatter of a SKILL.md: top-level keys to values, and the lines YAML would reject. */
 function frontmatter(file) {
   const block = fs.readFileSync(file, 'utf8').match(/^---\r?\n([\s\S]*?)\r?\n---/);
   assert.ok(block, `${file} has no frontmatter`);
   const fields = new Map();
+  const problems = [];
   for (const line of block[1].split(/\r?\n/)) {
     const m = line.match(/^([\w-]+):\s*(.*)$/);
-    if (m) fields.set(m[1], m[2].trim());
+    if (!m) continue;
+    const value = m[2].trim();
+    const problem = yamlProblem(value);
+    if (problem) problems.push(`${m[1]}: ${problem}`);
+    fields.set(m[1], unquote(value));
   }
+  fields.problems = problems;
   return fields;
 }
 
@@ -58,6 +86,19 @@ const skills = fs
   .readdirSync(SKILLS, { withFileTypes: true })
   .filter((d) => d.isDirectory() && fs.existsSync(path.join(SKILLS, d.name, 'SKILL.md')))
   .map((d) => ({ name: d.name, fields: frontmatter(path.join(SKILLS, d.name, 'SKILL.md')) }));
+
+describe('the YAML check', () => {
+  test('rejects a plain value with ": ", text after a flow list and an open quote, and accepts the rest', () => {
+    assert.match(yamlProblem('Builds a task: end to end'), /": "/);
+    assert.match(yamlProblem('[--until <HH:MM>] [--resumable]'), /flow list/);
+    assert.match(yamlProblem('"open'), /double quote/);
+    assert.match(yamlProblem('`code` first'), /indicator/);
+    for (const ok of ['Builds one T1 task, end to end.', '[focus area or folder]', '"<bug report: what happens>"', 'true', '<HH:MM>']) {
+      assert.equal(yamlProblem(ok), null, ok);
+    }
+    assert.equal(unquote('"<a: b>"'), '<a: b>');
+  });
+});
 
 describe('the D9 table itself', () => {
   test('flags 12 skills and lists 15, as D9 decides', () => {
@@ -81,6 +122,10 @@ describe('the D9 table itself', () => {
 describe('every SKILL.md (criterion 13)', () => {
   for (const { name, fields } of skills) {
     describe(name, () => {
+      test('has frontmatter that parses as YAML', () => {
+        assert.deepEqual(fields.problems, []);
+      });
+
       test('is a skill the D9 table decides', () => {
         assert.ok(Object.hasOwn(D9, name), `${name} is not in D9: add it to the spec and to this table`);
         assert.equal(fields.get('name'), name, 'frontmatter name matches the folder');
@@ -129,13 +174,26 @@ describe('triage routes', () => {
   const triage = fs.readFileSync(path.join(SKILLS, 'triage', 'SKILL.md'), 'utf8');
 
   test('prints /superflow:specify <slug> for T2 and T3 instead of spawning the planner (D26)', () => {
-    assert.match(triage, /- T2 or T3: \*\*Next step:\*\*[^\n]*\n\s*Prompt: `\/superflow:specify [^`]*<slug>`/);
+    assert.match(triage, /- T2 or T3: \*\*Next step:\*\*[^\n]*\n\s*Prompt: `\/superflow:specify [^`]*, tier Tn, risk paths: [^`]*<slug>`/);
     assert.doesNotMatch(triage, /Spawn superflow:planner/);
   });
 
   test('sends a bug to /superflow:fix, red first in every tier', () => {
     assert.match(triage, /- A bug, in any tier: \*\*Next step:\*\*[^\n]*\n\s*Prompt: `\/superflow:fix </);
     assert.match(triage, /^Route: tweak \| build \| fix \| specify first$/m);
+    assert.match(triage, /^\| T1 \| [^|]* \| a bug: `\/superflow:fix`; anything else: `\/superflow:build`/m);
+  });
+});
+
+describe('report', () => {
+  const report = fs.readFileSync(path.join(SKILLS, 'report', 'SKILL.md'), 'utf8');
+
+  test('says in its description when it runs, now that Claude may start it', () => {
+    assert.match(skills.find((s) => s.name === 'report').fields.get('description'), /Run by night at the end of a run, or with --digest/);
+  });
+
+  test('does not close a running or paused run when it was started without a request to end one', () => {
+    assert.match(report.replace(/\s+/g, ' '), /started this skill without a request to end a run[^.]*and the run is `running` or `paused`: do not close it/);
   });
 });
 
@@ -149,7 +207,20 @@ describe('night', () => {
   });
 });
 
+/** The skill an eval prompt starts: its leading slash command, or the skill it asks Claude to run. */
+function startedSkill(body) {
+  const m = body.match(/^\/superflow:([\w-]+)/) ?? body.match(/^Run the (?:skill superflow:([\w-]+)|superflow ([\w-]+) skill)/);
+  return m ? m.slice(1).find(Boolean) : null;
+}
+
 describe('eval prompts (D23)', () => {
+  test('the started skill comes from the start of the prompt, not from a name it mentions later', () => {
+    assert.equal(startedSkill('/superflow:queue Fix the footer; /superflow:specify is not run here'), 'queue');
+    assert.equal(startedSkill('Run the superflow upgrade skill'), 'upgrade');
+    assert.equal(startedSkill('Run the skill superflow:fix with the report'), 'fix');
+    assert.equal(startedSkill('Explain /superflow:specify'), null);
+  });
+
   const EVALS = path.join(PLUGIN, 'evals');
   const cases = fs
     .readdirSync(EVALS, { withFileTypes: true })
@@ -169,10 +240,13 @@ describe('eval prompts (D23)', () => {
       assert.ok(c.tools.includes('Bash'), `allowed_tools: ${c.tools.join(', ')}`);
     });
 
-    const flagged = Object.keys(D9).find((s) => D9[s].flag && new RegExp(`superflow:${s}\\b`).test(c.body));
-    if (flagged) {
-      test(`${c.name} starts ${flagged} with its slash command, since Claude cannot invoke a flagged skill`, () => {
-        assert.ok(c.body.startsWith(`/superflow:${flagged}`), c.body.slice(0, 80));
+    const started = startedSkill(c.body);
+    test(`${c.name} starts a skill the D9 table knows`, () => {
+      assert.ok(started && Object.hasOwn(D9, started), c.body.slice(0, 80));
+    });
+    if (started && D9[started]?.flag) {
+      test(`${c.name} starts ${started} with its slash command, since Claude cannot invoke a flagged skill`, () => {
+        assert.ok(c.body.startsWith(`/superflow:${started} `) || c.body === `/superflow:${started}`, c.body.slice(0, 80));
       });
     }
   }

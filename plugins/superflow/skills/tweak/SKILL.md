@@ -1,7 +1,7 @@
 ---
 name: tweak
 description: Applies a T0 change (copy, colour, spacing, typo, translation) through the quick-fixer, runs the T0 gate, opens and merges a PR. Stops and re-triages if a risk path is touched.
-argument-hint: <exact change: where, old value, new value>
+argument-hint: "<exact change: where, old value, new value>"
 ---
 
 # Quick fix (T0)
