@@ -8,17 +8,24 @@ const SECTIONS = ['Goal', 'Acceptance criteria', 'Data model', 'Tasks', 'Decisio
 const PROOF_KINDS = ['unit', 'integration', 'e2e', 'prove'];
 const PROOF = /Proof: (unit|integration|e2e|prove) \S/;
 
-/** The text between `## <heading>` and the next `## ` heading. */
+/** The text between the `## ` heading that matches `heading` and the next `## ` heading. */
 function section(text, heading) {
-  const start = text.indexOf(`## ${heading}\n`);
-  assert.ok(start >= 0, `no ## ${heading}`);
-  const rest = text.slice(start + heading.length + 4);
+  const start = text.search(new RegExp(`^## .*${heading}.*$`, 'm'));
+  assert.ok(start >= 0, `no ## heading matching ${heading}`);
+  const rest = text.slice(text.indexOf('\n', start) + 1);
   const end = rest.search(/^## /m);
   return end < 0 ? rest : rest.slice(0, end);
 }
 
+/** The HTML comments of a template section: its guidance, without the example lines. */
+const guidance = (text) => (text.match(/<!--[\s\S]*?-->/g) ?? []).join('\n');
+
 /** Prose with line breaks folded into single spaces, so a phrase may wrap. */
 const prose = (text) => text.replace(/\s+/g, ' ');
+
+/** Criterion numbers named in a Tests cell, as in "(criterion 3)" or "(criteria 1, 2)". */
+const criterionNumbers = (text) =>
+  [...text.matchAll(/\(criteri(?:on|a) ([\d, ]+)\)/g)].flatMap((m) => m[1].split(',').map((n) => Number(n.trim())));
 
 function namesEveryProofKind(text, label) {
   for (const kind of PROOF_KINDS) assert.match(text, new RegExp(`\\b${kind}\\b`), `${label} does not name ${kind}`);
@@ -45,8 +52,10 @@ describe('templates/spec.md', () => {
     assert.doesNotMatch(template, /body-work|bodywork|payload|coolify/i);
   });
 
-  test('the criteria guidance names all four proof kinds', () => {
-    namesEveryProofKind(section(template, 'Acceptance criteria'), 'the criteria guidance');
+  test('the criteria guidance itself names all four proof kinds and limits e2e to the gate', () => {
+    const text = prose(guidance(section(template, 'Acceptance criteria')));
+    namesEveryProofKind(text, 'the criteria guidance');
+    assert.match(text, /`e2e` only where the gate runs/);
   });
 
   test('every example criterion ends with its proof', () => {
@@ -57,21 +66,39 @@ describe('templates/spec.md', () => {
     assert.ok(kinds.size >= 2, 'the examples show one proof kind only');
   });
 
+  const criteria = section(body, 'Acceptance criteria').match(/^\d+\. .+$/gm) ?? [];
+  const rows = section(body, 'Tasks').match(/^\| \d+ \|.+$/gm) ?? [];
+  const testsCell = (row) => row.split('|')[5];
+
   test('every example task names its proof and the criteria it covers in the Tests column', () => {
-    const rows = section(body, 'Tasks').match(/^\| \d+ \|.+$/gm) ?? [];
     assert.ok(rows.length >= 1, 'no example task');
     for (const row of rows) {
-      const tests = row.split('|')[5];
-      assert.match(tests, /\b(unit|integration|e2e|prove)\b/, row);
-      assert.match(tests, /\(criteri(on|a) \d+/, row);
+      assert.match(testsCell(row), /\b(unit|integration|e2e|prove)\b/, row);
+      assert.ok(criterionNumbers(testsCell(row)).length > 0, row);
     }
   });
 
-  test('the Tests guidance asks for the proof per criterion and red first for logic in T2 and T3', () => {
-    const guidance = prose(section(template, 'Tasks'));
-    assert.match(guidance, /every criterion/i);
-    assert.match(guidance, /red first/);
-    assert.match(guidance, /T2 (and|or) T3/);
+  test('every example criterion is in the Tests column of some example task', () => {
+    const covered = new Set(rows.flatMap((row) => criterionNumbers(testsCell(row))));
+    criteria.forEach((line, i) => assert.ok(covered.has(i + 1), `no task covers criterion ${i + 1}`));
+  });
+
+  test('a criterion that keeps today\'s behaviour is never marked red first in the examples', () => {
+    const unchanged = criteria.flatMap((line, i) => (/Still works as today/.test(line) ? [i + 1] : []));
+    assert.ok(unchanged.length > 0, 'the examples show no criterion that keeps today\'s behaviour');
+    for (const row of rows) {
+      const redFirst = testsCell(row).split('red first:')[1] ?? '';
+      for (const n of unchanged) assert.ok(!criterionNumbers(redFirst).includes(n), row);
+    }
+  });
+
+  test('the Tests guidance asks for the proof per criterion and red first for new logic in T2 and T3', () => {
+    const text = prose(guidance(section(template, 'Tasks')));
+    assert.match(text, /every criterion/i);
+    assert.match(text, /`red first:`/);
+    assert.match(text, /T2 (and|or) T3/);
+    assert.match(text, /expected reason/);
+    assert.match(text, /what stays as today/);
   });
 });
 
@@ -91,12 +118,15 @@ describe('planner agent and specify', () => {
     assert.match(rules, /`Proof:`/);
     namesEveryProofKind(rules, 'the planner rule');
     assert.match(rules, /Tests column/);
+    assert.match(rules, /`red first:`/);
+    assert.match(rules, /`e2e` only where the gate runs/);
   });
 
-  test('specify sends back a spec with a criterion that has no proof', () => {
-    const check = prose(section(read('skills/specify/SKILL.md'), '3. Write the spec'));
-    assert.match(check, /every acceptance criterion ends with its proof/i);
+  test('the specify check list asks for a proof per criterion, of the four kinds, in the Tests column', () => {
+    const check = prose(section(read('skills/specify/SKILL.md'), 'Write the spec'));
+    assert.match(check, /`Proof:`/);
     namesEveryProofKind(check, 'the specify check');
     assert.match(check, /Tests column/);
+    assert.match(check, /`red first:`/);
   });
 });
