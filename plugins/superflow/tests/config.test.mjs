@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { describe, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { validateProject } from '../scripts/config.mjs';
+import { validateAgainst, validateProject } from '../scripts/config.mjs';
 import * as configLib from '../scripts/lib/config.mjs';
 import { commandFor, findRepoRoot, globMatch, loadConfig, mergeConfig, normalizePath, readJson, DEFAULTS_FILE, SCHEMA_FILE } from '../scripts/lib/config.mjs';
 import { PROJECT, configFor, fakeRepo } from './helpers.mjs';
@@ -193,7 +193,7 @@ describe('night config keys (criterion 15)', () => {
     const project = { ...PROJECT, branches: { protected: ['main'] } };
     assert.equal(configFor(fakeRepo(), project).night.target, undefined);
   });
-  test('with neither set, `config.mjs night.target` exits 1, which stops night at step 0', () => {
+  test('with neither set, `config.mjs night.target` exits 1 and names the key', () => {
     const r = configCli(repoWith({ ...PROJECT, branches: { protected: ['main'] } }), 'night.target');
     assert.equal(r.status, 1, r.stdout + r.stderr);
     assert.match(r.stderr, /night\.target/);
@@ -220,6 +220,14 @@ describe('night config keys (criterion 15)', () => {
     ['an empty branch pattern', { branch: '' }, 'night.branch'],
     ['an empty target', { target: '' }, 'night.target'],
   ];
+  test('the schema accepts the smallest valid values: one tier, one-character branch and target', () => {
+    assert.deepEqual(validateProject({ ...PROJECT, night: { tiers: ['T3'], branch: 'n', target: 'x' } }), []);
+  });
+  test('the schema no longer knows night.merge, so editors do not offer it', () => {
+    const schema = readJson(SCHEMA_FILE);
+    const problems = validateAgainst({ ...PROJECT, night: { merge: 'none' } }, schema, schema);
+    assert.deepEqual(problems, ['night.merge: unknown key']);
+  });
   for (const [what, night, key] of rejects) {
     test(`the schema rejects ${what}`, () => {
       const problems = validateProject({ ...PROJECT, night });
@@ -256,6 +264,7 @@ describe('removed keys (criterion 6)', () => {
   test('a removed key set to null is refused too: presence counts, not the value', () => {
     const problems = validateProject({ ...PROJECT, night: { merge: null } });
     assert.deepEqual(problems.map((p) => p.split(':')[0]), ['night.merge']);
+    assert.ok(problems[0].includes(ANCHOR_URL), problems[0]);
   });
   test('the no-argument call (every skill\'s step 0) exits 1, names the key and its section, and prints no config', () => {
     const r = configCli(repoWith({ ...PROJECT, night: { merge: 'none' } }));
@@ -277,7 +286,12 @@ describe('removed keys (criterion 6)', () => {
     assert.equal(r.stdout, '');
     assert.match(r.stderr, /night\.merge/);
   });
-  test('only removed keys fail step 0: a config with an unknown key still loads (D17)', () => {
+  test('only removed keys fail step 0: the no-argument call loads a config with an unknown key or a wrong type (D17)', () => {
+    const r = configCli(repoWith({ ...PROJECT, extra: 1, night: { maxRunHours: 'twelve' } }));
+    assert.equal(r.status, 0, r.stdout + r.stderr);
+    assert.equal(JSON.parse(r.stdout).configured, true);
+  });
+  test('a key query loads a config with an unknown key too (D17)', () => {
     const r = configCli(repoWith({ ...PROJECT, extra: 1 }), 'branches.integration');
     assert.equal(r.status, 0, r.stdout + r.stderr);
     assert.equal(JSON.parse(r.stdout), 'dev');
