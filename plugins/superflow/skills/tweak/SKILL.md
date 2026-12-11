@@ -1,6 +1,6 @@
 ---
 name: tweak
-description: The T0 path for copy, colour, spacing, typo and translation changes. Branches from a fresh integration branch, applies the change through the quick-fixer agent, runs the T0 gate, opens a pull request into the integration branch and merges it. Stops and re-triages if a risk path is touched. Use when a task was triaged as T0 or is plainly cosmetic.
+description: Applies a T0 change (copy, colour, spacing, typo, translation) through the quick-fixer, runs the T0 gate, opens and merges a PR. Stops and re-triages if a risk path is touched.
 argument-hint: <exact change: where, old value, new value>
 ---
 

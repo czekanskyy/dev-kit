@@ -255,6 +255,11 @@ Messages carry only a title and a link.
 | `/superflow:night` | `/superflow:night --until 06:00` |
 | `/superflow:report` | `/superflow:report --digest` |
 
+`specify`, `align`, `upgrade` and `queue` start only when you type them
+(`disable-model-invocation`): they write specs, fixes, reports or the queue, and nothing else calls
+them. Claude may start the others when a request fits, and a trigger starts `night` from a prompt
+in plain words.
+
 A release skill is project specific (it knows your stages and environments), so it lives in the
 project, not in the kit.
 
@@ -272,10 +277,13 @@ must not touch.
 2. **Arm and run.** `/superflow:night --until 06:00` (or `--for 8`, optionally `--start <time>`)
    arms the run (a marker plus a sleep lock; the box may not exceed `night.maxRunHours`), claims it
    and works the queue. Every task gets its own worktree and goes through `tweak` or
-   `build`. Start it from a trigger or by hand.
+   `build`. Start it from a trigger or by hand. A trigger's prompt is written in plain words,
+   because a scheduled fire runs only skills Claude may invoke itself:
+   `Run the superflow night skill with --until 06:00`.
 3. **Resumable runs.** With `--resumable` a run that hits the 5-hour window pauses, writes a handoff
-   to `paths.handoff` and keeps the marker. A second, separate trigger runs bare `/superflow:night`
-   every hour; it only continues an armed run and does nothing otherwise.
+   to `paths.handoff` and keeps the marker. A second, separate trigger with the prompt
+   `Run the superflow night skill` (no bound) fires every hour; it only continues an armed run and
+   does nothing otherwise.
 4. **Usage thresholds.** Before each task the run reads usage and `queue.mjs usage` answers from
    `limits`: 75 lowers subagent effort; 90 weekly leaves only T0 and T1 tasks and sends one `high`
    push; 90 of the 5-hour window (`nightWindowPauseAt`) pauses; 95 weekly stops the run.

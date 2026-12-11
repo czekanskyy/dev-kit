@@ -1,9 +1,8 @@
 ---
 name: guide
-description: Read-only guide to where the work stands and what to run next. Shows the current stage, branch, open pull requests, the last report and the night queue, then proposes one skill with a ready-to-copy prompt and answers questions about tiers, the gate, risk paths and limits from the manual. Changes nothing. Use when unsure which skill fits or what state the project is in.
+description: Shows where the work stands (stage, branch, open PRs, last report, night queue), proposes the next skill with a prompt and answers workflow questions. Read-only.
 argument-hint: [a question about the workflow, optional]
 model: haiku
-allowed-tools: Read, Grep, Glob, Bash(git status:*), Bash(git branch:*), Bash(git log:*), Bash(gh pr list:*), Bash(gh pr view:*), Bash(node:*)
 ---
 
 # Workflow help (read-only)
@@ -58,6 +57,23 @@ Pick the single best next skill from the state, in this order:
 | Periodic dependency review | `/superflow:upgrade` |
 
 Give the reason in one line and the prompt in a code block.
+
+When the question is which skill fits, pick from the whole set:
+
+| Skill | Use it for |
+|---|---|
+| `/superflow:triage` | the start of any task: tier, risk paths, route |
+| `/superflow:tweak` | a T0 change: copy, colour, spacing, typo, translation |
+| `/superflow:build` | a T1 task, or one task of an accepted spec |
+| `/superflow:fix` | a bug, in any tier: failing regression test first |
+| `/superflow:review` | an independent review of a PR or branch |
+| `/superflow:specify` | the spec of a T2 or T3 feature (starts only when you type it) |
+| `/superflow:align` | docs and agent setup out of step with the code (starts only when you type it) |
+| `/superflow:upgrade` | the periodic dependency review (starts only when you type it) |
+| `/superflow:queue` | planning a night run (starts only when you type it) |
+| `/superflow:night` | the night run itself, typed or on a schedule |
+| `/superflow:report` | the report that ends a night run, or the morning digest |
+| `/superflow:guide` | this guide: where the work stands and what to run next |
 
 ## 4. Next step
 

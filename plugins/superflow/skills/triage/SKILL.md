@@ -1,6 +1,6 @@
 ---
 name: triage
-description: Classifies a development request into tier T0, T1, T2 or T3, predicts the risk paths it will touch, asks every blocking question in one round, and returns the route (tweak, build or a plan first), the models per role and acceptance criteria. Use at the start of any new task, bug or feature request, before writing code.
+description: Classifies a request into tier T0 to T3, predicts the risk paths, asks blocking questions in one round and gives the route: tweak, build, fix, or a spec first. Use at the start of any task.
 argument-hint: <task description>
 ---
 
@@ -39,12 +39,15 @@ If the request is empty, ask the user what the task is and stop.
 | Tier | Typical work | Route |
 |---|---|---|
 | T0 | copy, colour, spacing, typo, translation string | `/superflow:tweak` |
-| T1 | bug fix, small component, form field without schema change | `/superflow:build` with a 3 to 5 point plan in the PR |
-| T2 | new section, schema or collection change with migration, integration | spec first (planner, `models.plannerT2`), then `/superflow:build` per task |
-| T3 | architecture, page-builder-scale feature, checkout or payments, destructive migration | spec first (planner, `models.plannerT3`), user accepts the spec, then tasks one by one |
+| T1 | bug fix, small component, form field without schema change | `/superflow:build` with a 3 to 5 point plan in the PR; a bug goes to `/superflow:fix` |
+| T2 | new section, schema or collection change with migration, integration | `/superflow:specify` first, then `/superflow:build` per task |
+| T3 | architecture, page-builder-scale feature, checkout or payments, destructive migration | `/superflow:specify` first, the user accepts the spec, then tasks one by one |
 
 Also use the project's `tiers.<Tn>.examples` when present. When in doubt between two tiers, pick
 the higher one. A migration that drops a field or collection or changes a field type is always T3.
+A bug (something that should work and does not) goes to `/superflow:fix` in every tier: it writes
+the failing regression test first, and it stops with a `/superflow:specify` prompt when the fix
+needs a spec.
 
 ## 4. Ask everything at once
 
@@ -60,7 +63,7 @@ Tier: Tn
 Why: <one or two lines, naming the rule that decided it>
 Risk paths expected: <globs or patterns hit, or "none">
 Models: implementer <model/effort>, reviewer <model/effort>, planner <model/effort or "none">
-Route: tweak | build | plan first
+Route: tweak | build | fix | specify first
 Acceptance criteria:
 1. <observable, testable statement>
 Assumptions: <list or "none">
@@ -79,8 +82,10 @@ or two when a realistic alternative exists):
   Prompt: `/superflow:tweak <exact change: file or page, old text, new text>`
 - T1: **Next step:** build the task.
   Prompt: `/superflow:build <task summary> | criteria: <numbered acceptance criteria>`
-- T2 or T3: **Next step:** write the spec before any code.
-  Prompt: `Spawn superflow:planner (model and effort from models.plannerTn) for: <request>, tier Tn, slug <slug>, answers: <answers>. Then show me the Needs decision items.`
+- A bug, in any tier: **Next step:** fix it red first.
+  Prompt: `/superflow:fix <what happens, what should happen, how to reproduce>`
+- T2 or T3: **Next step:** write the spec before any code. `specify` starts only when you type it.
+  Prompt: `/superflow:specify <request in your own words, with the answers from step 4> <slug>`
 
 **Next step:** once the routed task is merged, triage the next request the same way.
 Prompt: `/superflow:triage <the next request in your own words>`

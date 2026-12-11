@@ -1,6 +1,6 @@
 ---
 name: review
-description: Independent review of a pull request or branch diff against its spec. Runs the Superflow reviewer agent with the model for the tier, adds a security pass on risk paths and a second-family Codex review for risky T2 and all T3 work, merges and dedupes the findings, posts one PR comment and returns APPROVE or CHANGES. Never edits code. Use before merging any T1+ change or when asked to review a PR.
+description: Reviews a PR or branch diff against its spec: reviewer agent per tier, security pass on risk paths, Codex for risky T2 and all T3, one PR comment, APPROVE or CHANGES. Never edits code.
 argument-hint: <PR number | branch> [tier] [spec path]
 ---
 

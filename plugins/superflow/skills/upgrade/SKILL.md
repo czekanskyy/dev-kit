@@ -1,7 +1,8 @@
 ---
 name: upgrade
-description: Plans dependency updates without installing anything. Builds an inventory from the project's outdated and audit commands, groups it by family, researches each family in parallel with the dep-researcher agent (changelogs, breaking changes, security fixes, peer requirements, usage in the repo), and writes one dated report with risk and a suggested tier per family. The user's pick is the consent to build. Use for the periodic dependency review or before an upgrade.
+description: Plans dependency updates without installing anything: inventory, research per package family, one dated report with risk and a suggested tier per family. You pick what to build.
 argument-hint: [family names to limit the run, optional]
+disable-model-invocation: true
 ---
 
 # Plan dependency updates (report only)

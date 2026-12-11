@@ -1,7 +1,8 @@
 ---
 name: specify
-description: Plans a T2 or T3 feature. Classifies the tier, runs the planner agent to write the spec (goal, acceptance criteria, data model, tiered tasks, Decisions marked Decided, Assumed or Needs decision, risks) into the configured specs folder, asks every Needs decision item in one round and stops for the user's acceptance. Writes no code. Use for any task triage routed to "plan first", before build.
+description: Writes the spec for a T2 or T3 feature: criteria with their proofs, tiered tasks, decisions and risks. Asks open decisions in one round and stops for your acceptance. Writes no code.
 argument-hint: <feature request in your own words> [slug]
+disable-model-invocation: true
 ---
 
 # Plan a feature (T2 or T3)

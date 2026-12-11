@@ -1,8 +1,7 @@
 ---
 name: report
-description: Ends a night mode run with its report. Reads the run summary from the queue script, the open pull requests and the usage readings, writes one report file with every section (merged, waiting for merge, other open PRs, deferred and interrupted with the action to take, not started, usage, next steps), sends one quiet push with counts only, then releases the sleep lock and removes the marker. With --digest it writes a morning digest of the runs that ended since the previous digest instead. Use at the end of every night run, or from the optional morning trigger.
+description: Writes the report that ends a night run (merged, waiting, deferred, usage, next steps), sends one quiet push and releases the run. With --digest, a digest of the runs since the last one.
 argument-hint: [--digest]
-disable-model-invocation: true
 ---
 
 # Run report

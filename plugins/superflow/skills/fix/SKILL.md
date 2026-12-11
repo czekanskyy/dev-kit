@@ -1,6 +1,6 @@
 ---
 name: fix
-description: Fixes a bug with a mandatory regression test. Reproduces the report, names the root cause, writes a failing test first, makes the minimal fix and proves the test goes from red to green, then continues through the build steps (gate, review, pull request). Stops and questions the design after three failed fixes. Use for any reported defect, instead of a plain `/superflow:build`.
+description: Fixes a reported bug red first in every tier: reproduce, root cause, failing regression test, minimal fix, green, then gate, review and PR. Use for any defect instead of build.
 argument-hint: <bug report: what happens, what should happen, how to reproduce>
 ---
 
