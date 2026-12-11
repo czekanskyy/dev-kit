@@ -1,4 +1,4 @@
-# dev-kit
+# Superflow
 
 A Claude Code plugin for running software work as **one orchestrator, four task tiers and hard local
 gates**. The main session triages each request, hands the work to a small set of focused agents,
@@ -9,13 +9,13 @@ generated files, reading secrets, attributing commits to tools) no matter what a
 Everything project-specific lives in your repo, in `.claude/workflow.json`. The plugin hardcodes no
 branch names, commands, paths or languages.
 
-The full user manual is in [WORKFLOW.md](plugins/dev-kit/WORKFLOW.md).
+The full user manual is in [WORKFLOW.md](plugins/superflow/WORKFLOW.md).
 
 ## Install
 
 ```text
-/plugin marketplace add czekanskyy/dev-kit
-/plugin install dev-kit@dev-kit
+/plugin marketplace add czekanskyy/superflow
+/plugin install superflow@superflow
 ```
 
 ## Project setup
@@ -23,8 +23,8 @@ The full user manual is in [WORKFLOW.md](plugins/dev-kit/WORKFLOW.md).
 1. **Create `.claude/workflow.json`.** Start from
    [examples/workflow.example.json](examples/workflow.example.json) and adjust branches, commands,
    gate steps, risk paths and languages. The contract is
-   [plugins/dev-kit/schema/workflow.schema.json](plugins/dev-kit/schema/workflow.schema.json); your
-   file is deep-merged over [plugins/dev-kit/defaults.json](plugins/dev-kit/defaults.json), so only
+   [plugins/superflow/schema/workflow.schema.json](plugins/superflow/schema/workflow.schema.json); your
+   file is deep-merged over [plugins/superflow/defaults.json](plugins/superflow/defaults.json), so only
    `project`, `branches`, `commands` and `gate` are required. Check it with:
 
    ```text
@@ -37,12 +37,12 @@ The full user manual is in [WORKFLOW.md](plugins/dev-kit/WORKFLOW.md).
    ```json
    {
      "extraKnownMarketplaces": {
-       "dev-kit": {
-         "source": { "source": "github", "repo": "czekanskyy/dev-kit" }
+       "superflow": {
+         "source": { "source": "github", "repo": "czekanskyy/superflow" }
        }
      },
      "enabledPlugins": {
-       "dev-kit@dev-kit": true
+       "superflow@superflow": true
      }
    }
    ```
@@ -53,7 +53,7 @@ The full user manual is in [WORKFLOW.md](plugins/dev-kit/WORKFLOW.md).
 3. **Each teammate installs it once:**
 
    ```text
-   claude plugin install dev-kit@dev-kit --scope project
+   claude plugin install superflow@superflow --scope project
    ```
 
 4. Optional: set `NTFY_TOPIC` (and `NTFY_TOKEN`) in your environment and `notify.ntfy.server` in the
@@ -66,23 +66,23 @@ commit statuses. Codex review is optional and uses the Codex plugin when install
 
 | Skill | What it does |
 |---|---|
-| `/dev-kit:triage-task <request>` | Tier T0 to T3, risk paths, blocking questions in one round, route and acceptance criteria |
-| `/dev-kit:quick-fix <change>` | T0 path: branch, change, gate, PR, merge |
-| `/dev-kit:build-task <brief or spec task>` | T1 or one spec task: implementer, gate, review, docs, PR, merge per tier |
-| `/dev-kit:review-changes <PR or branch>` | Independent review, security pass on risk paths, optional Codex second opinion |
-| `/dev-kit:audit-docs [area]` | Compares docs and agent setup with the real code, then fixes what you pick |
-| `/dev-kit:plan-feature <request>` | Triages a T2 or T3 request, writes the spec, asks every open decision in one round |
-| `/dev-kit:fix-bug <bug>` | Reproduce, root cause, failing test first, minimal fix, then the `build-task` steps |
-| `/dev-kit:update-deps` | Inventory of outdated packages, researched per family, one dated report; installs nothing |
-| `/dev-kit:workflow-help` | Read-only state summary and one proposed next skill |
-| `/dev-kit:plan-night <requests>` | Night mode: queues triaged, fully specified tasks for an unattended run |
-| `/dev-kit:night-run [--until <time> \| --for <hours>]` | Night mode: arms and works the queue unattended, defers instead of asking |
-| `/dev-kit:run-report [--digest]` | Night mode: run report, quiet push, release; `--digest` for the morning digest |
+| `/superflow:triage <request>` | Tier T0 to T3, risk paths, blocking questions in one round, route and acceptance criteria |
+| `/superflow:tweak <change>` | T0 path: branch, change, gate, PR, merge |
+| `/superflow:build <brief or spec task>` | T1 or one spec task: implementer, gate, review, docs, PR, merge per tier |
+| `/superflow:review <PR or branch>` | Independent review, security pass on risk paths, optional Codex second opinion |
+| `/superflow:align [area]` | Compares docs and agent setup with the real code, then fixes what you pick |
+| `/superflow:specify <request>` | Triages a T2 or T3 request, writes the spec, asks every open decision in one round |
+| `/superflow:fix <bug>` | Reproduce, root cause, failing test first, minimal fix, then the `build` steps |
+| `/superflow:upgrade` | Inventory of outdated packages, researched per family, one dated report; installs nothing |
+| `/superflow:guide` | Read-only state summary and one proposed next skill |
+| `/superflow:queue <requests>` | Night mode: queues triaged, fully specified tasks for an unattended run |
+| `/superflow:night [--until <time> \| --for <hours>]` | Night mode: arms and works the queue unattended, defers instead of asking |
+| `/superflow:report [--digest]` | Night mode: run report, quiet push, release; `--digest` for the morning digest |
 
 Night mode needs the optional `night` config key (`merge`, `rules`, `maxRunHours`); see the
-[manual](plugins/dev-kit/WORKFLOW.md#night-mode).
+[manual](plugins/superflow/WORKFLOW.md#night-mode).
 
-Agents (used by the skills, also callable as `dev-kit:<name>`): `explorer`, `quick-fixer`,
+Agents (used by the skills, also callable as `superflow:<name>`): `explorer`, `quick-fixer`,
 `implementer`, `planner`, `reviewer`, `dep-researcher`.
 
 ## Safety note
