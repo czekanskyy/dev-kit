@@ -1,5 +1,5 @@
 {
-  "$schema": "https://raw.githubusercontent.com/czekanskyy/dev-kit/main/plugins/dev-kit/schema/workflow.schema.json",
+  "$schema": "https://raw.githubusercontent.com/czekanskyy/superflow/main/plugins/superflow/schema/workflow.schema.json",
   "project": "acme-store",
   "languages": {
     "chat": "en",
