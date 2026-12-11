@@ -5,6 +5,7 @@
 //   { nwo, login, prs: [{ number, url, baseRefName, headRefName, headRefOid, state, isDraft, title, body, files: [{path}], diff,
 //     isCrossRepository (a PR from a fork; false when not set) }],
 //     statuses: { <sha>: [{ context, state, description }] }, comments: { <number>: [{ user: { login }, body, created_at }] }, failMerge,
+//     queueMerge (`pr merge` succeeds and leaves the PR open, as with a merge queue),
 //     noDraft }  (noDraft: the repository has no draft PRs, as a private one on the free plan)
 // Every call is appended to the JSON-lines file named by FAKE_GH_LOG as { args }.
 // `pr create` and `pr edit` read --body-file and store the body; `pr merge` only records (the tests
@@ -99,6 +100,7 @@ export function handle(args, env = process.env) {
     if (state.failMerge) return fail(state.failMerge);
     const pr = findPr(rest[0]);
     if (!pr) return fail('no such pull request');
+    if (state.queueMerge) return ok(`Pull request #${pr.number} will be added to the merge queue for ${pr.baseRefName} when ready\n`);
     pr.state = 'MERGED';
     writeState(env, state);
     return ok();

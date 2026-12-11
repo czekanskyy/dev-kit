@@ -634,6 +634,16 @@ describe('merge: the four conditions (criterion 19, safety)', () => {
     assert.deepEqual([state(env).tasks.a.status, state(env).tasks.a.reviewedHead], ['merged', sha]);
   });
 
+  test('a merge that gh only queues (a merge queue) is not recorded as merged', () => {
+    const { env } = withPr();
+    ghWrite(env, (s) => {
+      s.queueMerge = true;
+    });
+    assert.throws(() => nb.merge('7', {}, ctx(env)), refusal(/^gh pr merge returned, but #7 is open, not merged \(a merge queue or a pending rule\); it is not recorded as merged/));
+    assert.equal(mergeCalls(env).length, 1);
+    assert.equal(state(env).tasks.a.status, 'running');
+  });
+
   test('a merged PR whose task is already recorded is refused', () => {
     const { env } = withPr();
     nb.merge('7', {}, ctx(env));
@@ -806,6 +816,7 @@ describe('merge: marks and migrations (D21)', () => {
     const of = (t, file = 'db/1.sql') =>
       nb.migrationsOf({ config: { repoRoot: '/r', guard: { immutableOnceMerged: ['db/**'] } }, files: [file], added: new Map([[file, [{ line: 1, text: t }]]]), tier: 'T2' })[0].destructive;
     assert.equal(of('ALTER TABLE users DROP nickname;'), true);
+    assert.equal(of('RENAME TABLE users TO archived_users;'), true, 'MySQL RENAME TABLE');
     assert.equal(of('ALTER TABLE users MODIFY age bigint;'), true);
     assert.equal(of('ALTER TABLE users ALTER COLUMN age bigint;'), true);
     assert.equal(of("table.dropColumn('nickname')", 'db/2.js'), true);

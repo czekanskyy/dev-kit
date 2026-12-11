@@ -60,14 +60,15 @@ export const WINDOW_MARGIN_MIN = 15;
 export const WINDOW_UNKNOWN_MIN = 30;
 /**
  * D21: a migration that drops or renames a table or column, or changes a column type: SQL (also
- * `ALTER TABLE t DROP c`, MySQL MODIFY and CHANGE, SQL Server ALTER COLUMN) and the common ORM calls.
+ * `ALTER TABLE t DROP c`, MySQL MODIFY, CHANGE and RENAME TABLE, SQL Server ALTER COLUMN) and the
+ * common ORM calls.
  * Matched against all added lines of a file together, so a statement split over lines counts.
  */
 export const DESTRUCTIVE_SQL = [
   /\bdrop\s+(table|column)\b/i,
   /\balter\s+table\s+\S+\s+drop\s+(?!\s|(constraint|index|default|not\s+null)\b)/i,
   /\balter\s+table\s+\S+\s+(modify|change)\b/i,
-  /\brename\s+(to|column)\b/i,
+  /\brename\s+(to|column|table)\b/i,
   /\balter\s+column\s+\S+\s+(?!\s|(set|drop)\s+(default|not\s+null)\b)/i,
   /\b(dropColumns?|dropTable|dropIfExists|renameColumn|renameTable|remove_columns?|rename_column|change_column|drop_table|rename_table|RemoveField|RenameField|AlterField|DeleteModel|RenameModel|DropColumn|RenameColumn|DropTable|AlterColumn)\b/,
 ];
@@ -501,6 +502,12 @@ export function merge(prArg, opts = {}, ctx = {}) {
     if (!recovered) gh(c, ['pr', 'merge', String(pr.number), '--squash', '--match-head-commit', sha]);
   } catch (err) {
     refuse(`gh pr merge refused: ${String(err.stderr || err.message).trim()}`, { ...at, condition: 'merge' });
+  }
+  // gh pr merge also succeeds when it only queues the PR (a merge queue on the night branch): a task
+  // counts as merged, and its dependents may start, only once GitHub says MERGED.
+  if (!recovered) {
+    const after = String(JSON.parse(gh(c, ['pr', 'view', String(pr.number), '--json', 'state'])).state ?? 'unknown');
+    if (after !== 'MERGED') refuse(`gh pr merge returned, but #${pr.number} is ${after.toLowerCase()}, not merged (a merge queue or a pending rule); it is not recorded as merged`, { ...at, condition: 'merge' });
   }
   const migrations = changes ? migrationsOf({ config: c.config, files: changes.files, added: changes.added, tier }) : null;
   const families = review.codex === 'yes' ? ['claude', 'codex'] : ['claude'];
