@@ -19,7 +19,8 @@ repository state before acting on them.
     `night-lock.mjs acquire` and `claim` refuse while a 0.5 run in the old marker folder has not
     expired (the old folder is only read); old env vars ignored with one warning; the gate takes the
     old lock, then `superflow-gate.lock`; `engines["claude-code"]` `>=2.1.329`. Tests were red first
-    (11 assertion failures, recorded in the PR), and 17 deliberate breaks were all caught.
+    (11 assertion failures, recorded in the PR); the 15 deliberate breaks listed in the PR body and
+    the 2 in its review comment were all caught.
   - Both PRs had a fresh-context review and a Codex review (`codex-review.mjs`); findings, fixes and
     rejections are in the PR comments.
 - Tests on `release/1.0` at bd22cbc: `node --test plugins/superflow/tests/` gives 970 tests, 965 pass,
