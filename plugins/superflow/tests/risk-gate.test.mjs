@@ -8,7 +8,8 @@ import { fileURLToPath } from 'node:url';
 import { LOCK_FRESH_MS, LOCK_MAX_AGE_MS, acquireLock, gateLockPath, lockIsStale, reclaimStaleLock, resolveSteps, runGate } from '../scripts/gate.mjs';
 import { defaultExec } from '../scripts/lib/config.mjs';
 import { analyzeFiles, analyzeRisk, parseAddedLines } from '../scripts/risk.mjs';
-import { PROJECT, configFor, exitError, git, initRepo, mockExec, write } from './helpers.mjs';
+import * as gateModule from '../scripts/gate.mjs';
+import { OLD_PLUGIN, PROJECT, configFor, exitError, git, initRepo, mockExec, write } from './helpers.mjs';
 
 const SCRIPTS = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'scripts');
 
@@ -366,5 +367,62 @@ describe('gate lock', () => {
     await assert.rejects(acquireLock(lock, { pollMs: 10, waitMs: 50, log: (m) => logs.push(m) }), /still held/);
     assert.match(logs[0], /waiting for gate lock/);
     fs.unlinkSync(lock);
+  });
+});
+
+describe('gate lock during the 0.5 migration (N4)', () => {
+  const OLD_LOCK = `${OLD_PLUGIN}-gate.lock`;
+  const NEW_LOCK = 'superflow-gate.lock';
+  const held = () => JSON.stringify({ pid: process.pid, host: os.hostname(), started: new Date().toISOString(), token: 'held' });
+  const tick = () => new Promise((r) => setTimeout(r, 200));
+  function gateRepo() {
+    const root = initRepo('superflow-n4-');
+    write(root, '.claude/workflow.json', JSON.stringify({ ...PROJECT, subprojects: [], gate: { steps: [{ name: 'ok', run: 'node -e "0"' }] } }));
+    git(root, 'add', '-A');
+    git(root, 'commit', '-q', '-m', 'init');
+    return root;
+  }
+
+  test('the default locks are the 0.5 lock, then superflow-gate.lock, both in the temp folder', () => {
+    assert.deepEqual(gateModule.gateLockPaths?.(), [path.join(os.tmpdir(), OLD_LOCK), path.join(os.tmpdir(), NEW_LOCK)]);
+  });
+
+  test('a held 0.5 lock makes a 1.0 gate wait without taking its own lock', async () => {
+    const root = gateRepo();
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'superflow-n4-locks-'));
+    fs.writeFileSync(path.join(dir, OLD_LOCK), held());
+    const logs = [];
+    const running = runGate({ tier: 'T1', base: 'HEAD' }, { cwd: root, log: (m) => logs.push(m), lockDir: dir, lockPollMs: 20 });
+    await tick();
+    const waited = /waiting for gate lock/.test(logs.join('\n'));
+    const tookNew = fs.existsSync(path.join(dir, NEW_LOCK));
+    fs.rmSync(path.join(dir, OLD_LOCK), { force: true });
+    const code = await running;
+    assert.equal(waited, true, logs.join('\n'));
+    assert.equal(tookNew, false);
+    assert.equal(code, 0, logs.join('\n'));
+    assert.deepEqual(fs.readdirSync(dir), []);
+  });
+
+  test('a 1.0 gate holds the 0.5 lock while it waits for superflow-gate.lock', async () => {
+    const root = gateRepo();
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'superflow-n4-locks-'));
+    fs.writeFileSync(path.join(dir, NEW_LOCK), held());
+    const logs = [];
+    const running = runGate({ tier: 'T1', base: 'HEAD' }, { cwd: root, log: (m) => logs.push(m), lockDir: dir, lockPollMs: 20 });
+    await tick();
+    let oldOwner = null;
+    try {
+      oldOwner = JSON.parse(fs.readFileSync(path.join(dir, OLD_LOCK), 'utf8'));
+    } catch {
+      // not taken
+    }
+    fs.rmSync(path.join(dir, NEW_LOCK), { force: true });
+    const code = await running;
+    assert.equal(oldOwner?.pid, process.pid);
+    assert.notEqual(oldOwner?.token, 'held');
+    assert.match(logs.join('\n'), /waiting for gate lock/);
+    assert.equal(code, 0, logs.join('\n'));
+    assert.deepEqual(fs.readdirSync(dir), []);
   });
 });

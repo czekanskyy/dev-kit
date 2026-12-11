@@ -67,6 +67,11 @@ describe('manifests', () => {
     assert.equal(plugin.homepage, 'https://github.com/czekanskyy/superflow');
     assert.equal(plugin.repository, 'https://github.com/czekanskyy/superflow');
   });
+
+  test('the plugin needs Claude Code 2.1.329 or later (D13)', () => {
+    const plugin = readJson(path.join(PLUGIN, '.claude-plugin', 'plugin.json'));
+    assert.deepEqual(plugin.engines, { 'claude-code': '>=2.1.329' });
+  });
 });
 
 describe('skills and agents', () => {

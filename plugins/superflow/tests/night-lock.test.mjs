@@ -4,8 +4,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { describe, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { fakeRepo } from './helpers.mjs';
-import { buildMarker, markerPath, readMarker, writeMarker } from '../scripts/lib/night.mjs';
+import { OLD_PLUGIN, fakeRepo } from './helpers.mjs';
+import { buildMarker, commonGitDir, markerPath, readMarker, writeMarker } from '../scripts/lib/night.mjs';
 import { acquire, claim, keepawake, lockPlan, release, spawnDetached, status } from '../scripts/night-lock.mjs';
 
 const SCRIPT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'scripts', 'night-lock.mjs');
@@ -187,6 +187,63 @@ describe('keepawake and release', () => {
   });
 });
 
+/** Writes a 0.5 marker into the old marker folder of `root` and returns that folder. */
+function oldRun(root, { start, end }) {
+  const dir = path.join(commonGitDir(root), OLD_PLUGIN);
+  writeMarker(path.join(dir, 'night.json'), buildMarker({ runId: 'old-run', start, end }));
+  return dir;
+}
+
+/** Every file of a folder with its content, to show that nothing was written there. */
+const snapshot = (dir) => Object.fromEntries(fs.readdirSync(dir).sort().map((f) => [f, fs.readFileSync(path.join(dir, f), 'utf8')]));
+
+describe('a run in the 0.5 marker folder', () => {
+  const MIN = 60 * 1000;
+
+  test('acquire refuses while it runs, names its end time and writes nothing', () => {
+    const { root, ctx, file } = setup();
+    const dir = oldRun(root, { start: NOW - HOUR, end: NOW + 2 * HOUR });
+    const before = snapshot(dir);
+    assert.throws(() => acquire({ for: 1 }, ctx), (err) => err.message.includes('2030-01-01T12:00:00.000Z'));
+    assert.deepEqual(snapshot(dir), before);
+    assert.equal(fs.existsSync(file), false);
+  });
+
+  test('acquire still refuses in its 30 minute grace after the end', () => {
+    const { root, ctx, file } = setup();
+    oldRun(root, { start: NOW - 2 * HOUR, end: NOW - 10 * MIN });
+    assert.throws(() => acquire({ for: 1 }, ctx), (err) => err.message.includes('2030-01-01T09:50:00.000Z'));
+    assert.equal(fs.existsSync(file), false);
+  });
+
+  test('an expired old run does not block, and its folder stays as it was', () => {
+    const { root, ctx, file } = setup();
+    const dir = oldRun(root, { start: NOW - 3 * HOUR, end: NOW - 31 * MIN });
+    const before = snapshot(dir);
+    const m = acquire({ for: 1 }, ctx);
+    assert.equal(readMarker(file, { now: NOW }).runId, m.runId);
+    assert.deepEqual(snapshot(dir), before);
+  });
+
+  test('a malformed old marker does not block', () => {
+    const { root, ctx } = setup();
+    const dir = path.join(commonGitDir(root), OLD_PLUGIN);
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(path.join(dir, 'night.json'), '{ not json');
+    assert.ok(acquire({ for: 1 }, ctx).runId);
+    assert.equal(fs.readFileSync(path.join(dir, 'night.json'), 'utf8'), '{ not json');
+  });
+
+  test('claim refuses while it runs, even with a valid 1.0 marker, and names its end time', () => {
+    const { root, ctx, file } = setup();
+    writeMarker(file, buildMarker({ runId: 'new-run', start: NOW - HOUR, end: NOW + HOUR }));
+    const dir = oldRun(root, { start: NOW - HOUR, end: NOW + 3 * HOUR });
+    const before = snapshot(dir);
+    assert.throws(() => claim({ run: 'new-run' }, ctx), (err) => err.message.includes('2030-01-01T13:00:00.000Z'));
+    assert.deepEqual(snapshot(dir), before);
+  });
+});
+
 describe('platform branches', () => {
   const END = NOW + HOUR;
   test('windows: hidden powershell with an encoded SetThreadExecutionState script', () => {
@@ -291,5 +348,19 @@ describe('cli', () => {
     const r = run(root, 'acquire', '--for', '13');
     assert.equal(r.status, 1);
     assert.match(r.stderr, /longer than/);
+  });
+
+  test('acquire exits 1 with the end time while a 0.5 run is live, writing nothing', () => {
+    const root = fakeRepo('superflow-lock-cli-');
+    const end = new Date(Date.now() + HOUR).toISOString();
+    const dir = oldRun(root, { start: Date.now() - 1000, end });
+    const before = snapshot(dir);
+    const r = run(root, 'acquire', '--for', '1');
+    if (r.status === 0) run(root, 'release'); // a wrongly armed run must not keep the machine awake
+    assert.equal(r.status, 1, r.stdout);
+    assert.ok(r.stderr.includes(end), r.stderr);
+    assert.equal(r.stdout, '');
+    assert.deepEqual(snapshot(dir), before);
+    assert.equal(fs.existsSync(markerPath(root)), false);
   });
 });
