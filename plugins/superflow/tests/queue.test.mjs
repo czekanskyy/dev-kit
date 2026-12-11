@@ -202,6 +202,7 @@ describe('validate rules', () => {
   test('a night.tiers that is not a list rejects every task', () => {
     const text = queueText(task('a'), task('d', 'tier: T0'));
     assert.deepEqual(tierRules(text, 'T0,T1'), ['a:tier-not-allowed', 'd:tier-not-allowed']);
+    assert.deepEqual(tierRules(text, null), ['a:tier-not-allowed', 'd:tier-not-allowed']);
   });
 
   test('by default every tier is allowed, T3 included', () => {

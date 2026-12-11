@@ -5,7 +5,7 @@
 // Usage:
 //   node queue.mjs validate
 //   node queue.mjs next
-//   node queue.mjs eligible <id> [--risk yes|no]  (JSON; exit 1 when the task may not merge into the night branch)
+//   node queue.mjs eligible <id> [--risk yes|no]  (JSON; exit 1 when the task may not merge into the night branch, 2 for an unknown task)
 //   node queue.mjs set <id> <status> [--pr <url>] [--reason <text>] [--category <name>]
 //                                    [--branch <name>] [--risk yes|no] [--notified] [--session <id>]
 //                                    (deferring a task also defers its pending dependents, transitively)
@@ -529,7 +529,7 @@ export function marksFor(task, risk) {
 export function mergeEligibility(task, { state, config = {}, risk } = {}) {
   const status = (id) => state?.tasks?.[id]?.status ?? 'pending';
   const stored = state?.tasks?.[task.id]?.risk;
-  // Either side saying risk wins: a stored risk path is never cleared by a later "no".
+  // Either side saying risk wins: the --risk flag of eligible never clears a stored risk path.
   const r = risk === true || stored === true ? true : (risk ?? (typeof stored === 'boolean' ? stored : undefined));
   const tier = nightTier(task);
   const out = (reason) => ({ eligible: reason === null, reason, nightTier: tier, marks: marksFor(task, r) });
