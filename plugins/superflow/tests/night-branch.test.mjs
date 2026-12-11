@@ -817,6 +817,11 @@ describe('merge: marks and migrations (D21)', () => {
       nb.migrationsOf({ config: { repoRoot: '/r', guard: { immutableOnceMerged: ['db/**'] } }, files: [file], added: new Map([[file, [{ line: 1, text: t }]]]), tier: 'T2' })[0].destructive;
     assert.equal(of('ALTER TABLE users DROP nickname;'), true);
     assert.equal(of('RENAME TABLE users TO archived_users;'), true, 'MySQL RENAME TABLE');
+    assert.equal(of('ALTER TABLE accounts RENAME balance TO old_balance;'), true, 'PostgreSQL RENAME without COLUMN');
+    assert.equal(of('ALTER TABLE accounts ALTER balance TYPE integer USING balance::integer;'), true, 'PostgreSQL ALTER without COLUMN');
+    assert.equal(of('ALTER TABLE IF EXISTS ONLY users DROP nickname;'), true, 'IF EXISTS and ONLY before the name');
+    assert.equal(of('ALTER TABLE accounts ALTER balance SET DEFAULT 0;'), false, 'a default without COLUMN');
+    assert.equal(of('ALTER TABLE accounts RENAME CONSTRAINT a_check TO b_check;'), false, 'a renamed constraint');
     assert.equal(of('ALTER TABLE users MODIFY age bigint;'), true);
     assert.equal(of('ALTER TABLE users ALTER COLUMN age bigint;'), true);
     assert.equal(of("table.dropColumn('nickname')", 'db/2.js'), true);

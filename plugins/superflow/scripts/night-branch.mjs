@@ -64,11 +64,16 @@ export const WINDOW_UNKNOWN_MIN = 30;
  * common ORM calls.
  * Matched against all added lines of a file together, so a statement split over lines counts.
  */
+// ALTER TABLE [IF EXISTS] [ONLY] <name>
+const ALTER_TABLE = String.raw`\balter\s+table\s+(?:(?:if\s+exists|only)\s+)*\S+\s+`;
 export const DESTRUCTIVE_SQL = [
   /\bdrop\s+(table|column)\b/i,
-  /\balter\s+table\s+\S+\s+drop\s+(?!\s|(constraint|index|default|not\s+null)\b)/i,
-  /\balter\s+table\s+\S+\s+(modify|change)\b/i,
+  new RegExp(`${ALTER_TABLE}drop\\s+(?!\\s|(constraint|index|default|not\\s+null)\\b)`, 'i'),
+  new RegExp(`${ALTER_TABLE}(modify|change)\\b`, 'i'),
   /\brename\s+(to|column|table)\b/i,
+  // PostgreSQL leaves COLUMN out: ALTER TABLE t RENAME a TO b, ALTER TABLE t ALTER a TYPE x.
+  new RegExp(`${ALTER_TABLE}rename\\s+(?!(to|column|constraint)\\b)\\S+\\s+to\\b`, 'i'),
+  new RegExp(`${ALTER_TABLE}alter\\s+(?!column\\b)\\S+\\s+(?!\\s|(set|drop)\\s+(default|not\\s+null)\\b)`, 'i'),
   /\balter\s+column\s+\S+\s+(?!\s|(set|drop)\s+(default|not\s+null)\b)/i,
   /\b(dropColumns?|dropTable|dropIfExists|renameColumn|renameTable|remove_columns?|rename_column|change_column|drop_table|rename_table|RemoveField|RenameField|AlterField|DeleteModel|RenameModel|DropColumn|RenameColumn|DropTable|AlterColumn)\b/,
 ];
