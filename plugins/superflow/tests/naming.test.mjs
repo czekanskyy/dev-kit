@@ -6,6 +6,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { describe, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { RENAMED_SKILLS as LEGACY_RENAMED_SKILLS } from '../scripts/lib/legacy.mjs';
 
 const PLUGIN = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const REPO = path.resolve(PLUGIN, '..', '..');
@@ -67,6 +68,11 @@ describe('manifests', () => {
     assert.equal(plugin.homepage, 'https://github.com/czekanskyy/superflow');
     assert.equal(plugin.repository, 'https://github.com/czekanskyy/superflow');
   });
+
+  test('the plugin needs Claude Code 2.1.329 or later (D13)', () => {
+    const plugin = readJson(path.join(PLUGIN, '.claude-plugin', 'plugin.json'));
+    assert.deepEqual(plugin.engines, { 'claude-code': '>=2.1.329' });
+  });
 });
 
 describe('skills and agents', () => {
@@ -78,6 +84,10 @@ describe('skills and agents', () => {
       assert.ok(!fs.existsSync(path.join(PLUGIN, 'skills', oldName)), `skills/${oldName} still exists`);
     });
   }
+
+  test('the legacy module lists the same renames, for the migration guide', () => {
+    assert.deepEqual(LEGACY_RENAMED_SKILLS, RENAMED_SKILLS);
+  });
 
   test('every skill folder holds a SKILL.md whose name is the folder name', () => {
     for (const dir of skillDirs()) assert.equal(frontmatterName(path.join(PLUGIN, 'skills', dir, 'SKILL.md')), dir, dir);

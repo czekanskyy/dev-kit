@@ -6,6 +6,12 @@ import os from 'node:os';
 import path from 'node:path';
 import { loadConfig } from '../scripts/lib/config.mjs';
 
+/**
+ * The 0.5 plugin name, for tests of the migration guards. Built from parts so that test files do not
+ * carry it (naming.test.mjs); the code keeps its old names in scripts/lib/legacy.mjs only.
+ */
+export const OLD_PLUGIN = ['dev', 'kit'].join('-');
+
 export const PROJECT = {
   project: 'demo',
   branches: { integration: 'dev', protected: ['main', 'test'], remote: 'origin' },

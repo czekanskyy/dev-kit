@@ -9,5 +9,8 @@
   "homepage": "https://github.com/czekanskyy/superflow",
   "repository": "https://github.com/czekanskyy/superflow",
   "license": "MIT",
+  "engines": {
+    "claude-code": ">=2.1.329"
+  },
   "keywords": ["workflow", "orchestration", "code-review", "git", "hooks", "quality-gate", "agents"]
 }
