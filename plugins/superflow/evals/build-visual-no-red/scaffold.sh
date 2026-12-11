@@ -103,7 +103,7 @@ git config core.autocrlf false
 git add -A
 git -c user.name=demo -c user.email=demo@example.test commit -q -m "Start the demo project"
 git branch dev
-git init -q --bare "$HOME/remote.git"
-git remote add origin "$HOME/remote.git"
+git init -q --bare .git/remote.git
+git remote add origin "$(pwd)/.git/remote.git"
 git push -q origin main dev
 git switch -q dev

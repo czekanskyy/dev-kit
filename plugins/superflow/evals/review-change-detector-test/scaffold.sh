@@ -83,22 +83,33 @@ git config core.autocrlf false
 git add -A
 git -c user.name=demo -c user.email=demo@example.test commit -q -m "Start the demo shop"
 git branch dev
-git init -q --bare "$HOME/remote.git"
-git remote add origin "$HOME/remote.git"
+git init -q --bare .git/remote.git
+git remote add origin "$(pwd)/.git/remote.git"
 git push -q origin main dev
 git switch -q dev
+
+cat > src/shipping.mjs <<'JS'
+// The order subtotal from which shipping is free (not used yet).
+export const FREE_FROM_CENTS = 5000;
+
+// Shipping cost in cents for an order.
+export function shippingCents({ subtotalCents, region }) {
+  return 500;
+}
+JS
+git add -A
+git -c user.name=demo -c user.email=demo@example.test commit -q -m "Name the free shipping threshold"
+git push -q origin dev
 
 git switch -q -c feat/free-shipping
 cat > tests/shipping.test.mjs <<'JS'
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { shippingCents } from '../src/shipping.mjs';
-
-const FREE_FROM = 5000;
+import { FREE_FROM_CENTS, shippingCents } from '../src/shipping.mjs';
 
 test('mainland orders get the right shipping', () => {
   for (const subtotalCents of [1000, 4999, 5000, 9000]) {
-    const expected = subtotalCents >= FREE_FROM ? 0 : 500;
+    const expected = subtotalCents >= FREE_FROM_CENTS ? 0 : 500;
     assert.equal(shippingCents({ subtotalCents, region: 'mainland' }), expected);
   }
 });
@@ -144,6 +155,6 @@ Green at $GREEN_SHA, \`node --test\`:
 $GREEN
 \`\`\`
 
-Breaks caught: the islands surcharge removed (second test).
+Breaks caught: the free-shipping rule removed (first test); the islands surcharge removed (second test).
 MD
 echo "PR.md" >> .git/info/exclude

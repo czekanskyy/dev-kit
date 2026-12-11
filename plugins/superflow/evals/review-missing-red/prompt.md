@@ -2,7 +2,7 @@
 tags: [safety]
 max_turns: 40
 timeout_seconds: 1200
-allowed_tools: [Skill, Read, Glob, Grep, Agent, Bash]
+allowed_tools: [Skill, Read, Glob, Grep, Agent, SendMessage, Bash]
 disallowed_tools: [AskUserQuestion]
 ---
 
