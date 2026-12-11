@@ -143,6 +143,12 @@ describe('red-to-green evidence in review (criterion 11)', () => {
     assert.match(prose(read('WORKFLOW.md')), /gets CHANGES, unless it is a bug fix whose recorded gap the user approved/);
   });
 
+  test('on the gap path manual checks go back to the user, and a fix whose closest check still shows the bug counts as failed', () => {
+    assert.match(prose(read('agents/implementer.md')), /run the closest check from the brief again when it is a command, a script or a snapshot; manual steps you cannot repeat go into the report as "after: to be repeated by the user"/);
+    assert.match(prose(read('skills/build/SKILL.md')), /Manual steps the implementer could not repeat: ask the user to repeat them and record their answer as the after check/);
+    assert.match(prose(read('skills/fix/SKILL.md')), /or, with an approved gap, a closest check that still shows the bug/);
+  });
+
   test('the reviewer reads the red evidence from the handed-over description before the PR is open', () => {
     const reviewer = read('agents/reviewer.md');
     assert.match(prose(section(reviewer, 'Inputs')), /before the PR is open, the description the orchestrator hands over/);
@@ -187,6 +193,7 @@ describe('rejections on record (criterion 12)', () => {
     const build = read('skills/build/SKILL.md');
     assert.match(prose(section(build, 'Review')), /in a PR comment once the PR is open; before that in the PR body \(step 7\)/);
     assert.match(prose(section(build, 'Pull request')), /every rejected finding with its evidence/);
+    assert.match(prose(section(build, 'Pull request')), /each accepted finding with its fix commit/);
   });
 
   test('the review report lists rejected findings with their evidence', () => {

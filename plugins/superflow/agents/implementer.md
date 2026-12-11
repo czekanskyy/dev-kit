@@ -40,8 +40,9 @@ You implement exactly one task and commit it on your task branch.
      Then commit the tests, with that stub, as the task's first commit, before any code, and keep
      that red output for the report. Then write the code and run the tests green.
    - A bug fix whose brief says the user approved a gap (no seam reaches the bug): no regression
-     test. Make the minimal fix, run the closest check from the brief again, and report the gap
-     with that check before and after instead of a red run.
+     test. Make the minimal fix, run the closest check from the brief again when it is a command, a
+     script or a snapshot; manual steps you cannot repeat go into the report as "after: to be
+     repeated by the user". Report the gap with that check before and after instead of a red run.
    - Tests that guard what stays as today pass before the change; they are not part of the red run.
    - Visual-only work: e2e or snapshot tests as the project config says (`commands.e2e`, the gate
      steps); no red run.

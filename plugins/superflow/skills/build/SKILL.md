@@ -73,7 +73,9 @@ On return:
   run and the break each new logic test catches. An error instead of a failure, behaviour in the
   test commit beyond that stub, or a missing break list: send it back with SendMessage before the
   gate. A bug fix whose brief carries a gap the user approved (from `fix`) has no test commit;
-  check instead that the report shows the closest check before and after the fix.
+  check instead that the report shows the closest check before and after the fix. Manual steps the
+  implementer could not repeat: ask the user to repeat them and record their answer as the after
+  check (in a night run the task was already deferred).
 - If the integration branch moved meanwhile, rebase the task branch onto `<remote>/<integration>`
   (in the agent's worktree), then run `worktree.sync` if set.
 
@@ -124,11 +126,11 @@ guard refuses.
 - title: `pullRequest.titleFormat`, in `languages.pullRequests`;
 - body: one `## <heading>` per `pullRequest.sections` entry, in order and language. Include the gate
   summary and the green `local-gate` status, the plan (T1: 3 to 5 points), the spec path (T2/T3),
-  risk paths and migrations, every assumption, the review verdict, every rejected finding with its
-  evidence, and "single-family review" when Codex was skipped. Tests: the tests added (or "none,
-  because ..."), for test-first work the red run of the first commit (an output excerpt) and the
-  green run, and the break each new logic test catches. No tool attribution, no em-dash. Write the
-  body to a temp file, never the repo.
+  risk paths and migrations, every assumption, the review verdict, each accepted finding with its
+  fix commit, every rejected finding with its evidence, and "single-family review" when Codex was
+  skipped. Tests: the tests added (or "none, because ..."), for test-first work the red run of the
+  first commit (an output excerpt) and the green run, and the break each new logic test catches. No
+  tool attribution, no em-dash. Write the body to a temp file, never the repo.
 
 ## 8. Merge per tier
 
