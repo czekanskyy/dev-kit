@@ -148,11 +148,22 @@ describe('notify-hook night branch', () => {
     assert.equal(fs.existsSync(lockFile(env)), false);
   });
 
-  test('the hook takes and releases the state lock: no lock file is left after the write', async () => {
+  test('marking the task leaves no lock file behind', async () => {
     const env = setup();
     await run(failure('rate_limit'), env);
     assert.equal(statusOf(env.stateFile, 't1'), 'interrupted');
     assert.equal(fs.existsSync(lockFile(env)), false);
+  });
+
+  test('by default the hook waits about 3 s for a held lock, well inside its 10 s timeout', async () => {
+    const env = setup();
+    fs.writeFileSync(lockFile(env), '');
+    const t0 = Date.now();
+    const sent = await run(failure('rate_limit'), env);
+    const waited = Date.now() - t0;
+    assert.equal(statusOf(env.stateFile, 't1'), 'running');
+    assert.equal(sent[0].priority, 'high');
+    assert.ok(waited >= 2500 && waited < 6000, `waited ${waited} ms`);
   });
 
   test('a throwing notifier never escapes', async () => {

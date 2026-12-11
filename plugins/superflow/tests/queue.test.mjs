@@ -189,6 +189,21 @@ describe('validate rules', () => {
     assert.equal(failures[0].message, 'tier T1 from a T3 spec is outside night.tiers (T0, T1, T2)');
   });
 
+  test('a spec without a Tier header counts as T3 for night.tiers', () => {
+    write(root, 'specs/notier.md', '# S\n\nStatus: accepted\n');
+    const failures = validateQueue({
+      text: queueText(task('a', 'spec: specs/notier.md#1\nbrief: -')),
+      config: configFor(root, { ...PROJECT, night: { tiers: ['T0', 'T1', 'T2'] } }),
+      repoRoot: root,
+    }).filter((f) => f.rule === 'tier-not-allowed');
+    assert.deepEqual(failures.map((f) => f.message), ['tier T1 from a T3 spec is outside night.tiers (T0, T1, T2)']);
+  });
+
+  test('a night.tiers that is not a list rejects every task', () => {
+    const text = queueText(task('a'), task('d', 'tier: T0'));
+    assert.deepEqual(tierRules(text, 'T0,T1'), ['a:tier-not-allowed', 'd:tier-not-allowed']);
+  });
+
   test('by default every tier is allowed, T3 included', () => {
     assert.deepEqual(rules(queueText(task('a', 'tier: T3\nspec: specs/t3.md#1\nbrief: -'), task('b', 'tier: T0')), root), []);
   });
@@ -345,6 +360,10 @@ describe('set never changes merge', () => {
 describe('night tier', () => {
   const t = (extra) => parsed(task('a', extra))[0];
   test('is the task tier without a spec', () => assert.equal(nightTier(t('tier: T0')), 'T0'));
+  test('is unknown when the task tier is missing or misspelt, whatever the spec tier', () => {
+    assert.equal(nightTier(t('tier: t3\nspecTier: T2')), null);
+    assert.equal(nightTier(t('tier: -\nspecTier: T2')), null);
+  });
   test('is the stricter of the task tier and the spec tier', () => {
     assert.equal(nightTier(t('tier: T1\nspecTier: T3')), 'T3');
     assert.equal(nightTier(t('tier: T3\nspecTier: T2')), 'T3');
@@ -374,6 +393,20 @@ describe('merge eligibility (replaces the 0.5 route)', () => {
     const s = applySet(running('a'), tasks, 'a', 'running', { risk: true });
     assert.deepEqual(of('a', s).marks, ['risk path']);
   });
+  test('a stored risk path wins over a later "no"', () => {
+    const s = applySet(running('a'), tasks, 'a', 'running', { risk: true });
+    assert.deepEqual(of('a', s, { risk: false }).marks, ['risk path']);
+  });
+  test('a task with an unknown tier is not eligible', () => {
+    const odd = parsed(task('x', 'tier: t1'))[0];
+    const s = applySet(emptyState([odd]), [odd], 'x', 'running');
+    assert.deepEqual(mergeEligibility(odd, { state: s, config: {}, risk: false }), {
+      eligible: false,
+      reason: 'tier unknown is outside night.tiers (T0, T1, T2, T3)',
+      nightTier: null,
+      marks: [],
+    });
+  });
   test('a T3 risk-path task carries both marks, T3 first', () => {
     assert.deepEqual(of('c', running('c'), { risk: true }).marks, ['T3', 'risk path']);
   });
@@ -397,6 +430,17 @@ describe('merge eligibility (replaces the 0.5 route)', () => {
     assert.equal(r.eligible, false);
     assert.equal(r.reason, 'tier T1 is outside night.tiers (none)');
   });
+  test('a night.tiers that is not a list allows no tier', () => {
+    for (const tiers of ['T0,T1', null, { T0: true }]) {
+      const r = of('a', running('a'), { risk: false, config: { night: { tiers } } });
+      assert.equal(r.eligible, false, JSON.stringify(tiers));
+      assert.equal(r.reason, 'tier T1 is outside night.tiers (none: night.tiers is not a list)');
+    }
+  });
+  test('unknown entries in night.tiers allow nothing more', () => {
+    const r = of('c', running('c'), { risk: false, config: { night: { tiers: ['T0', 'T1', 'T2', 't3', 'all'] } } });
+    assert.equal(r.reason, 'tier T3 is outside night.tiers (T0, T1, T2)');
+  });
   test('a dependency whose PR is open or waiting is not merged, so the dependent is not eligible', () => {
     for (const st of ['open', 'waiting']) {
       const s = running('b', applySet(running('a'), tasks, 'a', st));
@@ -415,6 +459,11 @@ describe('merge eligibility (replaces the 0.5 route)', () => {
     r = runCli(root, 'eligible', 'b');
     assert.equal(r.status, 1, r.stderr);
     assert.deepEqual(jsonOut(r), { id: 'b', eligible: false, reason: 'task b is pending, not running', nightTier: 'T1', marks: ['risk unknown'] });
+  });
+  test('CLI eligible exits 2 for an unknown task, so a refusal (1) is never a typo', () => {
+    const r = runCli(cliRepo(), 'eligible', 'zz');
+    assert.equal(r.status, 2);
+    assert.match(r.stderr, /unknown task "zz"/);
   });
   test('the 0.5 route command is gone', () => {
     const r = runCli(cliRepo(), 'route', 'a');
@@ -487,6 +536,18 @@ describe('next', () => {
     assert.equal(r.task, null);
     assert.match(r.reason, /running a/);
   });
+  test('CLI next reports the dependents its deferrals cascade to', () => {
+    const root = repoWith();
+    write(root, '.claude/workflow.json', JSON.stringify({ ...PROJECT, night: { tiers: ['T0', 'T1'] } }));
+    write(root, 'queue/night.md', queueText(task('a', 'tier: T2\nspec: specs/ok.md#1\nbrief: -'), task('b'), task('c', 'dependsOn: a')));
+    const out = jsonOut(runCli(root, 'next'));
+    assert.equal(out.task.id, 'b');
+    assert.deepEqual(out.deferred, [
+      { id: 'a', reason: 'tier T2 is outside night.tiers (T0, T1)', category: 'tier' },
+      { id: 'c', reason: 'depends on a', category: 'dependency' },
+    ]);
+    assert.deepEqual([readState(root).tasks.c.status, readState(root).tasks.c.reason], ['deferred', 'depends on a']);
+  });
   test('CLI next persists deferrals with their category and prints JSON without a route', () => {
     const root = repoWith();
     write(root, '.claude/workflow.json', JSON.stringify({ ...PROJECT, night: { tiers: ['T1'] } }));
@@ -531,7 +592,7 @@ describe('deferral cascade', () => {
     const out = applySet(applySet(s, three, 'a', 'running'), three, 'a', 'deferred', { reason: 'gate red twice' });
     assert.deepEqual([out.tasks.b.status, out.tasks.c.status], ['interrupted', 'open']);
   });
-  test('a dependent that is already merged is not touched', () => {
+  test('a merged dependency keeps its status; the dependent is deferred for the other one', () => {
     const two = parsed(task('a'), task('b'), task('c', 'dependsOn: a b'));
     let s = applySet(applySet(emptyState(two), two, 'a', 'running'), two, 'a', 'merged');
     s = applySet(applySet(s, two, 'b', 'running'), two, 'b', 'deferred', { reason: 'gate red twice' });

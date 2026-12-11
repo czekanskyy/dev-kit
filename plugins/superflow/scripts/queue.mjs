@@ -190,23 +190,34 @@ function stricterTier(a, b) {
   return TIERS.indexOf(a) >= TIERS.indexOf(b) ? a : b;
 }
 
-/** The tier a night run treats a task as: the stricter of its own tier and its spec's tier, or null. */
+/**
+ * The tier a night run treats a task as: the stricter of its own tier and its spec's tier. Null (never
+ * allowed) when the task's own tier is missing or not a tier, whatever the spec says.
+ */
 export function nightTier(task) {
-  const known = [task?.tier, task?.specTier].filter((t) => TIERS.includes(t));
+  if (!TIERS.includes(task?.tier)) return null;
+  const known = [task.tier, task.specTier].filter((t) => TIERS.includes(t));
   return known.length ? known.reduce(stricterTier) : null;
 }
 
-/** night.tiers when the config holds a list (an empty one allows nothing), else all four tiers. */
+/**
+ * The tiers a night run allows: all four when night.tiers is not set, else the known tiers it lists.
+ * Fails closed: an empty list, or a value that is not a list, allows nothing.
+ */
 export function allowedTiers(config) {
-  return Array.isArray(config?.night?.tiers) ? config.night.tiers : TIERS;
+  const v = config?.night?.tiers;
+  if (v === undefined) return TIERS;
+  return Array.isArray(v) ? TIERS.filter((t) => v.includes(t)) : [];
 }
 
 function tierList(config) {
+  const v = config?.night?.tiers;
+  if (v !== undefined && !Array.isArray(v)) return 'none: night.tiers is not a list';
   return allowedTiers(config).join(', ') || 'none';
 }
 
 function tierOutside(tier, config) {
-  return allowedTiers(config).includes(tier) ? null : `tier ${tier} is outside night.tiers (${tierList(config)})`;
+  return allowedTiers(config).includes(tier) ? null : `tier ${tier ?? 'unknown'} is outside night.tiers (${tierList(config)})`;
 }
 
 /**
@@ -518,7 +529,8 @@ export function marksFor(task, risk) {
 export function mergeEligibility(task, { state, config = {}, risk } = {}) {
   const status = (id) => state?.tasks?.[id]?.status ?? 'pending';
   const stored = state?.tasks?.[task.id]?.risk;
-  const r = risk ?? (typeof stored === 'boolean' ? stored : undefined);
+  // Either side saying risk wins: a stored risk path is never cleared by a later "no".
+  const r = risk === true || stored === true ? true : (risk ?? (typeof stored === 'boolean' ? stored : undefined));
   const tier = nightTier(task);
   const out = (reason) => ({ eligible: reason === null, reason, nightTier: tier, marks: marksFor(task, r) });
   if (status(task.id) !== 'running') return out(`task ${task.id} is ${status(task.id)}, not running`);
@@ -864,7 +876,7 @@ function run(argv, cwd) {
     }
     const [id] = positional;
     const t = tasks.find((x) => x.id === id);
-    if (!t) throw new CliError(`unknown task "${id}"`, 1);
+    if (!t) throw new CliError(`unknown task "${id}"`, 2);
     const result = read.stale
       ? { eligible: false, reason: 'the run state belongs to another queue', nightTier: nightTier(t), marks: marksFor(t, riskFlag(flags.risk)) }
       : mergeEligibility(t, { state: read.state, config: ctx.config, risk: riskFlag(flags.risk) });
@@ -1042,8 +1054,13 @@ function writeCommand(ctx, cmd, positional, flags) {
     const base = abandoned.state;
     const result = nextTask({ tasks, state: base, config: ctx.config, session: flags.session });
     let saved = base;
-    for (const d of result.deferred) {
+    // Each deferral cascades to pending dependents (applySet); those are reported too.
+    for (const d of [...result.deferred]) {
+      const before = saved;
       saved = applySet(saved, tasks, d.id, 'deferred', { reason: d.reason, category: d.category, session: flags.session });
+      for (const x of cascadedFrom(before, saved, tasks, d.id)) {
+        if (!result.deferred.some((e) => e.id === x)) result.deferred.push({ id: x, reason: saved.tasks[x].reason, category: 'dependency' });
+      }
     }
     if (flags.session && !result.deferred.length && !result.held) {
       saved = structuredClone(saved);
