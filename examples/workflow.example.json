@@ -163,7 +163,10 @@
     "handoff": "queue/handoff.md"
   },
   "night": {
-    "merge": "none",
+    "branch": "night/{date}",
+    "target": "dev",
+    "finalPr": "ready",
+    "tiers": ["T0", "T1", "T2", "T3"],
     "rules": "docs/night-rules.md",
     "maxRunHours": 12
   },

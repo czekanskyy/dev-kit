@@ -2,9 +2,10 @@
 // Prints the merged Superflow config, one value, or validates the project file.
 // Usage: node config.mjs [key.path] | node config.mjs --validate
 // Exit codes: 0 configured, 3 no .claude/workflow.json (defaults printed with "configured": false),
-//             1 key not found or validation problems, 2 bad usage or unreadable config.
+//             1 key not found, validation problems, or a key Superflow removed (every call: the
+//             no-argument call is step 0 of every skill, D17), 2 bad usage or unreadable config.
 
-import { SCHEMA_FILE, getPath, loadConfig, readJson } from './lib/config.mjs';
+import { SCHEMA_FILE, getPath, loadConfig, readJson, removedKeyProblems, withoutRemovedKeys } from './lib/config.mjs';
 import { isMain } from './lib/hook.mjs';
 
 function typeOf(v) {
@@ -20,7 +21,7 @@ function typeOk(v, t) {
   return actual === t;
 }
 
-/** A small JSON Schema subset validator: type, enum, required, properties, patternProperties, additionalProperties, items, oneOf, $ref, minimum. */
+/** A small JSON Schema subset validator: type, enum, required, properties, patternProperties, additionalProperties, items, minItems, uniqueItems, minLength, oneOf, $ref, minimum. */
 export function validateAgainst(value, schema, rootSchema, at = '') {
   const where = at || '(root)';
   if (!schema || schema === true) return [];
@@ -41,6 +42,17 @@ export function validateAgainst(value, schema, rootSchema, at = '') {
   }
   if (schema.enum && !schema.enum.includes(value)) problems.push(`${where}: must be one of ${schema.enum.join(', ')}`);
   if (typeof schema.minimum === 'number' && typeof value === 'number' && value < schema.minimum) problems.push(`${where}: must be >= ${schema.minimum}`);
+  if (typeof schema.minLength === 'number' && typeof value === 'string' && value.length < schema.minLength) {
+    problems.push(`${where}: must have at least ${schema.minLength} character${schema.minLength === 1 ? '' : 's'}`);
+  }
+  if (typeOf(value) === 'array') {
+    if (typeof schema.minItems === 'number' && value.length < schema.minItems) {
+      problems.push(`${where}: must have at least ${schema.minItems} item${schema.minItems === 1 ? '' : 's'}`);
+    }
+    if (schema.uniqueItems === true && new Set(value.map((v) => JSON.stringify(v))).size !== value.length) {
+      problems.push(`${where}: items must be unique`);
+    }
+  }
   if (typeOf(value) === 'object') {
     for (const req of schema.required ?? []) {
       if (!(req in value)) problems.push(`${at ? `${at}.` : ''}${req}: required key is missing`);
@@ -68,8 +80,9 @@ export function validateAgainst(value, schema, rootSchema, at = '') {
   return problems;
 }
 
+/** Removed keys first, each with its migration message (and no "unknown key" twin), then the schema. */
 export function validateProject(project, schema = readJson(SCHEMA_FILE)) {
-  return validateAgainst(project, schema, schema);
+  return [...removedKeyProblems(project), ...validateAgainst(withoutRemovedKeys(project), schema, schema)];
 }
 
 function main() {
@@ -94,6 +107,10 @@ function main() {
       return 0;
     }
     for (const p of problems) console.log(p);
+    return 1;
+  }
+  if (config.removedKeys.length) {
+    for (const p of config.removedKeys) console.error(p);
     return 1;
   }
   const key = args.find((a) => !a.startsWith('--'));
