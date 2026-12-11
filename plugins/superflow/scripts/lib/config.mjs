@@ -64,10 +64,61 @@ export function mergeConfig(base, over, keyPath = '') {
   return structuredClone(over);
 }
 
+export const MIGRATION_URL = 'https://github.com/czekanskyy/superflow/blob/main/MIGRATION.md';
+
+/**
+ * Keys Superflow removed (D5). Step 0 of every skill (`config.mjs` without --validate) refuses a
+ * project file that still holds one (D17); `section` is the MIGRATION.md heading, `anchor` its id.
+ */
+export const REMOVED_KEYS = Object.freeze([
+  Object.freeze({
+    key: 'night.merge',
+    section: 'Removed keys and queue fields',
+    anchor: 'removed-keys-and-queue-fields',
+    why: 'a night run now merges every finished task into its own night branch and opens one pull request into night.target for you to review, so there is no merge policy left to set. Delete the key.',
+  }),
+]);
+
+/** The migration message for a removed key or queue field: the key, why, and its MIGRATION.md section. */
+export function removedMessage({ key, section, anchor, why }) {
+  return `${key}: removed in Superflow 1.0; ${why} See "${section}" in MIGRATION.md: ${MIGRATION_URL}#${anchor}`;
+}
+
+/** One migration message per removed key the project file holds (any value, null included). */
+export function removedKeyProblems(project) {
+  if (!isPlainObject(project)) return [];
+  return REMOVED_KEYS.filter((r) => getPath(project, r.key) !== undefined).map(removedMessage);
+}
+
+/** A copy of the project file without its removed keys, for the schema check. */
+export function withoutRemovedKeys(project) {
+  if (!isPlainObject(project)) return project;
+  const copy = structuredClone(project);
+  for (const { key } of REMOVED_KEYS) {
+    const parts = key.split('.');
+    const parent = getPath(copy, parts.slice(0, -1).join('.'));
+    if (isPlainObject(parent)) delete parent[parts.at(-1)];
+  }
+  return copy;
+}
+
+/**
+ * Fills `night.target` from `branches.integration` when the project sets no target (an empty string
+ * counts as none). With neither, `night.target` stays unset, so `config.mjs night.target` exits 1.
+ */
+function resolveNightTarget(merged) {
+  if (!isPlainObject(merged.night)) return;
+  const target = merged.night.target || merged.branches?.integration;
+  if (target) merged.night.target = target;
+  else delete merged.night.target;
+}
+
 /**
  * Loads defaults.json merged with <repo>/.claude/workflow.json.
  * Returns the merged object with `configured` (project file found and parsed) plus
- * non-enumerable `repoRoot`, `configFile` and `configError`.
+ * non-enumerable `repoRoot`, `configFile`, `configError` and `removedKeys` (migration messages for
+ * removed keys the project file holds; the merge keeps them, so hooks keep working).
+ * `night.target` is resolved (see resolveNightTarget).
  * opts: { defaults, project, repoRoot } for tests.
  */
 export function loadConfig(cwd = process.cwd(), opts = {}) {
@@ -91,10 +142,12 @@ export function loadConfig(cwd = process.cwd(), opts = {}) {
     configured = project !== null;
   }
   const merged = mergeConfig(defaults, project ?? {});
+  resolveNightTarget(merged);
   merged.configured = configured;
   Object.defineProperty(merged, 'repoRoot', { value: repoRoot, enumerable: false });
   Object.defineProperty(merged, 'configFile', { value: configFile, enumerable: false });
   Object.defineProperty(merged, 'configError', { value: configError, enumerable: false });
+  Object.defineProperty(merged, 'removedKeys', { value: removedKeyProblems(project), enumerable: false });
   return merged;
 }
 

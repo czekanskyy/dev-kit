@@ -345,10 +345,29 @@
       "additionalProperties": false,
       "description": "Planned unattended runs. Optional: without it the night skills stop with a message naming this key.",
       "properties": {
-        "merge": {
-          "enum": ["none", "lowRisk"],
-          "default": "none",
-          "description": "none: a run never merges, every PR stays open. lowRisk: a run may merge low-risk T0 and T1 tasks into the integration branch."
+        "branch": {
+          "type": "string",
+          "minLength": 1,
+          "default": "night/{date}",
+          "description": "Pattern for the branch a run works on. {date} is the local date at run start (YYYY-MM-DD). When the name exists locally or on the remote, the run adds -2, then -3."
+        },
+        "target": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Branch the night branch starts from and the run's one final pull request goes into. Defaults to branches.integration. A run never merges into it."
+        },
+        "finalPr": {
+          "enum": ["ready", "draft"],
+          "default": "ready",
+          "description": "How the final pull request into target is opened. It is a draft anyway when the gate is red or merging a moved target conflicted."
+        },
+        "tiers": {
+          "type": "array",
+          "items": { "enum": ["T0", "T1", "T2", "T3"] },
+          "minItems": 1,
+          "uniqueItems": true,
+          "default": ["T0", "T1", "T2", "T3"],
+          "description": "Tiers a night queue may hold. A project may narrow the list; it replaces the default."
         },
         "rules": { "type": "string", "description": "Path of the project's rules doc for night runs." },
         "maxRunHours": {

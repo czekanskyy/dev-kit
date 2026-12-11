@@ -253,6 +253,10 @@ describe('removed keys (criterion 6)', () => {
       assert.ok(problems[0].includes(ANCHOR_URL), problems[0]);
     });
   }
+  test('a removed key set to null is refused too: presence counts, not the value', () => {
+    const problems = validateProject({ ...PROJECT, night: { merge: null } });
+    assert.deepEqual(problems.map((p) => p.split(':')[0]), ['night.merge']);
+  });
   test('the no-argument call (every skill\'s step 0) exits 1, names the key and its section, and prints no config', () => {
     const r = configCli(repoWith({ ...PROJECT, night: { merge: 'none' } }));
     assert.equal(r.status, 1, r.stdout + r.stderr);
