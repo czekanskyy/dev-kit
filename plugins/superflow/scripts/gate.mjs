@@ -20,6 +20,7 @@ import {
   normalizePath,
 } from './lib/config.mjs';
 import { isMain } from './lib/hook.mjs';
+import { LEGACY_GATE_LOCK } from './lib/legacy.mjs';
 
 const TIERS = ['T0', 'T1', 'T2', 'T3'];
 const TAIL_LINES = 60;
@@ -93,8 +94,16 @@ export const LOCK_FRESH_MS = 120 * 1000;
 export const LOCK_MAX_AGE_MS = 6 * 60 * 60 * 1000;
 
 /** Machine-wide gate lock path (one gate at a time across all repositories). */
-export function gateLockPath() {
-  return path.join(os.tmpdir(), 'superflow-gate.lock');
+export function gateLockPath(dir = os.tmpdir()) {
+  return path.join(dir, 'superflow-gate.lock');
+}
+
+/**
+ * The locks a gate takes, in this order: the 0.5 lock, then the 1.0 lock (spec N4, for the whole 1.x
+ * line). A 0.5 gate and a 1.0 gate never run at the same time, and the fixed order rules out a deadlock.
+ */
+export function gateLockPaths(dir = os.tmpdir()) {
+  return [path.join(dir, LEGACY_GATE_LOCK), gateLockPath(dir)];
 }
 
 /**
@@ -533,7 +542,10 @@ function dirtyFiles(root, exec) {
     .filter((f) => !f.startsWith('.claude/state/'));
 }
 
-/** Runs the gate. Returns the exit code. deps: { exec, gh (runner for gh calls), log, cwd, lockPath, lockPollMs } */
+/**
+ * Runs the gate. Returns the exit code.
+ * deps: { exec, gh (runner for gh calls), log, cwd, lockPath (one lock instead of the default pair), lockDir, lockPollMs }
+ */
 export async function runGate(args, deps = {}) {
   const exec = deps.exec ?? defaultExec;
   const log = deps.log ?? console.log;
@@ -578,12 +590,19 @@ export async function runGate(args, deps = {}) {
 
   let release = () => {};
   if (config.gate?.exclusive ?? true) {
+    const releases = [];
     try {
-      release = await acquireLock(deps.lockPath ?? gateLockPath(), { log, ...(deps.lockPollMs ? { pollMs: deps.lockPollMs } : {}) });
+      for (const lockPath of deps.lockPath ? [deps.lockPath] : gateLockPaths(deps.lockDir)) {
+        releases.unshift(await acquireLock(lockPath, { log, ...(deps.lockPollMs ? { pollMs: deps.lockPollMs } : {}) }));
+      }
     } catch (err) {
+      for (const r of releases) r();
       log(`gate: ${err.message}`);
       return 1;
     }
+    release = () => {
+      for (const r of releases) r();
+    };
   }
   try {
     // Waiting for the lock can take long: reload the config, the diff and the step selection.

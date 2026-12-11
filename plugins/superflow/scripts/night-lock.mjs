@@ -12,6 +12,7 @@
 // The marker (see lib/night.mjs) is written only by acquire and removed only by release (or when found
 // expired). `claim` only validates: the guard hook registers the session when it sees this exact command.
 // A restarted lock child is recorded in a sidecar file next to the marker, so keepawake never rewrites it.
+// While a 0.5 run in the old marker folder has not expired, acquire and claim refuse; that folder is only read.
 
 import { spawn, spawnSync } from 'node:child_process';
 import crypto from 'node:crypto';
@@ -19,7 +20,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { loadConfig } from './lib/config.mjs';
 import { isMain } from './lib/hook.mjs';
-import { EXPIRY_GRACE_MS, buildMarker, isWellFormed, markerPath, readMarker, withMarkerLock, writeMarker } from './lib/night.mjs';
+import { LEGACY_PLUGIN } from './lib/legacy.mjs';
+import { EXPIRY_GRACE_MS, buildMarker, isWellFormed, legacyMarkerPath, markerPath, readMarker, withMarkerLock, writeMarker } from './lib/night.mjs';
 
 const HOUR_MS = 3600 * 1000;
 const DEFAULT_MAX_RUN_HOURS = 12;
@@ -139,6 +141,7 @@ function resolveCtx(ctx = {}) {
   return {
     cwd,
     file,
+    legacyFile: legacyMarkerPath(cwd),
     sidecar: path.join(path.dirname(file), SIDECAR),
     now: ctx.now ?? Date.now(),
     platform: ctx.platform ?? process.platform,
@@ -190,6 +193,20 @@ function dropExpired(c) {
   }
 }
 
+/**
+ * Refuses while a 0.5 run is live in the old marker folder (it has not expired), so two runs never
+ * share a repository. Reads the old marker only: nothing is ever written to the old folder.
+ */
+function refuseLegacyRun(c) {
+  const old = readMarker(c.legacyFile, { now: c.now });
+  if (!old) return;
+  throw new LockError(
+    `a ${LEGACY_PLUGIN} 0.5 night run is still live (${c.legacyFile}): it ends at ${old.end} and its marker expires at ${old.expiry}. ` +
+      `Wait until then, or end it with the ${LEGACY_PLUGIN} plugin, and try again.`,
+    1,
+  );
+}
+
 function requireMarker(c) {
   const m = readMarker(c.file, { now: c.now });
   if (!m) throw new LockError('no valid night marker (none armed, or it has expired)', 1);
@@ -230,6 +247,7 @@ function acquireLocked(args, c) {
   const hasFor = args.for !== undefined;
   if (!hasUntil && !hasFor) throw new LockError('acquire needs --until <HH:MM | ISO time> or --for <hours>', 2);
   if (hasUntil && hasFor) throw new LockError('use either --until or --for, not both', 2);
+  refuseLegacyRun(c);
 
   const startMs = args.start !== undefined ? parseTime(args.start, c.now) : c.now;
   let endMs;
@@ -266,6 +284,7 @@ function acquireLocked(args, c) {
 export function claim(args, ctx) {
   const c = resolveCtx(ctx);
   if (!args.run) throw new LockError('claim needs --run <id>', 2);
+  refuseLegacyRun(c);
   // Taking the marker lock proves it is free: a stuck lock means the guard could not register this
   // session, so fail closed instead of starting a run without night protections.
   const m = lockedMarker(c, () => requireMarker(c));

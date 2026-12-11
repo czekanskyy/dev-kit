@@ -4,6 +4,7 @@
 
 import { loadConfig } from './lib/config.mjs';
 import { isMain } from './lib/hook.mjs';
+import { envValue } from './lib/legacy.mjs';
 
 const PRIORITY = { max: '5', urgent: '5', high: '4', default: '3', low: '2', min: '1' };
 const MAX_MESSAGE = 300;
@@ -56,7 +57,8 @@ function parseArgs(argv) {
 
 if (isMain(import.meta.url)) {
   const args = parseArgs(process.argv.slice(2));
+  const debug = envValue('SUPERFLOW_DEBUG');
   const r = await notify(args);
-  if (!r.sent && process.env.SUPERFLOW_DEBUG) console.error(`notify: ${r.reason}`);
+  if (!r.sent && debug) console.error(`notify: ${r.reason}`);
   process.exit(0);
 }

@@ -5,6 +5,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { findRepoRoot, normalizePath } from './config.mjs';
+import { LEGACY_MARKER_DIR, envValue } from './legacy.mjs';
 
 export const EXPIRY_GRACE_MS = 30 * 60 * 1000;
 
@@ -37,6 +38,12 @@ export function commonGitDir(cwd) {
 export function markerPath(cwd) {
   const dir = commonGitDir(cwd);
   return dir ? path.join(dir, 'superflow', 'night.json') : null;
+}
+
+/** Path of the 0.5 marker for a directory, or null outside a repository. Read only, never written. */
+export function legacyMarkerPath(cwd) {
+  const dir = commonGitDir(cwd);
+  return dir ? path.join(dir, LEGACY_MARKER_DIR, 'night.json') : null;
 }
 
 /** Builds a marker. start and end are ms or ISO strings; expiry is end plus 30 minutes. */
@@ -107,9 +114,14 @@ export function writeMarker(file, marker) {
   }
 }
 
-// Test knobs (milliseconds), read at call time. STALE applies only to a lock with no readable owner pid.
-const lockStaleMs = () => Number(process.env.SUPERFLOW_NIGHT_LOCK_STALE_MS) || 10 * 1000;
-const lockWaitMs = () => Number(process.env.SUPERFLOW_NIGHT_LOCK_WAIT_MS) || 8 * 1000;
+// Test knobs (milliseconds), read once per lock call. STALE applies only to a lock with no readable owner pid.
+// Their 0.5 names are ignored with one warning (legacy.mjs).
+function lockKnobs() {
+  return {
+    staleMs: Number(envValue('SUPERFLOW_NIGHT_LOCK_STALE_MS')) || 10 * 1000,
+    waitMs: Number(envValue('SUPERFLOW_NIGHT_LOCK_WAIT_MS')) || 8 * 1000,
+  };
+}
 // A lock whose owner is alive is only broken after this long (guards against pid reuse and hung owners).
 // It must stay well above the longest critical section (acquire holds the lock across the 30 s launcher spawn).
 const LOCK_HARD_STALE_MS = 5 * 60 * 1000;
@@ -132,18 +144,18 @@ function pidAlive(pid) {
 
 /**
  * A lock is stale when its owner pid (written into the file) is dead, or when it has no readable pid
- * (crash between create and write) and is older than lockStaleMs(), or when it is older than
+ * (crash between create and write) and is older than staleMs, or when it is older than
  * LOCK_HARD_STALE_MS. A live owner is never preempted earlier, so a slow critical section cannot lose its lock.
  */
 // A lock must be at least this old before a dead owner pid makes it stale. A lock that was released and
 // retaken between our read and our judgement is young, so a fresh lock is never mistaken for a dead one.
 const DEAD_OWNER_MIN_AGE_MS = 250;
 
-function lockIsStale(age, text) {
+function lockIsStale(age, text, staleMs) {
   if (age > LOCK_HARD_STALE_MS) return true;
   const pid = Number.parseInt(text, 10);
   if (Number.isInteger(pid) && pid > 0) return age > DEAD_OWNER_MIN_AGE_MS && !pidAlive(pid);
-  return age > lockStaleMs();
+  return age > staleMs;
 }
 
 /** Reads the lock text and its age from one open descriptor, so both describe the same file. */
@@ -161,9 +173,9 @@ function readLock(lock) {
  * Removes a stale lock without clobbering a fresh one: the lock may have been released and retaken
  * between our check and the removal, so move it aside first and put it back if it is not the one we judged.
  */
-function breakStale(lock) {
+function breakStale(lock, staleMs) {
   const { text, age } = readLock(lock);
-  if (!lockIsStale(age, text)) return;
+  if (!lockIsStale(age, text, staleMs)) return;
   const aside = `${lock}.stale.${process.pid}`;
   fs.renameSync(lock, aside);
   try {
@@ -181,8 +193,9 @@ function breakStale(lock) {
  */
 export function withMarkerLock(file, fn) {
   const lock = `${file}.lock`;
+  const { staleMs, waitMs } = lockKnobs();
   fs.mkdirSync(path.dirname(lock), { recursive: true });
-  const deadline = Date.now() + lockWaitMs();
+  const deadline = Date.now() + waitMs;
   for (;;) {
     try {
       const fd = fs.openSync(lock, 'wx');
@@ -195,7 +208,7 @@ export function withMarkerLock(file, fn) {
     } catch (err) {
       if (err.code !== 'EEXIST' && err.code !== 'EPERM' && err.code !== 'EACCES') throw err;
       try {
-        breakStale(lock);
+        breakStale(lock, staleMs);
       } catch {
         // gone already, retry
       }

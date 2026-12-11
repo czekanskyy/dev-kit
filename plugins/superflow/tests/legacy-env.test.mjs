@@ -4,6 +4,7 @@ import { spawnSync } from 'node:child_process';
 import path from 'node:path';
 import { describe, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { LEGACY_DEBOUNCE_DIR, LEGACY_GATE_LOCK, LEGACY_MARKER_DIR, LEGACY_PLUGIN, LEGACY_PLUGIN_ID, RENAMED_ENV, envValue } from '../scripts/lib/legacy.mjs';
 import { markerPath, withMarkerLock } from '../scripts/lib/night.mjs';
 import { OLD_PLUGIN, fakeRepo } from './helpers.mjs';
 
@@ -76,5 +77,48 @@ describe('notify debug switch', () => {
     const r = run('notify.mjs', args, fakeRepo('superflow-env-'), { SUPERFLOW_DEBUG: '1' });
     assert.equal(r.status, 0);
     assert.match(r.stderr, /^notify: ntfy server or topic not configured/m);
+  });
+});
+
+describe('envValue', () => {
+  const quiet = () => {
+    const lines = [];
+    return { lines, warn: (line) => lines.push(line), seen: new Set() };
+  };
+
+  test('reads only the new name: an old value never leaks through', () => {
+    const q = quiet();
+    assert.equal(envValue('SUPERFLOW_NIGHT_LOCK_WAIT_MS', { env: { [OLD_WAIT]: '5' }, ...q }), undefined);
+    assert.equal(envValue('SUPERFLOW_NIGHT_LOCK_WAIT_MS', { env: { [OLD_WAIT]: '5', SUPERFLOW_NIGHT_LOCK_WAIT_MS: '7' }, ...q }), '7');
+  });
+
+  test('warns once per old name, naming the new one, and not at all without it', () => {
+    const q = quiet();
+    envValue('SUPERFLOW_DEBUG', { env: {}, ...q });
+    assert.deepEqual(q.lines, []);
+    envValue('SUPERFLOW_DEBUG', { env: { [OLD_DEBUG]: '1' }, ...q });
+    envValue('SUPERFLOW_DEBUG', { env: { [OLD_DEBUG]: '1' }, ...q });
+    assert.deepEqual(q.lines, [`superflow: ${OLD_DEBUG} is ignored since 1.0; set SUPERFLOW_DEBUG instead`]);
+  });
+
+  test('a name that was never renamed gets no warning', () => {
+    const q = quiet();
+    assert.equal(envValue('NTFY_TOPIC', { env: { NTFY_TOPIC: 't', [OLD_DEBUG]: '1' }, ...q }), 't');
+    assert.deepEqual(q.lines, []);
+  });
+});
+
+describe('legacy names', () => {
+  test('are the names 0.5 used', () => {
+    assert.equal(LEGACY_PLUGIN, OLD_PLUGIN);
+    assert.equal(LEGACY_PLUGIN_ID, `${OLD_PLUGIN}@${OLD_PLUGIN}`);
+    assert.equal(LEGACY_MARKER_DIR, OLD_PLUGIN);
+    assert.equal(LEGACY_GATE_LOCK, `${OLD_PLUGIN}-gate.lock`);
+    assert.equal(LEGACY_DEBOUNCE_DIR, OLD_PLUGIN);
+    assert.deepEqual(RENAMED_ENV, {
+      SUPERFLOW_DEBUG: OLD_DEBUG,
+      SUPERFLOW_NIGHT_LOCK_STALE_MS: OLD_STALE,
+      SUPERFLOW_NIGHT_LOCK_WAIT_MS: OLD_WAIT,
+    });
   });
 });

@@ -5,10 +5,9 @@ import os from 'node:os';
 import path from 'node:path';
 import { describe, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { LOCK_FRESH_MS, LOCK_MAX_AGE_MS, acquireLock, gateLockPath, lockIsStale, reclaimStaleLock, resolveSteps, runGate } from '../scripts/gate.mjs';
+import { LOCK_FRESH_MS, LOCK_MAX_AGE_MS, acquireLock, gateLockPath, gateLockPaths, lockIsStale, reclaimStaleLock, resolveSteps, runGate } from '../scripts/gate.mjs';
 import { defaultExec } from '../scripts/lib/config.mjs';
 import { analyzeFiles, analyzeRisk, parseAddedLines } from '../scripts/risk.mjs';
-import * as gateModule from '../scripts/gate.mjs';
 import { OLD_PLUGIN, PROJECT, configFor, exitError, git, initRepo, mockExec, write } from './helpers.mjs';
 
 const SCRIPTS = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'scripts');
@@ -384,7 +383,7 @@ describe('gate lock during the 0.5 migration (N4)', () => {
   }
 
   test('the default locks are the 0.5 lock, then superflow-gate.lock, both in the temp folder', () => {
-    assert.deepEqual(gateModule.gateLockPaths?.(), [path.join(os.tmpdir(), OLD_LOCK), path.join(os.tmpdir(), NEW_LOCK)]);
+    assert.deepEqual(gateLockPaths(), [path.join(os.tmpdir(), OLD_LOCK), path.join(os.tmpdir(), NEW_LOCK)]);
   });
 
   test('a held 0.5 lock makes a 1.0 gate wait without taking its own lock', async () => {
