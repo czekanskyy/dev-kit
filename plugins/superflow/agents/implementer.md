@@ -30,7 +30,8 @@ You implement exactly one task and commit it on your task branch.
 3. If `worktree.setup` is set and the brief says the slot is not prepared, run it once.
 4. Tests, by the tier rule:
    - T0: no tests of your own; the gate checks.
-   - T1: tests with the code for every testable acceptance criterion.
+   - T1, and T2 or T3 work that is neither logic nor visual-only: tests with the code for every
+     testable acceptance criterion.
    - Test first, for every bug fix and for a T2 or T3 task with logic (calculations, money,
      permissions, state transitions, parsing and validation, data migrations): commit the tests
      first, with at most an empty stub they need to load, and run them. They must fail for the

@@ -30,7 +30,8 @@ their environment and need it to run `config.mjs` and `risk.mjs`.
   each Agent call when they differ from the agent's default.
 - Test rule for the task (the spec's Tests column says `red first:` where it applies):
   - T0: the gate only (that is `/superflow:tweak`).
-  - T1: tests with the code for every testable acceptance criterion.
+  - T1, and T2 or T3 work that is neither logic nor visual-only: tests with the code for every
+    testable acceptance criterion.
   - T2 and T3, a task with logic (calculations, money, permissions, state transitions, parsing and
     validation, data migrations): test first. The task's first commit holds the tests, and they fail
     for the expected reason (an assertion failure, not an error); that red output goes into the PR,
@@ -59,17 +60,19 @@ their environment and need it to run `config.mjs` and `risk.mjs`.
 Spawn `superflow:implementer` with a brief containing: the plugin root, spec path and task id (or the
 full brief), tier, expected files, acceptance criteria, branch and base, stage, commit summary hint,
 and the test rule from step 1 in words: "test first", "tests with the code" or "visual: e2e or
-snapshots".
+snapshots". For a bug it says "bug fix: failing test first, then the minimal fix, no refactoring and
+no new features", as `/superflow:fix` does.
 
 On return:
 - `STATUS: BLOCKED` with open questions: ask the user in one round, then resume the same agent with
   SendMessage.
 - Check the commits exist: `git log --oneline <remote>/<integration>..<branch>`. No commits means
   failed.
-- Test first: the first commit holds the tests (`git show --stat <first commit>`), and the report
-  has a red run with assertion failures, a green run and the break each new logic test catches. An
-  error instead of a failure, code in the test commit, or a missing break list: send it back with
-  SendMessage before the gate.
+- Test first: the first commit holds the tests, with at most an empty stub they need to load
+  (`git show --stat <first commit>`), and the report has a red run with assertion failures, a green
+  run and the break each new logic test catches. An error instead of a failure, behaviour in the
+  test commit beyond that stub, or a missing break list: send it back with SendMessage before the
+  gate.
 - If the integration branch moved meanwhile, rebase the task branch onto `<remote>/<integration>`
   (in the agent's worktree), then run `worktree.sync` if set.
 
@@ -86,7 +89,9 @@ notify `--priority high`, and report. Never merge a red gate.
 ## 5. Review
 
 Run the `/superflow:review` logic on the branch (or PR, once open): reviewer model per tier,
-security pass and Codex per `review` config on risk paths and T3. Each round with blocker or major
+security pass and Codex per `review` config on risk paths and T3. The PR is not open yet, so hand
+the review the draft of its Tests section as the description: the implementer's Red run, Green run
+and Breaks caught lines (or the recorded gap of a bug without a seam). Each round with blocker or major
 findings goes back to the implementer, then gate again. At most `review.maxRounds` rounds; after
 that, ask the user how to proceed. Minor findings go into the PR body as follow-ups.
 

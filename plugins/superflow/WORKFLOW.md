@@ -30,9 +30,10 @@ value from your project's `.claude/workflow.json`.
 Tests in every tier:
 - **Bugs** go through `/superflow:fix`: a red regression test first, its red output in the PR, the
   minimal fix, green. After three failed fixes the work stops and the design is questioned.
-- **Logic** means calculations, money, permissions, state transitions, parsing and validation, and
-  data migrations. Test first: the task's first commit holds tests that fail for the expected reason
-  (an assertion failure, not an error). Tests of what stays as today need no red run.
+- **T2 and T3 logic** (calculations, money, permissions, state transitions, parsing and
+  validation, data migrations) is test first: the task's first commit holds tests that fail for the
+  expected reason (an assertion failure, not an error). Tests of what stays as today need no red
+  run. Other T2 and T3 work that is not visual-only gets tests with the code, as T1.
 - **Rust:** test first by default for library and app-core code; `cargo test` in the gate.
 - **Test quality** (implementer and reviewer): a test name states the guarantee; expected values are
   literals worked out by hand; no test repeats the implementation; every new logic test is checked
@@ -167,7 +168,7 @@ Usage thresholds (`limits`, percent of your weekly limit):
   Claude and the PR says "single-family review".
 - At most `review.maxRounds` fix rounds (default 2), then the orchestrator asks you.
 - Findings carry a concrete failure scenario and a severity (blocker, major, minor). No style nits.
-- A bug fix or a logic task without red-to-green evidence in its PR gets CHANGES.
+- A bug fix, or a T2 or T3 logic task, without red-to-green evidence in its PR gets CHANGES.
 - Findings are taken in order: clarify the unclear ones, check each against the code before changing
   anything, fix one at a time with its test, record every rejection with its evidence.
 

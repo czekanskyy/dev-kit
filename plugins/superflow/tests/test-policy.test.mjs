@@ -21,7 +21,9 @@ const BREAKS = ['wrong constant or argument', 'wrong branch', 'missing side effe
 
 function statesTheTierRule(text, label) {
   const t = prose(text);
-  assert.match(t, /T1: tests with the code for every testable acceptance criterion/, `${label}: T1`);
+  assert.match(t, /T1, and T2 or T3 work that is neither logic nor visual-only: tests with the code for every testable acceptance criterion/, `${label}: T1 and other work`);
+  assert.match(t, /T2 and T3, a task with logic|a T2 or T3 task with logic/, `${label}: test first only for T2 and T3 logic`);
+  assert.match(t, /at most an empty stub/, `${label}: an empty stub may ride with the tests`);
   for (const kind of LOGIC) assert.ok(t.includes(kind), `${label} does not count ${kind} as logic`);
   assert.match(t, /fail for the expected reason/, `${label}: red for the expected reason`);
   assert.match(t, /assertion failure[^.]*not an error/, `${label}: a failure, not an error`);
@@ -41,6 +43,7 @@ describe('tier rule (criterion 8)', () => {
   test('the implementer states the tier rule and reports the red run and the green run', () => {
     const implementer = read('agents/implementer.md');
     statesTheTierRule(implementer, 'implementer');
+    assert.match(prose(implementer), /commit the tests first/);
     const report = section(implementer, 'Report format');
     assert.match(report, /^Red run: /m);
     assert.match(report, /^Green run: /m);
@@ -50,6 +53,10 @@ describe('tier rule (criterion 8)', () => {
     const implement = prose(section(read('skills/build/SKILL.md'), 'Implement'));
     assert.match(implement, /first commit holds the tests/);
     assert.match(implement, /send it back/);
+  });
+
+  test('build keeps the 0.5 bug-fix brief for a bug that comes through build', () => {
+    assert.match(prose(read('skills/build/SKILL.md')), /"bug fix: failing test first, then the minimal fix, no refactoring and no new features"/);
   });
 
   test('each numbered list in build counts up without a repeated step number', () => {
@@ -103,10 +110,25 @@ describe('test quality shared by implementer and reviewer (criterion 10)', () =>
 });
 
 describe('red-to-green evidence in review (criterion 11)', () => {
-  test('the reviewer returns CHANGES for a logic task or bug fix without red-to-green evidence', () => {
+  test('the reviewer returns CHANGES for a T2 or T3 logic task or a bug fix without red-to-green evidence', () => {
     const check = prose(section(read('agents/reviewer.md'), 'What to check'));
+    assert.match(check, /A bug fix in any tier, and a T2 or T3 task with logic/);
     assert.match(check, /needs red-to-green evidence/);
     assert.match(check, /Missing or error-only red evidence is a major finding, so the verdict is CHANGES/);
+  });
+
+  test('the reviewer still asks that new behaviour is tested, as in 0.5', () => {
+    assert.match(prose(section(read('agents/reviewer.md'), 'What to check')), /new behaviour is tested/);
+  });
+
+  test('a bug fix with a recorded, approved gap is not sent back for missing red evidence', () => {
+    const check = prose(section(read('agents/reviewer.md'), 'What to check'));
+    assert.match(check, /recorded gap says why no seam reaches the bug/);
+    assert.match(check, /the user's yes/);
+  });
+
+  test('build hands the review the red run, the green run and the breaks before the PR exists', () => {
+    assert.match(prose(section(read('skills/build/SKILL.md'), 'Review')), /hand the review the draft of its Tests section/);
   });
 
   test('the review skill hands the reviewer the PR body and the commit list', () => {
@@ -144,6 +166,12 @@ describe('WORKFLOW.md tier lines', () => {
     assert.doesNotMatch(row('T1'), /failing test first/);
     assert.match(row('T2'), /logic: test first, red output in the PR, then green; visual: e2e or snapshots per config/);
     assert.match(row('T3'), /as T2 for every task/);
+  });
+
+  test('test first and the red-evidence CHANGES apply to T2 and T3 logic, not to T1', () => {
+    const text = prose(workflow);
+    assert.match(text, /\*\*T2 and T3 logic\*\* \([^)]*\) is test first/);
+    assert.match(text, /A bug fix, or a T2 or T3 logic task, without red-to-green evidence in its PR gets CHANGES/);
   });
 
   test('bugs go through fix and three failed fixes stop the work', () => {

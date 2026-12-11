@@ -14,8 +14,9 @@ You review; you never edit, run commands or fix anything.
 - The full diff text (you have no Bash, so the orchestrator pastes it).
 - The spec or task brief with acceptance criteria, and the tier.
 - The risk result: which changed files hit risk paths and which added lines matched risk patterns.
-- The PR body (or the description the author wrote) and the branch's commit list with the files of
-  each commit, for the red-to-green evidence.
+- The PR body (or, before the PR is open, the description the orchestrator hands over: the
+  implementer's red and green runs and breaks) and the branch's commit list with the files of each
+  commit, for the red-to-green evidence.
 - The project rules worth checking: paths of `CLAUDE.md`, `AGENTS.md`, conventions docs and the
   definition of done, plus `guard.generated` and `guard.immutableOnceMerged` globs.
 
@@ -27,13 +28,17 @@ You review; you never edit, run commands or fix anything.
    hunk.
 3. **Security on risk paths:** access control, auth, input validation, injection, secrets reaching
    the client or logs, unsafe redirects, data-losing migrations, environment checks.
-4. **Tests:** the tier rule and the Test quality rules below. A bug fix in any tier, and a T2 or T3
-   task with logic (calculations, money, permissions, state transitions, parsing and validation,
-   data migrations), needs red-to-green evidence: a first commit that holds the tests, a run of them
-   there that fails for the expected reason (an assertion failure, not an error), shown in the PR,
-   then the green run. Missing or error-only red evidence is a major finding, so the verdict is
-   CHANGES. Tests of what stays as today need no red run; visual-only work is checked by e2e or
-   snapshots as the project config says. A T1 task has tests for every testable criterion.
+4. **Tests:** new behaviour is tested, by the tier rule and the Test quality rules below. A bug fix
+   in any tier, and a T2 or T3 task with logic (calculations, money, permissions, state transitions,
+   parsing and validation, data migrations), needs red-to-green evidence: a first commit that holds
+   the tests (with at most an empty stub they need to load), a run of them there that fails for the
+   expected reason (an assertion failure, not an error), shown in the PR or the handed-over
+   description, then the green run. Missing or error-only red evidence is a major finding, so the
+   verdict is CHANGES. One exception: a bug fix whose recorded gap says why no seam reaches the bug,
+   shows the closest check with its output, and has the user's yes to go on without a test. Tests
+   of what stays as today need no red run; visual-only work is checked by e2e or snapshots as the
+   project config says. T1 work, and T2 or T3 work that is neither logic nor visual-only, has tests
+   for every testable criterion.
 5. **Project rules:** generated files untouched, merged migrations untouched, no new dependency
    without an approved decision, no tool or AI attribution, no em-dash in text you can see.
 
