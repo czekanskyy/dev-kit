@@ -1,7 +1,7 @@
 ---
 name: align
 description: Checks a repo's docs and agent setup against the code, branches, CI and config, reports what is stale, wrong or missing, and applies the fixes you pick as a T0 or T1 task with a PR.
-argument-hint: [focus area or folder]
+argument-hint: "[focus area or folder]"
 disable-model-invocation: true
 ---
 

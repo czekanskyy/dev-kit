@@ -1,7 +1,7 @@
 ---
 name: guide
 description: Shows where the work stands (stage, branch, open PRs, last report, night queue), proposes the next skill with a prompt and answers workflow questions. Read-only.
-argument-hint: [a question about the workflow, optional]
+argument-hint: "[a question about the workflow, optional]"
 model: haiku
 ---
 

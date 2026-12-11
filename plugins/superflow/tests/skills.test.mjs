@@ -46,8 +46,9 @@ const D9 = {
  * Why a one-line YAML value would not parse, or null. Plain values may not hold `: ` or ` #` and may
  * not start with an indicator; quoted values close their quote at the end; a flow list closes too.
  */
-function yamlProblem(value) {
+function yamlProblem(value, key = '') {
   if (value === '') return null;
+  if (['description', 'argument-hint'].includes(key) && value.startsWith('[')) return 'a list where a string belongs (quote it)';
   if (value.startsWith('"')) return /^"(?:[^"\\]|\\.)*"$/.test(value) ? null : 'unclosed double quote';
   if (value.startsWith("'")) return /^'(?:[^']|'')*'$/.test(value) ? null : 'unclosed single quote';
   if (value.startsWith('[')) return /^\[[^[\]{}]*\]$/.test(value) ? null : 'text after a flow list';
@@ -74,7 +75,7 @@ function frontmatter(file) {
     const m = line.match(/^([\w-]+):\s*(.*)$/);
     if (!m) continue;
     const value = m[2].trim();
-    const problem = yamlProblem(value);
+    const problem = yamlProblem(value, m[1]);
     if (problem) problems.push(`${m[1]}: ${problem}`);
     fields.set(m[1], unquote(value));
   }
@@ -93,7 +94,9 @@ describe('the YAML check', () => {
     assert.match(yamlProblem('[--until <HH:MM>] [--resumable]'), /flow list/);
     assert.match(yamlProblem('"open'), /double quote/);
     assert.match(yamlProblem('`code` first'), /indicator/);
-    for (const ok of ['Builds one T1 task, end to end.', '[focus area or folder]', '"<bug report: what happens>"', 'true', '<HH:MM>']) {
+    assert.match(yamlProblem('[focus area or folder]', 'argument-hint'), /a list where a string belongs/);
+    assert.equal(yamlProblem('[Read, Grep]', 'tools'), null);
+    for (const ok of ['Builds one T1 task, end to end.', '"[focus area or folder]"', '"<bug report: what happens>"', 'true', '<HH:MM>']) {
       assert.equal(yamlProblem(ok), null, ok);
     }
     assert.equal(unquote('"<a: b>"'), '<a: b>');
@@ -178,6 +181,11 @@ describe('triage routes', () => {
     assert.doesNotMatch(triage, /Spawn superflow:planner/);
   });
 
+  test('specify takes the slug triage chose', () => {
+    const specify = fs.readFileSync(path.join(SKILLS, 'specify', 'SKILL.md'), 'utf8').replace(/\s+/g, ' ');
+    assert.match(specify, /Slug: the `slug <slug>` part of the request \(as `\/superflow:triage` prints it\), else/);
+  });
+
   test('sends a bug to /superflow:fix, red first in every tier', () => {
     assert.match(triage, /- A bug, in any tier: \*\*Next step:\*\*[^\n]*\n\s*Prompt: `\/superflow:fix </);
     assert.match(triage, /^Route: tweak \| build \| fix \| specify first$/m);
@@ -239,6 +247,14 @@ describe('eval prompts (D23)', () => {
     test(`${c.name} allows Bash, so the skill's step 0 can load the config`, () => {
       assert.ok(c.tools.includes('Bash'), `allowed_tools: ${c.tools.join(', ')}`);
     });
+
+    const loaded = path.join(EVALS, c.name, 'graders', 'skill-loaded.md');
+    if (fs.existsSync(loaded)) {
+      test(`${c.name} proves the skill ran with text its prompt does not already hold`, () => {
+        const pattern = unquote(fs.readFileSync(loaded, 'utf8').match(/^pattern:\s*(.+)$/m)[1].trim());
+        assert.doesNotMatch(c.body, new RegExp(pattern));
+      });
+    }
 
     const started = startedSkill(c.body);
     test(`${c.name} starts a skill the D9 table knows`, () => {

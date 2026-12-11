@@ -1,7 +1,7 @@
 ---
 name: report
 description: Writes the report that ends a night run (merged, waiting, deferred, usage, next steps), sends one quiet push, releases the run. Run by night at the end of a run, or with --digest for a digest.
-argument-hint: [--digest]
+argument-hint: "[--digest]"
 ---
 
 # Run report

@@ -1,7 +1,7 @@
 ---
 name: upgrade
 description: Plans dependency updates without installing anything. Inventory, research per package family and one dated report with risk and a suggested tier per family. You pick what to build.
-argument-hint: [family names to limit the run, optional]
+argument-hint: "[family names to limit the run, optional]"
 disable-model-invocation: true
 ---
 

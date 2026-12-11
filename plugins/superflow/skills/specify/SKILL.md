@@ -27,8 +27,9 @@ triage rules: a risk path hit means at least T2, anything in `riskPaths.alwaysT3
 means the higher tier. A request that is really T0 or T1 does not get a spec: say so and give the
 `/superflow:tweak` or `/superflow:build` prompt instead, then stop.
 
-Slug: the second argument, else a short English kebab-case summary. If `<paths.specs>/<slug>.md`
-already exists, stop and ask whether to update it or pick another slug. Never overwrite it.
+Slug: the `slug <slug>` part of the request (as `/superflow:triage` prints it), else the second
+argument, else a short English kebab-case summary. If `<paths.specs>/<slug>.md` already exists,
+stop and ask whether to update it or pick another slug. Never overwrite it.
 
 ## 2. Questions that block the spec
 
