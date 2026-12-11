@@ -141,7 +141,11 @@ describe('gate CLI', () => {
   git(root, 'add', '-A');
   git(root, 'commit', '-q', '-m', 'add migration');
 
-  const gate = (...args) => spawnSync(process.execPath, [path.join(SCRIPTS, 'gate.mjs'), '--base', 'base', ...args], { cwd: root, encoding: 'utf8' });
+  // The gate's machine-wide locks live in the temp folder: give the spawned gate its own, so the suite
+  // never waits for, or blocks, a real 0.5 or 1.0 gate on this machine.
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'superflow-gate-cli-tmp-'));
+  const env = { ...process.env, TEMP: tmp, TMP: tmp, TMPDIR: tmp };
+  const gate = (...args) => spawnSync(process.execPath, [path.join(SCRIPTS, 'gate.mjs'), '--base', 'base', ...args], { cwd: root, encoding: 'utf8', env });
 
   test('--dry-run prints the plan', () => {
     const r = gate('--dry-run', '--tier', 'T1');
@@ -401,6 +405,17 @@ describe('gate lock during the 0.5 migration (N4)', () => {
     assert.equal(tookNew, false);
     assert.equal(code, 0, logs.join('\n'));
     assert.deepEqual(fs.readdirSync(dir), []);
+  });
+
+  test('when superflow-gate.lock stays held, the gate gives up and releases the 0.5 lock it took', async () => {
+    const root = gateRepo();
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'superflow-n4-locks-'));
+    fs.writeFileSync(path.join(dir, NEW_LOCK), held());
+    const logs = [];
+    const code = await runGate({ tier: 'T1', base: 'HEAD' }, { cwd: root, log: (m) => logs.push(m), lockDir: dir, lockPollMs: 20, lockWaitMs: 100 });
+    assert.equal(code, 1);
+    assert.match(logs.join('\n'), /gate lock still held/);
+    assert.deepEqual(fs.readdirSync(dir), [NEW_LOCK]);
   });
 
   test('a 1.0 gate holds the 0.5 lock while it waits for superflow-gate.lock', async () => {

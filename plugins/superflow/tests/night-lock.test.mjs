@@ -194,8 +194,14 @@ function oldRun(root, { start, end }) {
   return dir;
 }
 
-/** Every file of a folder with its content, to show that nothing was written there. */
-const snapshot = (dir) => Object.fromEntries(fs.readdirSync(dir).sort().map((f) => [f, fs.readFileSync(path.join(dir, f), 'utf8')]));
+/**
+ * Every file of a folder with its content, plus the folder's modification time, which also changes when
+ * a file is created and deleted again. Shows that nothing was written there.
+ */
+const snapshot = (dir) => ({
+  mtimeMs: fs.statSync(dir).mtimeMs,
+  files: Object.fromEntries(fs.readdirSync(dir).sort().map((f) => [f, fs.readFileSync(path.join(dir, f), 'utf8')])),
+});
 
 describe('a run in the 0.5 marker folder', () => {
   const MIN = 60 * 1000;
@@ -223,6 +229,16 @@ describe('a run in the 0.5 marker folder', () => {
     const m = acquire({ for: 1 }, ctx);
     assert.equal(readMarker(file, { now: NOW }).runId, m.runId);
     assert.deepEqual(snapshot(dir), before);
+  });
+
+  test('without an old folder, acquire, claim, status and release never create one', () => {
+    const { root, ctx } = setup();
+    const dir = path.join(commonGitDir(root), OLD_PLUGIN);
+    const m = acquire({ for: 1 }, ctx);
+    claim({ run: m.runId }, ctx);
+    status(ctx);
+    release(ctx);
+    assert.equal(fs.existsSync(dir), false);
   });
 
   test('a malformed old marker does not block', () => {

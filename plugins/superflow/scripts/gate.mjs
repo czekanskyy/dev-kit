@@ -544,7 +544,7 @@ function dirtyFiles(root, exec) {
 
 /**
  * Runs the gate. Returns the exit code.
- * deps: { exec, gh (runner for gh calls), log, cwd, lockPath (one lock instead of the default pair), lockDir, lockPollMs }
+ * deps: { exec, gh (runner for gh calls), log, cwd, lockPath (one lock instead of the default pair), lockDir, lockPollMs, lockWaitMs }
  */
 export async function runGate(args, deps = {}) {
   const exec = deps.exec ?? defaultExec;
@@ -593,7 +593,7 @@ export async function runGate(args, deps = {}) {
     const releases = [];
     try {
       for (const lockPath of deps.lockPath ? [deps.lockPath] : gateLockPaths(deps.lockDir)) {
-        releases.unshift(await acquireLock(lockPath, { log, ...(deps.lockPollMs ? { pollMs: deps.lockPollMs } : {}) }));
+        releases.unshift(await acquireLock(lockPath, { log, ...(deps.lockPollMs ? { pollMs: deps.lockPollMs } : {}), ...(deps.lockWaitMs ? { waitMs: deps.lockWaitMs } : {}) }));
       }
     } catch (err) {
       for (const r of releases) r();
