@@ -47,6 +47,10 @@ Check the result before showing it:
 - it follows `${CLAUDE_PLUGIN_ROOT}/templates/spec.md`: Status line, Goal, Acceptance criteria
   (observable and testable), Data model, Tasks with a Parallelism line, Decisions and Risks, and no
   template comment or placeholder is left;
+- every acceptance criterion ends with its proof, one of four kinds (`Proof:` unit, integration, e2e
+  or prove evidence; e2e only where the gate runs it at the task's tier), and the Tests column of
+  some task names the same proof with the criterion's number; a T2 or T3 task with logic marks the tests of new
+  behaviour `red first:`;
 - every task names its tier, files, tests and dependencies, and T3 work is split into T1 and T2 tasks;
 - every decision is marked Decided, Assumed or Needs decision, with a recommendation on each open one;
 - risk paths and migrations are listed, and a destructive migration is marked T3.

@@ -12,19 +12,30 @@ Tier: T2 | T3. Status: draft | accepted | in progress (<what is merged, what is 
 ## Acceptance criteria
 <!-- Numbered, observable, testable. Name the actor, the input and the exact result (status code,
 error code, visible text). Add what stays as it is today: the criteria that must NOT change are as
-important as the new ones. Last criterion: which tests prove the rest, and where they run. -->
-1. <Actor does X and gets Y.>
-2. <Still works as today: ...>
-3. <Tests: one unit test per rule branch, integration test, where each runs.>
+important as the new ones. Every criterion ends with its proof, one of four kinds: `unit`,
+`integration` or `e2e` with the test file or case, or `prove` with the evidence the `prove` step
+records (a command, an API call, a log, a screenshot; a check only a person can make is `prove`,
+marked manual). Pick the cheapest kind that really checks it. Use `e2e` only where the gate runs
+an e2e step at the task's tier (`gate.steps`, `minTier`); otherwise `prove`. -->
+1. <Actor does X and gets Y.> Proof: unit `<test file>`.
+2. <Still works as today: ...> Proof: integration `<test file>`.
+3. <The user sees Z after X.> Proof: e2e `<test file>`, or prove `<command or check>`.
 
 ## Data model
 <!-- Collections, fields, types, relations, migrations. If nothing changes, say so and list what
 stays untouched (generated files, migrations): "No change. No migration, no generated file." -->
 
 ## Tasks
+<!-- Tests: the proof of each criterion the task delivers, the same kind and file or check as in
+the criteria, with their numbers; every criterion is in the Tests column of at least one task. In a
+T2 or T3 task with logic (calculations, money, permissions, state transitions, parsing and
+validation, data migrations) write `red first:` before the tests of new behaviour: the task's first
+commit holds them, failing for the expected reason (an assertion failure, not an error). Tests of
+what stays as today pass before the change, so they come before `red first:`. -->
 | # | Task | Tier | Files | Tests | Depends on |
 |---|---|---|---|---|---|
-| 1 | <One deliverable, specific enough to implement without asking.> | T1 | `path/file.ts` | <test that fails first> | none |
+| 1 | <One deliverable with logic, specific enough to implement without asking.> | T2 | `path/rules.ts` | integration `<test file>` (criterion 2); red first: unit `<test file>` (criterion 1) | none |
+| 2 | <One deliverable without logic, such as a visual change.> | T2 | `path/page.tsx` | e2e `<test file>` (criterion 3) | 1 |
 
 <!-- One line after the table: which tasks may run in parallel (they must touch disjoint files) and
 which are sequential. A destructive migration is its own T3 task. A task on a risk path is T2 or
