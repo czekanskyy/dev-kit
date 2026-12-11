@@ -255,6 +255,11 @@ Messages carry only a title and a link.
 | `/superflow:night` | `/superflow:night --until 06:00` |
 | `/superflow:report` | `/superflow:report --digest` |
 
+`specify`, `align`, `upgrade` and `queue` start only when you type them
+(`disable-model-invocation`): they write specs, fixes, reports or the queue, and nothing else calls
+them. Claude may start the others when a request fits, and a trigger starts `night` from a prompt
+in plain words.
+
 A release skill is project specific (it knows your stages and environments), so it lives in the
 project, not in the kit.
 
@@ -272,10 +277,13 @@ must not touch.
 2. **Arm and run.** `/superflow:night --until 06:00` (or `--for 8`, optionally `--start <time>`)
    arms the run (a marker plus a sleep lock; the box may not exceed `night.maxRunHours`), claims it
    and works the queue. Every task gets its own worktree and goes through `tweak` or
-   `build`. Start it from a trigger or by hand.
+   `build`. Start it from a trigger or by hand. A trigger's prompt is written in plain words,
+   because a scheduled fire runs only skills Claude may invoke itself:
+   `Run the superflow night skill with --until 06:00`.
 3. **Resumable runs.** With `--resumable` a run that hits the 5-hour window pauses, writes a handoff
-   to `paths.handoff` and keeps the marker. A second, separate trigger runs bare `/superflow:night`
-   every hour; it only continues an armed run and does nothing otherwise.
+   to `paths.handoff` and keeps the marker. A second, separate trigger with the prompt
+   `Run the superflow night skill` (no bound) fires every hour; it only continues an armed run and
+   does nothing otherwise.
 4. **Usage thresholds.** Before each task the run reads usage and `queue.mjs usage` answers from
    `limits`: 75 lowers subagent effort; 90 weekly leaves only T0 and T1 tasks and sends one `high`
    push; 90 of the 5-hour window (`nightWindowPauseAt`) pauses; 95 weekly stops the run.
@@ -309,12 +317,14 @@ You get a quiet notification with the link.
 criteria. `/superflow:fix ...` then has the implementer commit a failing regression test, fix it,
 pass the gate; a fresh reviewer checks the red-to-green evidence; the PR merges.
 
-**New feature (T2).** Triage says T2 because it adds a collection field and a migration (risk path).
-The planner writes `specs/<slug>.md` in the shape of `templates/spec.md`; you answer the `Needs decision` rows once. Each task goes
+**New feature (T2).** Triage says T2 because it adds a collection field and a migration (risk path)
+and prints a `/superflow:specify` prompt; you run it (`specify` starts only when you type it), and
+the planner writes `specs/<slug>.md` in the shape of `templates/spec.md`; you answer the `Needs decision` rows once. Each task goes
 through `/superflow:build`, with a security pass and a Codex review. The merge command asks for
 your yes because risk paths are touched.
 
-**Big change (T3).** The planner splits it into T1/T2 tasks. Nothing is built until you accept the
+**Big change (T3).** Triage prints the `/superflow:specify` prompt; you run it, and the planner
+splits the work into T1/T2 tasks. Nothing is built until you accept the
 spec. Every task follows its own path; the final review is adversarial; every merge waits for your
 yes.
 

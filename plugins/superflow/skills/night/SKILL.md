@@ -1,8 +1,7 @@
 ---
 name: night
-description: Works the planned night queue unattended inside a time-boxed run. Claims the armed run, checks usage before each task, builds each task through tweak or build in its own worktree, defers what gets stuck instead of asking, leaves T3 and risk-path pull requests open as waiting for merge with one quiet push, merges only where night.merge allows, and ends with `/superflow:report`. With --until or --for it arms the run first; without them it only continues an armed run. Use from a trigger or an explicit start, after `/superflow:queue`.
-argument-hint: [--until <HH:MM | ISO time> | --for <hours>] [--start <time>] [--resumable]
-disable-model-invocation: true
+description: Works the planned night queue unattended in a time-boxed run. Each task goes through tweak or build in its own worktree, what needs you is deferred, the report ends it. --until or --for arms it.
+argument-hint: "[--until <HH:MM | ISO time> | --for <hours>] [--start <time>] [--resumable]"
 ---
 
 # Night run (unattended, time-boxed)
@@ -15,6 +14,14 @@ and the run moves on. The queue file (`paths.queue`) and the night marker are ne
 this session; run state goes through `queue.mjs` only.
 
 Session id for every call below: `${CLAUDE_SESSION_ID}`. Plugin root: `${CLAUDE_PLUGIN_ROOT}`.
+
+## 0. Load the config first
+
+Run `node "${CLAUDE_PLUGIN_ROOT}/scripts/config.mjs"`. If it fails or reports that
+`.claude/workflow.json` is missing, stop and say: "This project has no `.claude/workflow.json`.
+Create one from `examples/workflow.example.json` in the Superflow repo (schema:
+`plugins/superflow/schema/workflow.schema.json`), then run this again." Arm nothing, claim nothing
+and write nothing. Never continue with guessed values.
 
 ## 1. Arm (only with --until or --for)
 

@@ -1,6 +1,6 @@
 ---
 name: build
-description: Builds one T1 task, or one T2/T3 task from a spec, end to end. Branches or uses an isolated worktree, delegates to the implementer agent, runs the local gate, gets an independent review, updates docs, opens a pull request into the integration branch and merges it per tier policy. Use after triage for any bug fix, small feature or spec task.
+description: Builds one T1 task, or one T2 or T3 spec task, end to end with the implementer and the tier test rule, the local gate, an independent review, docs and a PR. Use after triage.
 argument-hint: <task brief> | <spec path> <task id>
 ---
 

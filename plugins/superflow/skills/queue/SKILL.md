@@ -1,6 +1,6 @@
 ---
 name: queue
-description: Plans an unattended, time-boxed run. Triages each request, queues a T2 or T3 item only when it has an accepted spec without open decisions, asks every remaining question in one round, writes the ordered queue file (paths.queue) with tier, spec or brief, decisions, dependencies and merge consent, validates it with queue.mjs and offers to arm the run or create a trigger. Writes no code and no file other than the queue. Use in the evening, before `/superflow:night`.
+description: Plans an unattended night run. Triages each request, asks every open question in one round, writes and validates the queue file and offers to arm the run or set up a trigger. No code.
 argument-hint: <one or more requests, each in your own words>
 disable-model-invocation: true
 ---
@@ -149,12 +149,16 @@ warnings. Then offer one of:
   `node "${CLAUDE_PLUGIN_ROOT}/scripts/night-lock.mjs" acquire <bounds>`. It refuses a box longer
   than `night.maxRunHours`, an end in the past and a second marker: show the refusal and ask for
   another bound. Never arm without the user's explicit bound.
-- Trigger: a trigger passes no arguments, only its stored prompt. The developer creates it in the
-  desktop app; its prompt is `/superflow:night --until <time>` or `/superflow:night --for <hours>`
-  (add `--resumable` when wanted). Give the exact prompt to copy. The default permission mode must
-  stay on, not bypass. For a `--resumable` run give a second, separate trigger prompt for the resume:
-  bare `/superflow:night`, repeated hourly (it only continues an armed run). Explain that the arming
-  prompt must fire only once; a repeating arming trigger would try to arm a second run.
+- Trigger: a trigger passes no arguments, only its stored prompt, and a scheduled fire runs only
+  skills Claude may invoke itself, so the prompt is written in plain words, never as a slash
+  command. The developer creates it in the desktop app; its prompt is
+  `Run the superflow night skill with --until <time>` or
+  `Run the superflow night skill with --for <hours>` (add "and --resumable" when wanted). Give the
+  exact prompt to copy. The default permission mode must stay on, not bypass. For a `--resumable`
+  run give a second, separate trigger for the resume, with the prompt
+  `Run the superflow night skill`, repeated hourly (with no bound it only continues an armed run).
+  Explain that the arming prompt must fire only once; a repeating arming trigger would try to arm a
+  second run.
 - Neither: the queue is saved and nothing runs.
 
 ## 8. Report and next step
@@ -170,5 +174,5 @@ Warnings: <dependents that will defer, queue longer than the box, unchecked prec
 End your reply with exactly one Next step paragraph, filled in:
 
 **Next step:** start the run, or settle what is not queued yet.
-Prompt: `/superflow:night --until <HH:MM>` (or `--for <hours>`; skip when a trigger or armed marker exists)
+Prompt: `/superflow:night --until <HH:MM>` (or `--for <hours>`; skip it when the run is already armed or set to arm on its own)
 Prompt: `/superflow:specify <request that has no accepted spec>` (only when something was not queued)

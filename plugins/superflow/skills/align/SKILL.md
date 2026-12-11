@@ -1,7 +1,8 @@
 ---
 name: align
-description: Audits a repo's docs and agent orchestration (CLAUDE.md, AGENTS.md, .claude/, docs/, specs, README) against the actual code, branches, CI and config. Produces a read-only report of what is current, stale or contradicting, missing, and worth revisiting, asks which fixes to apply, then applies them as a normal T0/T1 task with a gate and a pull request. Use when docs feel out of date, after a big merge, or when onboarding the workflow into a repo.
-argument-hint: [focus area or folder]
+description: Checks a repo's docs and agent setup against the code, branches, CI and config, reports what is stale, wrong or missing, and applies the fixes you pick as a T0 or T1 task with a PR.
+argument-hint: "[focus area or folder]"
+disable-model-invocation: true
 ---
 
 # Audit docs

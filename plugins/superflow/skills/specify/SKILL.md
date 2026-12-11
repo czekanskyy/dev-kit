@@ -1,7 +1,8 @@
 ---
 name: specify
-description: Plans a T2 or T3 feature. Classifies the tier, runs the planner agent to write the spec (goal, acceptance criteria, data model, tiered tasks, Decisions marked Decided, Assumed or Needs decision, risks) into the configured specs folder, asks every Needs decision item in one round and stops for the user's acceptance. Writes no code. Use for any task triage routed to "plan first", before build.
+description: Writes the spec for a T2 or T3 feature (criteria with their proofs, tiered tasks, decisions, risks), asks open decisions in one round and stops for your acceptance. Writes no code.
 argument-hint: <feature request in your own words> [slug]
+disable-model-invocation: true
 ---
 
 # Plan a feature (T2 or T3)
@@ -26,8 +27,9 @@ triage rules: a risk path hit means at least T2, anything in `riskPaths.alwaysT3
 means the higher tier. A request that is really T0 or T1 does not get a spec: say so and give the
 `/superflow:tweak` or `/superflow:build` prompt instead, then stop.
 
-Slug: the second argument, else a short English kebab-case summary. If `<paths.specs>/<slug>.md`
-already exists, stop and ask whether to update it or pick another slug. Never overwrite it.
+Slug: the `slug <slug>` part of the request (as `/superflow:triage` prints it), else the second
+argument, else a short English kebab-case summary. If `<paths.specs>/<slug>.md` already exists,
+stop and ask whether to update it or pick another slug. Never overwrite it.
 
 ## 2. Questions that block the spec
 
