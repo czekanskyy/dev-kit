@@ -1,6 +1,6 @@
 ---
 name: queue
-description: Plans an unattended, time-boxed run. Triages each request, queues a T2 or T3 item only when it has an accepted spec without open decisions, asks every remaining question in one round, writes the ordered queue file (paths.queue) with tier, spec or brief, decisions, dependencies and merge consent, validates it with queue.mjs and offers to arm the run or create a trigger. Writes no code and no file other than the queue. Use in the evening, before night.
+description: Plans an unattended, time-boxed run. Triages each request, queues a T2 or T3 item only when it has an accepted spec without open decisions, asks every remaining question in one round, writes the ordered queue file (paths.queue) with tier, spec or brief, decisions, dependencies and merge consent, validates it with queue.mjs and offers to arm the run or create a trigger. Writes no code and no file other than the queue. Use in the evening, before `/superflow:night`.
 argument-hint: <one or more requests, each in your own words>
 disable-model-invocation: true
 ---

@@ -1,6 +1,6 @@
 ---
 name: night
-description: Works the planned night queue unattended inside a time-boxed run. Claims the armed run, checks usage before each task, builds each task through tweak or build in its own worktree, defers what gets stuck instead of asking, leaves T3 and risk-path pull requests open as waiting for merge with one quiet push, merges only where night.merge allows, and ends with report. With --until or --for it arms the run first; without them it only continues an armed run. Use from a trigger or an explicit start, after queue.
+description: Works the planned night queue unattended inside a time-boxed run. Claims the armed run, checks usage before each task, builds each task through tweak or build in its own worktree, defers what gets stuck instead of asking, leaves T3 and risk-path pull requests open as waiting for merge with one quiet push, merges only where night.merge allows, and ends with `/superflow:report`. With --until or --for it arms the run first; without them it only continues an armed run. Use from a trigger or an explicit start, after `/superflow:queue`.
 argument-hint: [--until <HH:MM | ISO time> | --for <hours>] [--start <time>] [--resumable]
 disable-model-invocation: true
 ---

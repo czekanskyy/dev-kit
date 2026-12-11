@@ -266,7 +266,7 @@ must not touch.
    with no risk path, a green gate on the PR head and an APPROVE review is merged into the
    integration branch. A T3 spec or a risk path is never merged at night, at any setting:
    its PR waits for you, with one quiet push.
-6. **Files.** The queue is `paths.queue`, written by you or `queue` only. Run state is
+6. **Files.** The queue is `paths.queue`, written by you or the `queue` skill only. Run state is
    `night-state.json` next to it, written through `queue.mjs`. The marker lives in
    `<git-common-dir>/superflow/night.json`. Reports are `paths.reports/YYYY-MM-DD-HHMM.md`.
 7. **What the guard defers.** For a session registered in the marker every `ask` becomes a `deny`
