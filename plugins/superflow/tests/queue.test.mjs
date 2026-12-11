@@ -9,9 +9,10 @@ import {
   applySet,
   decideUsage,
   emptyState,
+  mergeEligibility,
   nextTask,
+  nightTier,
   parseQueue,
-  routeFor,
   summarize,
   heartbeatBlocks,
   stateForQueue,
@@ -23,6 +24,7 @@ const SCRIPT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'sc
 const LIMITS = { lowerEffortAt: 75, warnAt: 90, stopAt: 95, nightWindowPauseAt: 90 };
 
 const ACCEPTED_SPEC = '# S\n\nTier: T2. Status: accepted (no task started).\n\n## Decisions\n| # | Q | Status | Choice |\n|---|---|---|---|\n| D1 | x | Decided | y |\n';
+const MIGRATION_LINK = 'https://github.com/czekanskyy/superflow/blob/main/MIGRATION.md#removed-keys-and-queue-fields';
 
 function repoWith(specs = {}) {
   const root = fakeRepo('superflow-queue-');
@@ -33,7 +35,7 @@ function repoWith(specs = {}) {
 
 // Builds one queue block. `extra` is "key: value" lines overriding the defaults; a value of "-" drops the key.
 function task(id, extra = '') {
-  const base = { tier: 'T1', brief: 'do it', specTier: 'none', decisions: 'none', dependsOn: 'none', merge: 'yes' };
+  const base = { tier: 'T1', brief: 'do it', specTier: 'none', decisions: 'none', dependsOn: 'none' };
   const over = Object.fromEntries(
     extra
       .split('\n')
@@ -83,6 +85,12 @@ function linkedWorktree(root, cfg) {
   return wt;
 }
 
+/** The JSON a CLI call printed; fails as an assertion (not a parse error) when it printed none. */
+function jsonOut(r) {
+  assert.match(r.stdout, /^\s*[{[]/, `no JSON printed (exit ${r.status}): ${r.stderr}`);
+  return JSON.parse(r.stdout);
+}
+
 function readState(root) {
   return JSON.parse(fs.readFileSync(path.join(root, 'queue/night-state.json'), 'utf8'));
 }
@@ -91,7 +99,9 @@ describe('validate rules', () => {
   const root = repoWith({
     draft: '# S\n\nTier: T2. Status: draft\n',
     open: '# S\n\nTier: T2. Status: accepted\n\n| D1 | q | Needs decision | a |\n',
+    t3: '# S\n\nTier: T3. Status: accepted\n',
   });
+  const tierRules = (text, tiers) => validateQueue({ text, config: configFor(root, { ...PROJECT, night: { tiers } }), repoRoot: root }).map((f) => `${f.id}:${f.rule}`);
 
   test('a clean queue has no failures', () => {
     assert.deepEqual(rules(queueText(task('a'), task('b', 'tier: T2\nspec: specs/ok.md#1\nbrief: -\ndependsOn: a')), root), []);
@@ -117,9 +127,25 @@ describe('validate rules', () => {
     assert.deepEqual(rules(queueText(task('a', 'tier: T2\nspec: specs/open.md#1\nbrief: -')), root), ['a:spec-needs-decision']);
   });
 
-  test('missing merge field', () => {
-    assert.deepEqual(rules(queueText(task('a', 'merge: -')), root), ['a:merge-missing']);
-    assert.deepEqual(rules(queueText(task('b', 'merge: maybe')), root), ['b:merge-missing']);
+  test('a task without a merge line passes: 1.0 asks for no merge consent', () => {
+    assert.deepEqual(rules(queueText(task('a')), root), []);
+  });
+
+  test('a merge line fails with merge-removed, whatever its value', () => {
+    assert.deepEqual(rules(queueText(task('a', 'merge: yes'), task('b', 'merge: no'), task('c', 'merge: maybe')), root), [
+      'a:merge-removed',
+      'b:merge-removed',
+      'c:merge-removed',
+    ]);
+  });
+
+  test('the merge-removed message names the line and its MIGRATION.md section', () => {
+    const failures = validateQueue({ text: queueText(task('a', 'merge: no')), config: configFor(root), repoRoot: root });
+    assert.equal(failures.length, 1, JSON.stringify(failures));
+    const [f] = failures;
+    assert.match(f.message, /"merge:" line/);
+    assert.ok(f.message.includes('"Removed keys and queue fields"'), f.message);
+    assert.ok(f.message.includes(MIGRATION_LINK), f.message);
   });
 
   test('dependency on an unknown task', () => {
@@ -134,9 +160,37 @@ describe('validate rules', () => {
     assert.deepEqual(rules(queueText(task('a', 'hotfix: yes')), root), ['a:hotfix']);
   });
 
-  test('base other than the integration branch', () => {
-    assert.deepEqual(rules(queueText(task('a', 'base: main')), root), ['a:base-not-integration']);
+  test('a base other than night.target fails; night.target defaults to the integration branch', () => {
+    assert.deepEqual(rules(queueText(task('a', 'base: main')), root), ['a:base-not-target']);
     assert.deepEqual(rules(queueText(task('b', `base: ${PROJECT.branches.integration}`)), root), []);
+  });
+
+  test('with night.target set, base must name it and the integration branch fails', () => {
+    const config = configFor(root, { ...PROJECT, night: { target: 'release' } });
+    const check = (text) => validateQueue({ text, config, repoRoot: root });
+    assert.deepEqual(check(queueText(task('a', 'base: release'))), []);
+    const failures = check(queueText(task('a', 'base: dev')));
+    assert.deepEqual(failures.map((f) => f.rule), ['base-not-target']);
+    assert.match(failures[0].message, /"release"/);
+  });
+
+  test('night.tiers narrowed to T0 and T1 rejects a T2 task and a T1 task from a T3 spec', () => {
+    const text = queueText(task('a'), task('b', 'tier: T2\nspec: specs/ok.md#1\nbrief: -'), task('c', 'spec: specs/t3.md#1\nbrief: -'), task('d', 'tier: T0'));
+    assert.deepEqual(tierRules(text, ['T0', 'T1']), ['b:tier-not-allowed', 'c:tier-not-allowed']);
+  });
+
+  test('the tier-not-allowed message names the night tier and the allowed list', () => {
+    const failures = validateQueue({
+      text: queueText(task('c', 'spec: specs/t3.md#1\nbrief: -')),
+      config: configFor(root, { ...PROJECT, night: { tiers: ['T0', 'T1', 'T2'] } }),
+      repoRoot: root,
+    });
+    assert.equal(failures.length, 1);
+    assert.equal(failures[0].message, 'tier T1 from a T3 spec is outside night.tiers (T0, T1, T2)');
+  });
+
+  test('by default every tier is allowed, T3 included', () => {
+    assert.deepEqual(rules(queueText(task('a', 'tier: T3\nspec: specs/t3.md#1\nbrief: -'), task('b', 'tier: T0')), root), []);
   });
 
   test('duplicate id', () => {
@@ -147,7 +201,7 @@ describe('validate rules', () => {
 describe('validate CLI', () => {
   test('exits 1 naming task and rule, 0 when clean', () => {
     const root = repoWith();
-    write(root, '.claude/workflow.json', JSON.stringify({ ...PROJECT, night: { merge: 'none' } }));
+    write(root, '.claude/workflow.json', JSON.stringify(PROJECT));
     write(root, 'queue/night.md', queueText(task('a', 'tier: T9')));
     let r = runCli(root, 'validate');
     assert.equal(r.status, 1);
@@ -155,6 +209,24 @@ describe('validate CLI', () => {
     write(root, 'queue/night.md', queueText(task('a')));
     r = runCli(root, 'validate');
     assert.equal(r.status, 0, r.stderr);
+  });
+  test('a queue with a merge line exits 1 naming the task, the line and its MIGRATION.md section', () => {
+    const root = repoWith();
+    write(root, '.claude/workflow.json', JSON.stringify(PROJECT));
+    write(root, 'queue/night.md', queueText(task('a'), task('b', 'merge: yes')));
+    const r = runCli(root, 'validate');
+    assert.equal(r.status, 1, r.stdout + r.stderr);
+    assert.match(r.stderr, /^b: merge-removed: "merge:" line/m);
+    assert.ok(r.stderr.includes(MIGRATION_LINK), r.stderr);
+    assert.doesNotMatch(r.stderr, /^a:/m);
+  });
+  test('a task outside night.tiers exits 1 naming the task and rule', () => {
+    const root = repoWith();
+    write(root, '.claude/workflow.json', JSON.stringify({ ...PROJECT, night: { tiers: ['T0'] } }));
+    write(root, 'queue/night.md', queueText(task('a', 'tier: T0'), task('b')));
+    const r = runCli(root, 'validate');
+    assert.equal(r.status, 1, r.stdout + r.stderr);
+    assert.match(r.stderr, /^b: tier-not-allowed: tier T1 is outside night\.tiers \(T0\)$/m);
   });
 });
 
@@ -260,7 +332,7 @@ describe('set never changes merge', () => {
   test('the queue file and the state carry no merge change', () => {
     const root = repoWith();
     write(root, '.claude/workflow.json', JSON.stringify(PROJECT));
-    const text = queueText(task('a', 'merge: no'));
+    const text = queueText(task('a'));
     write(root, 'queue/night.md', text);
     assert.equal(runCli(root, 'set', 'a', 'running').status, 0);
     assert.equal(runCli(root, 'set', 'a', 'open', '--pr', 'u').status, 0);
@@ -270,51 +342,93 @@ describe('set never changes merge', () => {
   });
 });
 
-describe('routes', () => {
+describe('night tier', () => {
   const t = (extra) => parsed(task('a', extra))[0];
-  for (const level of ['none', 'lowRisk']) {
-    const config = { night: { merge: level }, branches: { integration: 'dev' } };
-    test(`T3 spec is waiting at ${level}`, () => {
-      assert.equal(routeFor(t('tier: T1\nspecTier: T3'), config, { risk: false }), 'waiting');
-      assert.equal(routeFor(t('tier: T3\nspec: specs/ok.md#1\nbrief: -'), config, { risk: false }), 'waiting');
-    });
-    test(`risk path is waiting at ${level}`, () => {
-      assert.equal(routeFor(t('tier: T1'), config, { risk: true }), 'waiting');
-    });
-  }
-  test('none never gives merge', () => {
-    const config = { night: { merge: 'none' } };
-    for (const tier of ['T0', 'T1', 'T2']) {
-      assert.equal(routeFor(t(`tier: ${tier}\nspec: specs/ok.md#1\nbrief: -`), config, { risk: false }), 'open');
-    }
-    assert.equal(routeFor(t('tier: T1'), {}, { risk: false }), 'open');
+  test('is the task tier without a spec', () => assert.equal(nightTier(t('tier: T0')), 'T0'));
+  test('is the stricter of the task tier and the spec tier', () => {
+    assert.equal(nightTier(t('tier: T1\nspecTier: T3')), 'T3');
+    assert.equal(nightTier(t('tier: T3\nspecTier: T2')), 'T3');
+    assert.equal(nightTier(t('tier: T2\nspecTier: T2')), 'T2');
   });
-  test('lowRisk merges only T0/T1, no risk, merge yes', () => {
-    const config = { night: { merge: 'lowRisk' } };
-    assert.equal(routeFor(t('tier: T0'), config, { risk: false }), 'merge');
-    assert.equal(routeFor(t('tier: T1'), config, { risk: false }), 'merge');
-    assert.equal(routeFor(t('tier: T1\nmerge: no'), config, { risk: false }), 'open');
-    assert.equal(routeFor(t('tier: T2\nspec: specs/ok.md#1\nbrief: -'), config, { risk: false }), 'open');
-    assert.equal(routeFor(t('tier: T1'), config, { risk: undefined }), 'open');
+});
+
+describe('merge eligibility (replaces the 0.5 route)', () => {
+  const tasks = parsed(task('a'), task('b', 'dependsOn: a'), task('c', 'tier: T3\nspec: specs/ok.md#1\nbrief: -\nspecTier: T3'));
+  const running = (id, s = emptyState(tasks)) => applySet(s, tasks, id, 'running');
+  const merged = (id, s = emptyState(tasks)) => applySet(running(id, s), tasks, id, 'merged');
+  const of = (id, state, opts = {}) => mergeEligibility(tasks.find((x) => x.id === id), { state, config: opts.config ?? {}, risk: opts.risk });
+  test('a running T1 task with no dependency and no risk path is eligible and unmarked', () => {
+    assert.deepEqual(of('a', running('a'), { risk: false }), { eligible: true, reason: null, nightTier: 'T1', marks: [] });
+  });
+  test('a T3 task is eligible on the same terms and marked T3', () => {
+    assert.deepEqual(of('c', running('c'), { risk: false }), { eligible: true, reason: null, nightTier: 'T3', marks: ['T3'] });
+  });
+  test('a risk-path task is eligible and marked "risk path"', () => {
+    assert.deepEqual(of('a', running('a'), { risk: true }).marks, ['risk path']);
+    assert.equal(of('a', running('a'), { risk: true }).eligible, true);
+  });
+  test('an unknown risk is marked "risk unknown", never read as no risk', () => {
+    assert.deepEqual(of('a', running('a')).marks, ['risk unknown']);
+  });
+  test('the risk stored in the state is used when none is given', () => {
+    const s = applySet(running('a'), tasks, 'a', 'running', { risk: true });
+    assert.deepEqual(of('a', s).marks, ['risk path']);
+  });
+  test('a T3 risk-path task carries both marks, T3 first', () => {
+    assert.deepEqual(of('c', running('c'), { risk: true }).marks, ['T3', 'risk path']);
+  });
+  test('a task that is not running is not eligible', () => {
+    assert.deepEqual(of('a', emptyState(tasks), { risk: false }), { eligible: false, reason: 'task a is pending, not running', nightTier: 'T1', marks: [] });
+    assert.equal(of('a', merged('a'), { risk: false }).reason, 'task a is merged, not running');
+  });
+  test('a task whose tier is outside night.tiers is not eligible', () => {
+    const r = of('c', running('c'), { risk: false, config: { night: { tiers: ['T0', 'T1', 'T2'] } } });
+    assert.equal(r.eligible, false);
+    assert.equal(r.reason, 'tier T3 is outside night.tiers (T0, T1, T2)');
+  });
+  test('a task whose dependency is not merged into the night branch is not eligible', () => {
+    const s = running('b', applySet(running('a'), tasks, 'a', 'interrupted'));
+    const r = of('b', s, { risk: false });
+    assert.equal(r.eligible, false);
+    assert.equal(r.reason, 'depends on a, which is interrupted');
+  });
+  test('a task whose dependency is merged is eligible', () => {
+    assert.equal(of('b', running('b', merged('a')), { risk: false }).eligible, true);
+  });
+  test('CLI eligible prints the JSON and exits 0, or 1 with the reason', () => {
+    const root = cliRepo(queueText(task('a'), task('b', 'dependsOn: a')));
+    assert.equal(runCli(root, 'set', 'a', 'running').status, 0);
+    let r = runCli(root, 'eligible', 'a', '--risk', 'no');
+    assert.equal(r.status, 0, r.stderr);
+    assert.deepEqual(jsonOut(r), { id: 'a', eligible: true, reason: null, nightTier: 'T1', marks: [] });
+    r = runCli(root, 'eligible', 'b');
+    assert.equal(r.status, 1, r.stderr);
+    assert.deepEqual(jsonOut(r), { id: 'b', eligible: false, reason: 'task b is pending, not running', nightTier: 'T1', marks: ['risk unknown'] });
+  });
+  test('the 0.5 route command is gone', () => {
+    const r = runCli(cliRepo(), 'route', 'a');
+    assert.equal(r.status, 2);
+    assert.match(r.stderr, /unknown command: route/);
   });
 });
 
 describe('next', () => {
-  const config = { night: { merge: 'lowRisk' } };
-  test('returns the first pending task with its route', () => {
+  const config = {};
+  test('returns the first pending task and no route', () => {
     const tasks = parsed(task('a'), task('b'));
     const r = nextTask({ tasks, state: emptyState(tasks), config });
     assert.equal(r.task.id, 'a');
-    assert.equal(r.route, 'open');
+    assert.equal('route' in r, false);
     assert.deepEqual(r.deferred, []);
   });
-  test('a dependent of a waiting task is deferred while an independent one is returned', () => {
+  test('a dependent of a deferred task is deferred while an independent one is returned', () => {
     const tasks = parsed(task('a'), task('b', 'dependsOn: a'), task('c'));
     let s = emptyState(tasks);
-    s = applySet(applySet(s, tasks, 'a', 'running'), tasks, 'a', 'waiting');
+    s = applySet(applySet(s, tasks, 'a', 'running'), tasks, 'a', 'deferred', { reason: 'gate: red twice' });
     const r = nextTask({ tasks, state: s, config });
     assert.equal(r.task.id, 'c');
-    assert.deepEqual(r.deferred, [{ id: 'b', reason: 'depends on a' }]);
+    assert.equal(s.tasks.b.status, 'deferred');
+    assert.equal(s.tasks.b.reason, 'depends on a');
   });
   test('a dependent of a merged task runs', () => {
     const tasks = parsed(task('a'), task('b', 'dependsOn: a'));
@@ -328,8 +442,26 @@ describe('next', () => {
     s = applySet(applySet(s, tasks, 'a', 'running'), tasks, 'a', 'open');
     const r = nextTask({ tasks, state: s, config });
     assert.equal(r.task, null);
-    assert.deepEqual(r.deferred.map((d) => d.id), ['b', 'c']);
-    assert.equal(r.deferred[1].reason, 'depends on b');
+    assert.deepEqual(r.deferred, [
+      { id: 'b', reason: 'depends on a', category: 'dependency' },
+      { id: 'c', reason: 'depends on b', category: 'dependency' },
+    ]);
+  });
+  test('a pending task outside night.tiers is deferred with category tier, its dependents with it, and independent tasks go on', () => {
+    const tasks = parsed(task('a', 'tier: T2\nspec: specs/ok.md#1\nbrief: -'), task('b', 'dependsOn: a'), task('c'));
+    const r = nextTask({ tasks, state: emptyState(tasks), config: { night: { tiers: ['T0', 'T1'] } } });
+    assert.equal(r.task.id, 'c');
+    assert.deepEqual(r.deferred, [
+      { id: 'a', reason: 'tier T2 is outside night.tiers (T0, T1)', category: 'tier' },
+      { id: 'b', reason: 'depends on a', category: 'dependency' },
+    ]);
+  });
+  test('an interrupted task outside night.tiers is deferred, not resumed', () => {
+    const tasks = parsed(task('a', 'tier: T2\nspec: specs/ok.md#1\nbrief: -'), task('b'));
+    const s = applySet(applySet(emptyState(tasks), tasks, 'a', 'running'), tasks, 'a', 'interrupted');
+    const r = nextTask({ tasks, state: s, config: { night: { tiers: ['T0', 'T1'] } } });
+    assert.equal(r.task.id, 'b');
+    assert.deepEqual(r.deferred, [{ id: 'a', reason: 'tier T2 is outside night.tiers (T0, T1)', category: 'tier' }]);
   });
   test('an interrupted task is picked up again', () => {
     const tasks = parsed(task('a'), task('b'));
@@ -344,20 +476,58 @@ describe('next', () => {
     assert.equal(r.task, null);
     assert.match(r.reason, /running a/);
   });
-  test('CLI next persists deferrals and prints JSON', () => {
+  test('CLI next persists deferrals with their category and prints JSON without a route', () => {
     const root = repoWith();
-    write(root, '.claude/workflow.json', JSON.stringify({ ...PROJECT, night: { merge: 'none' } }));
-    write(root, 'queue/night.md', queueText(task('a'), task('b', 'dependsOn: a'), task('c')));
+    write(root, '.claude/workflow.json', JSON.stringify({ ...PROJECT, night: { tiers: ['T1'] } }));
+    write(root, 'queue/night.md', queueText(task('a'), task('b', 'dependsOn: a'), task('c', 'tier: T0'), task('d')));
     runCli(root, 'set', 'a', 'running');
     runCli(root, 'set', 'a', 'waiting', '--pr', 'u');
     const r = runCli(root, 'next');
     assert.equal(r.status, 0, r.stderr);
     const out = JSON.parse(r.stdout);
-    assert.equal(out.task.id, 'c');
-    assert.equal(out.route, 'open');
+    assert.equal(out.task.id, 'd');
+    assert.equal('route' in out, false);
+    const state = readState(root);
+    assert.deepEqual([state.tasks.b.status, state.tasks.b.reason, state.tasks.b.category], ['deferred', 'depends on a', 'dependency']);
+    assert.deepEqual([state.tasks.c.status, state.tasks.c.reason, state.tasks.c.category], ['deferred', 'tier T0 is outside night.tiers (T1)', 'tier']);
+  });
+});
+
+describe('deferral cascade', () => {
+  const tasks = parsed(task('a'), task('b', 'dependsOn: a'), task('c', 'dependsOn: b'), task('d'), task('e', 'dependsOn: d'));
+  const deferA = (s) => applySet(applySet(s, tasks, 'a', 'running'), tasks, 'a', 'deferred', { reason: 'review: blocking findings after 2 rounds' });
+  test('deferring a task defers its pending dependents at once, transitively, with "depends on <id>"', () => {
+    const s = deferA(emptyState(tasks));
+    assert.deepEqual(
+      ['b', 'c'].map((id) => [s.tasks[id].status, s.tasks[id].reason, s.tasks[id].category]),
+      [
+        ['deferred', 'depends on a', 'dependency'],
+        ['deferred', 'depends on b', 'dependency'],
+      ],
+    );
+  });
+  test('the deferred task keeps its own reason and independent tasks stay pending', () => {
+    const s = deferA(emptyState(tasks));
+    assert.equal(s.tasks.a.reason, 'review: blocking findings after 2 rounds');
+    assert.equal(s.tasks.d.status, 'pending');
+    assert.equal(s.tasks.e.status, 'pending');
+  });
+  test('a dependent that is already merged is not touched', () => {
+    const two = parsed(task('a'), task('b'), task('c', 'dependsOn: a b'));
+    let s = applySet(applySet(emptyState(two), two, 'a', 'running'), two, 'a', 'merged');
+    s = applySet(applySet(s, two, 'b', 'running'), two, 'b', 'deferred', { reason: 'gate red twice' });
+    assert.equal(s.tasks.a.status, 'merged');
+    assert.deepEqual([s.tasks.c.status, s.tasks.c.reason], ['deferred', 'depends on b']);
+  });
+  test('CLI set deferred writes the cascade and prints each dependent', () => {
+    const root = cliRepo(queueText(task('a'), task('b', 'dependsOn: a'), task('c')));
+    runCli(root, 'set', 'a', 'running');
+    const r = runCli(root, 'set', 'a', 'deferred', '--reason', 'gate red twice', '--category', 'gate');
+    assert.equal(r.status, 0, r.stderr);
+    assert.equal(r.stdout, 'a: deferred\nb: deferred (depends on a)\n');
     const state = readState(root);
     assert.equal(state.tasks.b.status, 'deferred');
-    assert.equal(state.tasks.b.reason, 'depends on a');
+    assert.equal(state.tasks.c.status, 'pending');
   });
 });
 
@@ -371,6 +541,17 @@ describe('summary', () => {
     assert.equal(out.tasks[0].pr, 'u');
     assert.equal(out.tasks[0].tier, 'T1');
   });
+  test('rows carry the night tier and the marks, and no merge or route field', () => {
+    const tasks = parsed(task('a'), task('b', 'tier: T1\nspecTier: T3'));
+    const s = applySet(emptyState(tasks), tasks, 'a', 'running', { risk: true });
+    const out = summarize({ tasks, state: s, config: {} });
+    assert.deepEqual(out.tasks.map((r) => [r.id, r.nightTier, r.marks]), [
+      ['a', 'T1', ['risk path']],
+      ['b', 'T3', ['T3', 'risk unknown']],
+    ]);
+    assert.equal('merge' in out.tasks[0], false);
+    assert.equal('route' in out.tasks[0], false);
+  });
 });
 
 describe('spec header (tier and status)', () => {
@@ -383,18 +564,22 @@ describe('spec header (tier and status)', () => {
   });
   const link = (name) => task('a', `tier: T2\nspec: specs/${name}.md#1\nbrief: -`);
 
-  test('a T1 task linking a T3 spec with no specTier line routes waiting under lowRisk', () => {
+  test('a T1 task linking a T3 spec with no specTier line has night tier T3 and is marked T3', () => {
     const text = queueText(task('a', 'spec: specs/t3.md#1\nspecTier: -'));
     assert.deepEqual(rules(text, root), []);
     const [t] = withSpecTiers(parseQueue(text).tasks, { paths: { specs: 'specs/' } }, root);
     assert.equal(t.specTier, 'T3');
-    assert.equal(routeFor(t, { night: { merge: 'lowRisk' } }, { risk: false }), 'waiting');
+    assert.equal(nightTier(t), 'T3');
+    const s = applySet(emptyState([t]), [t], 'a', 'running');
+    assert.deepEqual(mergeEligibility(t, { state: s, config: {}, risk: false }).marks, ['T3']);
   });
-  test('CLI next uses the derived tier', () => {
+  test('CLI eligible uses the derived tier', () => {
     const r2 = repoWith({ t3: '# S\n\nTier: T3. Status: accepted\n' });
-    write(r2, '.claude/workflow.json', JSON.stringify({ ...PROJECT, night: { merge: 'lowRisk' } }));
+    write(r2, '.claude/workflow.json', JSON.stringify(PROJECT));
     write(r2, 'queue/night.md', queueText(task('a', 'spec: specs/t3.md#1\nspecTier: -')));
-    assert.equal(JSON.parse(runCli(r2, 'next').stdout).route, 'waiting');
+    runCli(r2, 'set', 'a', 'running');
+    const out = jsonOut(runCli(r2, 'eligible', 'a', '--risk', 'no'));
+    assert.deepEqual([out.nightTier, out.marks], ['T3', ['T3']]);
   });
   test('a differing specTier line fails with spec-tier-mismatch, a matching one passes', () => {
     assert.deepEqual(rules(queueText(task('a', 'spec: specs/t3.md#1\nspecTier: T1')), root), ['a:spec-tier-mismatch']);
@@ -414,12 +599,18 @@ describe('spec header (tier and status)', () => {
   });
 });
 
-describe('base without an integration branch', () => {
-  test('a base fails when branches.integration is unset', () => {
+describe('base without a night target', () => {
+  test('a base fails when neither night.target nor branches.integration is set', () => {
     const root = repoWith();
     const config = configFor(root, { ...PROJECT, branches: { protected: ['main'], remote: 'origin' } });
     const failures = validateQueue({ text: queueText(task('a', 'base: dev')), config, repoRoot: root });
-    assert.deepEqual(failures.map((f) => f.rule), ['base-not-integration']);
+    assert.deepEqual(failures.map((f) => f.rule), ['base-not-target']);
+    assert.match(failures[0].message, /neither night\.target nor branches\.integration/);
+  });
+  test('an unloaded config falls back to branches.integration for the target', () => {
+    const root = repoWith();
+    const config = { branches: { integration: 'dev' } };
+    assert.deepEqual(validateQueue({ text: queueText(task('a', 'base: dev')), config, repoRoot: root }), []);
   });
 });
 
@@ -529,18 +720,26 @@ describe('files resolve against the main checkout', () => {
 });
 
 describe('spec tier fails closed', () => {
-  const lowRisk = { ...PROJECT, night: { merge: 'lowRisk' } };
   const specsCfg = { paths: { specs: 'specs/' } };
-  test('a missing spec at next time routes waiting under lowRisk', () => {
-    const root = cliRepo(queueText(task('a', 'spec: specs/gone.md#1\nspecTier: -')), lowRisk);
-    assert.equal(JSON.parse(runCli(root, 'next').stdout).route, 'waiting');
-    assert.equal(runCli(root, 'route', 'a', '--risk', 'no').stdout.trim(), 'waiting');
-    assert.equal(JSON.parse(runCli(root, 'summary').stdout).tasks[0].route, 'waiting');
+  const eligibleOut = (cwd) => jsonOut(runCli(cwd, 'eligible', 'a', '--risk', 'no'));
+  test('a missing spec at run time counts as T3: marked T3 by eligible and summary', () => {
+    const root = cliRepo(queueText(task('a', 'spec: specs/gone.md#1\nspecTier: -')));
+    assert.equal(JSON.parse(runCli(root, 'next').stdout).task.specTier, 'T3');
+    runCli(root, 'set', 'a', 'running');
+    assert.deepEqual(eligibleOut(root).marks, ['T3']);
+    assert.equal(jsonOut(runCli(root, 'summary')).tasks[0].nightTier, 'T3');
+  });
+  test('a missing spec at run time is deferred when night.tiers leaves out T3', () => {
+    const root = cliRepo(queueText(task('a', 'spec: specs/gone.md#1\nspecTier: -')), { ...PROJECT, night: { tiers: ['T0', 'T1', 'T2'] } });
+    const out = JSON.parse(runCli(root, 'next').stdout);
+    assert.equal(out.task, null);
+    assert.deepEqual(out.deferred, [{ id: 'a', reason: 'tier T3 is outside night.tiers (T0, T1, T2)', category: 'tier' }]);
   });
   test('a spec without a Tier header counts as T3', () => {
-    const root = cliRepo(queueText(task('a', 'spec: specs/nohead.md#1\nspecTier: -')), lowRisk);
+    const root = cliRepo(queueText(task('a', 'spec: specs/nohead.md#1\nspecTier: -')));
     write(root, 'specs/nohead.md', '# S\n\nStatus: accepted\n');
-    assert.equal(runCli(root, 'route', 'a', '--risk', 'no').stdout.trim(), 'waiting');
+    runCli(root, 'set', 'a', 'running');
+    assert.equal(eligibleOut(root).nightTier, 'T3');
   });
   test('a declared T3 is not replaced by a lower header tier', () => {
     const root = repoWith();
@@ -553,15 +752,16 @@ describe('spec tier fails closed', () => {
     assert.equal(t.specTier, 'T3');
   });
   test('a call from a linked worktree finds a spec that exists only in the main checkout', () => {
-    const root = cliRepo(queueText(task('a', 'spec: specs/t3.md#1\nspecTier: -')), lowRisk);
+    const root = cliRepo(queueText(task('a', 'spec: specs/t3.md#1\nspecTier: -')));
     write(root, 'specs/t3.md', '# S\n\nTier: T3. Status: accepted\n');
-    const wt = linkedWorktree(root, lowRisk);
-    assert.equal(runCli(wt, 'route', 'a', '--risk', 'no').stdout.trim(), 'waiting');
+    const wt = linkedWorktree(root, PROJECT);
+    runCli(wt, 'set', 'a', 'running');
+    assert.deepEqual(eligibleOut(wt).marks, ['T3']);
   });
   test('the main checkout spec is tried first and wins when readable', () => {
-    const root = cliRepo(queueText(task('a', 'spec: specs/s.md#1\nspecTier: -')), lowRisk);
+    const root = cliRepo(queueText(task('a', 'spec: specs/s.md#1\nspecTier: -')));
     write(root, 'specs/s.md', '# S\n\nTier: T2. Status: accepted\n');
-    const wt = linkedWorktree(root, lowRisk);
+    const wt = linkedWorktree(root, PROJECT);
     write(wt, 'specs/s.md', '# S\n\nTier: T3. Status: accepted\n');
     assert.equal(JSON.parse(runCli(wt, 'summary').stdout).tasks[0].specTier, 'T2');
   });
@@ -792,7 +992,7 @@ describe('F3 plan identity', () => {
 });
 
 describe('F4 read-only commands and busy', () => {
-  test('summary and route never archive or reset a changed queue', () => {
+  test('summary and eligible never archive or reset a changed queue', () => {
     const root = cliRepo();
     runCli(root, 'set', 'a', 'running');
     runCli(root, 'set', 'a', 'open', '--pr', 'u1');
@@ -804,7 +1004,9 @@ describe('F4 read-only commands and busy', () => {
     const s = JSON.parse(r.stdout);
     assert.equal(s.stale, true);
     assert.equal(s.tasks[0].pr, 'u1');
-    assert.equal(runCli(root, 'route', 'a').status, 0);
+    const e = runCli(root, 'eligible', 'a');
+    assert.equal(e.status, 1, e.stderr);
+    assert.match(jsonOut(e).reason, /another queue/);
     assert.equal(fs.readFileSync(path.join(root, 'queue/night-state.json'), 'utf8'), before);
     assert.deepEqual(fs.readdirSync(path.join(root, 'queue')).sort(), ['night-state.json', 'night.md']);
   });

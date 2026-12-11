@@ -973,3 +973,9 @@ function main() {
 }
 
 if (isMain(import.meta.url)) main();
+
+// Empty stubs so the new tests load; task 3.2 implements them.
+export function nightTier() {}
+export function mergeEligibility() {
+  return {};
+}
