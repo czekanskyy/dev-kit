@@ -17,6 +17,9 @@ function section(text, heading) {
   return end < 0 ? rest : rest.slice(0, end);
 }
 
+/** Prose with line breaks folded into single spaces, so a phrase may wrap. */
+const prose = (text) => text.replace(/\s+/g, ' ');
+
 function namesEveryProofKind(text, label) {
   for (const kind of PROOF_KINDS) assert.match(text, new RegExp(`\\b${kind}\\b`), `${label} does not name ${kind}`);
 }
@@ -65,7 +68,7 @@ describe('templates/spec.md', () => {
   });
 
   test('the Tests guidance asks for the proof per criterion and red first for logic in T2 and T3', () => {
-    const guidance = section(template, 'Tasks');
+    const guidance = prose(section(template, 'Tasks'));
     assert.match(guidance, /every criterion/i);
     assert.match(guidance, /red first/);
     assert.match(guidance, /T2 (and|or) T3/);
@@ -84,14 +87,14 @@ describe('planner agent and specify', () => {
   });
 
   test('the planner rule asks for a proof per criterion, of one of the four kinds, and per task', () => {
-    const rules = section(read('agents/planner.md'), 'Hard rules');
+    const rules = prose(section(read('agents/planner.md'), 'Hard rules'));
     assert.match(rules, /`Proof:`/);
     namesEveryProofKind(rules, 'the planner rule');
     assert.match(rules, /Tests column/);
   });
 
   test('specify sends back a spec with a criterion that has no proof', () => {
-    const check = section(read('skills/specify/SKILL.md'), '3. Write the spec');
+    const check = prose(section(read('skills/specify/SKILL.md'), '3. Write the spec'));
     assert.match(check, /every acceptance criterion ends with its proof/i);
     namesEveryProofKind(check, 'the specify check');
     assert.match(check, /Tests column/);
