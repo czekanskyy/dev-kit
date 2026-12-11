@@ -185,6 +185,17 @@ describe('keepawake and release', () => {
     assert.equal(status(ctx).valid, false);
     assert.equal(release(ctx).released, false);
   });
+
+  test('release with a run id leaves the marker of another run alone, and releases its own', () => {
+    const { ctx, file, procs } = setup();
+    const m = acquire({ for: 2 }, ctx);
+    const r = release({ ...ctx, runId: 'some-older-run' });
+    assert.deepEqual(r, { released: false, killed: 0, otherRun: m.runId });
+    assert.equal(fs.existsSync(file), true);
+    assert.equal(procs.alive.size, 1);
+    assert.equal(release({ ...ctx, runId: m.runId }).released, true);
+    assert.equal(fs.existsSync(file), false);
+  });
 });
 
 /** Writes a 0.5 marker into the old marker folder of `root` and returns that folder. */

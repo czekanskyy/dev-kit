@@ -144,6 +144,33 @@ function pushCommit(env, branch, { from = branch, file = 'app.txt', text = `${br
   return git(env.seed, 'rev-parse', 'HEAD').trim();
 }
 
+/** Pushes one commit with several files on `branch` (created from `from`); returns its sha. */
+function pushFiles(env, branch, from, files) {
+  git(env.seed, 'fetch', '-q', 'origin');
+  git(env.seed, 'checkout', '-q', '-B', branch, `origin/${from}`);
+  for (const [file, text] of Object.entries(files)) {
+    fs.mkdirSync(path.dirname(path.join(env.seed, file)), { recursive: true });
+    fs.writeFileSync(path.join(env.seed, file), text);
+  }
+  git(env.seed, 'add', '.');
+  git(env.seed, 'commit', '-q', '-m', 'Change files');
+  git(env.seed, 'push', '-q', '-f', 'origin', `HEAD:refs/heads/${branch}`);
+  return git(env.seed, 'rev-parse', 'HEAD').trim();
+}
+
+/** exec that fails the calls `when` picks (file, args) and runs the rest. */
+function failing(env, when, message = 'simulated failure') {
+  const base = execFor(env);
+  return (file, args, opts) => {
+    if (when(file, args)) {
+      const err = new Error(message);
+      err.stderr = message;
+      throw err;
+    }
+    return base(file, args, opts);
+  };
+}
+
 const refusal = (re) => (err) => err instanceof nb.NightError && err.code === 1 && re.test(err.message);
 
 // ---------------------------------------------------------------------------
@@ -209,6 +236,56 @@ describe('start (criterion 16)', () => {
     assert.equal(nb.start(ctx(env)).target, 'next');
   });
 
+  test('an unfinished earlier night is refused until finish closes it; then the next night gets its own branch', () => {
+    const env = started();
+    const later = START + 24 * HOUR;
+    writeMarker(markerPath(env.root), buildMarker({ runId: 'run-2', start: later, end: later + 8 * HOUR }));
+    assert.throws(() => nb.start(ctx(env, { now: later + HOUR })), refusal(/night\/2026-12-11 from an earlier run is not finished; run night-branch.mjs finish/));
+    assert.equal(remoteHas(env, 'night/2026-12-12'), false);
+    setState(env, (s) => {
+      s.finish = { done: true };
+    });
+    assert.equal(nb.start(ctx(env, { now: later + HOUR })).branch, 'night/2026-12-12');
+    assert.equal(state(env).finish, undefined, 'the finish record of the earlier night is cleared');
+  });
+
+  test('night.branch may not give the target, the integration or a protected branch', () => {
+    for (const branch of ['dev', 'main']) {
+      const env = nightRepo({ night: { branch } });
+      ghInit(env);
+      assert.throws(() => nb.start(ctx(env)), refusal(new RegExp(`"${branch}", which is the target, the integration or a protected branch`)));
+      assert.equal(readMarker(markerPath(env.root), { now: NOW }).branch, undefined);
+    }
+  });
+
+  test('a branch another start recorded meanwhile is not overwritten', () => {
+    const env = nightRepo();
+    ghInit(env);
+    const base = execFor(env);
+    const exec = (file, args, opts) => {
+      const out = base(file, args, opts);
+      if (file === 'git' && args[0] === 'push') writeMarker(markerPath(env.root), { ...readMarker(markerPath(env.root), { now: NOW }), branch: 'night/other' });
+      return out;
+    };
+    assert.throws(() => nb.start(ctx(env, { exec })), refusal(/another start recorded night\/other meanwhile/));
+    assert.equal(readMarker(markerPath(env.root), { now: NOW }).branch, 'night/other');
+  });
+
+  test('a name created on the remote while start runs is not taken over: the push fails and the local branch is removed', () => {
+    const env = nightRepo();
+    ghInit(env);
+    const base = execFor(env);
+    let other = null;
+    const exec = (file, args, opts) => {
+      if (file === 'git' && args[0] === 'push' && !other) other = pushCommit(env, `night/${DATE}`, { from: 'dev', file: 'other.txt' });
+      return base(file, args, opts);
+    };
+    assert.throws(() => nb.start(ctx(env, { exec })), refusal(new RegExp(`could not push night/${DATE}`)));
+    assert.equal(remoteHead(env, `night/${DATE}`), other);
+    assert.equal(spawnSync('git', ['show-ref', '--verify', '--quiet', `refs/heads/night/${DATE}`], { cwd: env.root }).status, 1);
+    assert.equal(readMarker(markerPath(env.root), { now: NOW }).branch, undefined);
+  });
+
   test('no armed run: refuses', () => {
     const env = nightRepo({ marker: null });
     assert.throws(() => nb.start(ctx(env)), refusal(/no armed night run/));
@@ -262,7 +339,25 @@ describe('task (criterion 18, D19)', () => {
       s.tasks.a.status = 'merged';
     });
     queueCli(env, 'set', 'b', 'running');
-    assert.equal(nb.task('b', ctx(env)).base, later);
+    const out = nb.task('b', ctx(env));
+    assert.equal(out.base, later);
+    assert.equal(git(out.worktree, 'rev-parse', 'HEAD').trim(), later, 'the worktree itself is at the night head, not the target');
+  });
+
+  test('a worktree at the task path is reused only when this run recorded its branch and it is checked out there', () => {
+    const env = started();
+    queueCli(env, 'set', 'a', 'running');
+    const out = nb.task('a', ctx(env));
+    setState(env, (s) => {
+      delete s.tasks.a.branch;
+    });
+    assert.throws(() => nb.task('a', ctx(env)), refusal(/holds a worktree that is not task a's recorded branch/));
+    setState(env, (s) => {
+      s.tasks.a.branch = out.branch;
+    });
+    git(out.worktree, 'checkout', '-q', '-b', 'someone/else');
+    assert.throws(() => nb.task('a', ctx(env)), refusal(/holds a worktree that is not task a's recorded branch/));
+    assert.equal(git(out.worktree, 'rev-parse', '--abbrev-ref', 'HEAD').trim(), 'someone/else', 'the worktree is left as it was');
   });
 
   test('refuses a task that is not running', () => {
@@ -296,12 +391,12 @@ describe('task (criterion 18, D19)', () => {
 // ---------------------------------------------------------------------------
 
 /** A started run with task a running on its branch, one commit on top of the night head, and PR #7. */
-function withPr({ project = {}, queue, review = 'APPROVE', codex = 'yes', gate = 'success', files, diff } = {}) {
+function withPr({ project = {}, queue, review = 'APPROVE', codex = 'yes', gate = 'success', changes } = {}) {
   const env = started({ project, queue });
   queueCli(env, 'set', 'a', 'running');
   const t = nb.task('a', ctx(env));
   assert.ok(t?.branch, 'task returns its branch');
-  const sha = pushCommit(env, t.branch, { from: `night/${DATE}`, file: 'src/a.txt' });
+  const sha = changes ? pushFiles(env, t.branch, `night/${DATE}`, changes) : pushCommit(env, t.branch, { from: `night/${DATE}`, file: 'src/a.txt' });
   ghWrite(env, (s) => {
     s.prs.push({
       number: 7,
@@ -311,13 +406,11 @@ function withPr({ project = {}, queue, review = 'APPROVE', codex = 'yes', gate =
       headRefOid: sha,
       state: 'OPEN',
       isDraft: false,
-      files: (files ?? ['src/a.txt']).map((p) => ({ path: p })),
-      diff: diff ?? 'diff --git a/src/a.txt b/src/a.txt\n+++ b/src/a.txt\n@@ -0,0 +1 @@\n+a\n',
     });
     if (gate) s.statuses[sha] = [{ context: 'local-gate', state: gate }];
     if (review) s.comments[7] = [{ user: { login: 'dev-user' }, body: `Verdict: ${review}\n<!-- superflow-review verdict=${review} head=${sha} codex=${codex} -->`, created_at: '2026-12-11T23:00:00Z' }];
   });
-  return { env, sha, branch: t.branch };
+  return { env, sha, branch: t.branch, worktree: t.worktree };
 }
 
 const mergeCalls = (env) => ghCalls(env).filter((a) => a[0] === 'pr' && a[1] === 'merge');
@@ -362,6 +455,7 @@ describe('merge: the four conditions (criterion 19, safety)', () => {
   test('2. local-gate failure is refused', () => {
     const { env } = withPr({ gate: 'failure' });
     assert.throws(() => nb.merge('7', {}, ctx(env)), refusal(/is failure, not success/));
+    assert.deepEqual(mergeCalls(env), []);
   });
 
   test('2. a green gate on an older commit does not count', () => {
@@ -370,6 +464,16 @@ describe('merge: the four conditions (criterion 19, safety)', () => {
       s.statuses['0'.repeat(40)] = [{ context: 'local-gate', state: 'success' }];
     });
     assert.throws(() => nb.merge('7', {}, ctx(env)), refusal(new RegExp(`${sha.slice(0, 12)} is missing`)));
+    assert.deepEqual(mergeCalls(env), []);
+  });
+
+  test('2. a green status of another context does not stand in for local-gate', () => {
+    const { env, sha } = withPr({ gate: null });
+    ghWrite(env, (s) => {
+      s.statuses[sha] = [{ context: 'ci/other', state: 'success' }];
+    });
+    assert.throws(() => nb.merge('7', {}, ctx(env)), refusal(/local-gate on [0-9a-f]{12} is missing/));
+    assert.deepEqual(mergeCalls(env), []);
   });
 
   test('3. no review comment is refused', () => {
@@ -384,6 +488,7 @@ describe('merge: the four conditions (criterion 19, safety)', () => {
       s.comments[7].push({ user: { login: 'dev-user' }, body: `<!-- superflow-review verdict=CHANGES head=${sha} codex=yes -->` });
     });
     assert.throws(() => nb.merge('7', {}, ctx(env)), refusal(/says CHANGES/));
+    assert.deepEqual(mergeCalls(env), []);
   });
 
   test('3. an APPROVE for an older head does not count', () => {
@@ -392,6 +497,7 @@ describe('merge: the four conditions (criterion 19, safety)', () => {
       s.comments[7] = [{ user: { login: 'dev-user' }, body: `<!-- superflow-review verdict=APPROVE head=${'1'.repeat(40)} codex=yes -->` }];
     });
     assert.throws(() => nb.merge('7', {}, ctx(env)), refusal(/no review comment for head/));
+    assert.deepEqual(mergeCalls(env), []);
   });
 
   test('3. an APPROVE line posted by another account does not count', () => {
@@ -400,11 +506,13 @@ describe('merge: the four conditions (criterion 19, safety)', () => {
       s.comments[7] = [{ user: { login: 'someone-else' }, body: `<!-- superflow-review verdict=APPROVE head=${sha} codex=yes -->` }];
     });
     assert.throws(() => nb.merge('7', {}, ctx(env)), refusal(/no review comment for head/));
+    assert.deepEqual(mergeCalls(env), []);
   });
 
   test('3. a T3 task whose review had no Codex pass is refused where review.codex asks for it', () => {
     const { env } = withPr({ queue: QUEUE.replace('## a: First\n- tier: T1', '## a: First\n- tier: T3'), codex: 'no' });
     assert.throws(() => nb.merge('7', {}, ctx(env)), refusal(/asks for a Codex pass/));
+    assert.deepEqual(mergeCalls(env), []);
   });
 
   test('3. Codex unavailable passes as a single-family review', () => {
@@ -424,6 +532,7 @@ describe('merge: the four conditions (criterion 19, safety)', () => {
     const { env, branch } = withPr();
     pushCommit(env, branch, { file: 'src/more.txt' });
     assert.throws(() => nb.merge('7', {}, ctx(env)), refusal(/not the PR head/));
+    assert.deepEqual(mergeCalls(env), []);
   });
 
   test('the queue must agree: a task whose dependency is not merged is refused', () => {
@@ -471,6 +580,44 @@ describe('merge: the four conditions (criterion 19, safety)', () => {
     });
     assert.throws(() => nb.merge('7', {}, ctx(env)), refusal(/says CHANGES/));
     assert.equal(state(env).tasks.a.status, 'running');
+    assert.deepEqual(mergeCalls(env), []);
+  });
+
+  test('merge run from the task worktree reads the config of the main checkout, not the task branch', () => {
+    const { env, sha, worktree } = withPr({ gate: null });
+    ghWrite(env, (s) => {
+      s.statuses[sha] = [{ context: 'ci/other', state: 'success' }];
+    });
+    const cfg = JSON.parse(fs.readFileSync(path.join(env.root, '.claude', 'workflow.json'), 'utf8'));
+    fs.mkdirSync(path.join(worktree, '.claude'), { recursive: true });
+    fs.writeFileSync(path.join(worktree, '.claude', 'workflow.json'), JSON.stringify({ ...cfg, gate: { ...cfg.gate, statusContext: 'ci/other' } }));
+    assert.throws(() => nb.merge('7', {}, ctx(env, { cwd: worktree })), refusal(/local-gate on [0-9a-f]{12} is missing/));
+    assert.deepEqual(mergeCalls(env), []);
+  });
+
+  test('without a GitHub login no review comment counts', () => {
+    const { env } = withPr();
+    ghWrite(env, (s) => {
+      s.login = '';
+    });
+    assert.throws(() => nb.merge('7', {}, ctx(env)), refusal(/gave no GitHub login/));
+    assert.deepEqual(mergeCalls(env), []);
+  });
+
+  test('without a live marker nothing is merged', () => {
+    const { env } = withPr();
+    assert.throws(() => nb.merge('7', {}, ctx(env, { now: START + 9 * HOUR })), refusal(/no armed night run/));
+    assert.deepEqual(mergeCalls(env), []);
+  });
+
+  test('a marker that names the target as the night branch is refused', () => {
+    const { env } = withPr();
+    writeMarker(markerPath(env.root), { ...readMarker(markerPath(env.root), { now: NOW }), branch: 'dev' });
+    ghWrite(env, (s) => {
+      s.prs[0].baseRefName = 'dev';
+    });
+    assert.throws(() => nb.merge('7', {}, ctx(env)), refusal(/names dev as the night branch, which is the target, the integration or a protected branch/));
+    assert.deepEqual(mergeCalls(env), []);
   });
 
   test('a PR of no task of this run is refused', () => {
@@ -479,6 +626,7 @@ describe('merge: the four conditions (criterion 19, safety)', () => {
       s.prs[0].headRefName = 'someone/else';
     });
     assert.throws(() => nb.merge('7', {}, ctx(env)), refusal(/no task of this run has branch someone\/else/));
+    assert.deepEqual(mergeCalls(env), []);
   });
 
   test('a refused gh pr merge is a refusal and records nothing', () => {
@@ -488,6 +636,7 @@ describe('merge: the four conditions (criterion 19, safety)', () => {
     });
     assert.throws(() => nb.merge('7', {}, ctx(env)), refusal(/Head branch was modified/));
     assert.equal(state(env).tasks.a.status, 'running');
+    assert.equal(mergeCalls(env).length, 1, 'the one merge call, refused by GitHub');
   });
 });
 
@@ -496,18 +645,11 @@ describe('merge: marks and migrations (D21)', () => {
   test('risk paths and a destructive migration are recorded for the final PR', () => {
     const { env } = withPr({
       project,
-      files: ['src/auth/login.ts', 'migrations/002_drop.sql', 'migrations/003_add.sql'],
-      diff: [
-        'diff --git a/migrations/002_drop.sql b/migrations/002_drop.sql',
-        '+++ b/migrations/002_drop.sql',
-        '@@ -0,0 +1 @@',
-        '+ALTER TABLE users DROP COLUMN nickname;',
-        'diff --git a/migrations/003_add.sql b/migrations/003_add.sql',
-        '+++ b/migrations/003_add.sql',
-        '@@ -0,0 +1 @@',
-        '+ALTER TABLE users ADD COLUMN age int;',
-        '',
-      ].join('\n'),
+      changes: {
+        'src/auth/login.ts': 'export const login = 1;\n',
+        'migrations/002_drop.sql': 'ALTER TABLE users DROP COLUMN nickname;\n',
+        'migrations/003_add.sql': 'ALTER TABLE users ADD COLUMN age int;\n',
+      },
     });
     const out = nb.merge('7', {}, ctx(env));
     assert.deepEqual(out.marks, ['risk path']);
@@ -538,16 +680,44 @@ describe('merge: marks and migrations (D21)', () => {
     assert.equal(of('ALTER TABLE a RENAME TO b;'), true);
     assert.equal(of('DROP TABLE a;'), true);
     assert.equal(of('ALTER TABLE a ADD COLUMN b int;'), false);
+    const split = new Map([['db/1.sql', [{ line: 1, text: 'ALTER TABLE users' }, { line: 2, text: '  DROP' }, { line: 3, text: '  COLUMN email;' }]]]);
+    assert.equal(nb.migrationsOf({ config: { repoRoot: '/r', guard: { immutableOnceMerged: ['db/**'] } }, files: ['db/1.sql'], added: split, tier: 'T2' })[0].destructive, true, 'a statement split over lines');
   });
 
-  test('a risk the PR diff cannot tell is marked "risk unknown"', () => {
+  test('a risk git cannot tell is marked "risk unknown", stored as unknown over an older false, with migrations unknown', () => {
     const { env } = withPr();
-    ghWrite(env, (s) => {
-      delete s.prs[0].diff;
-      s.prs[0].files = undefined;
+    setState(env, (s) => {
+      s.tasks.a.risk = false;
     });
-    const out = nb.merge('7', {}, ctx(env));
+    const exec = failing(env, (file, args) => file === 'git' && args.includes('diff'));
+    const out = nb.merge('7', {}, ctx(env, { exec }));
     assert.deepEqual(out.marks, ['risk unknown']);
+    assert.deepEqual([state(env).tasks.a.risk, state(env).tasks.a.migrations], [null, null]);
+    assert.match(nb.body(ctx(env)), /\| \*\*risk unknown\*\* a: First \| T1 \| [^|]+ \| unknown \| unknown \|/);
+  });
+
+  test('more than 100 changed files are all read: a risk path in file 101 is found', () => {
+    const changes = {};
+    for (let i = 0; i < 100; i++) changes[`src/plain/f${String(i).padStart(3, '0')}.txt`] = `${i}\n`;
+    changes['src/zz/auth/login.ts'] = 'x\n';
+    const { env } = withPr({ project: { riskPaths: { globs: ['src/zz/auth/**'] } }, changes });
+    const out = nb.merge('7', {}, ctx(env));
+    assert.deepEqual(out.marks, ['risk path']);
+    assert.deepEqual(state(env).tasks.a.riskPaths, ['src/zz/auth/login.ts']);
+  });
+
+  test('more destructive forms: DROP without COLUMN, MySQL MODIFY, SQL Server ALTER COLUMN, ORM calls; defaults and indexes are not', () => {
+    const of = (t, file = 'db/1.sql') =>
+      nb.migrationsOf({ config: { repoRoot: '/r', guard: { immutableOnceMerged: ['db/**'] } }, files: [file], added: new Map([[file, [{ line: 1, text: t }]]]), tier: 'T2' })[0].destructive;
+    assert.equal(of('ALTER TABLE users DROP nickname;'), true);
+    assert.equal(of('ALTER TABLE users MODIFY age bigint;'), true);
+    assert.equal(of('ALTER TABLE users ALTER COLUMN age bigint;'), true);
+    assert.equal(of("table.dropColumn('nickname')", 'db/2.js'), true);
+    assert.equal(of('remove_column :users, :nickname', 'db/3.rb'), true);
+    assert.equal(of("migrations.RemoveField(model_name='user', name='nickname')", 'db/4.py'), true);
+    assert.equal(of('ALTER TABLE users DROP CONSTRAINT users_age_check;'), false);
+    assert.equal(of('ALTER TABLE users ALTER COLUMN age SET DEFAULT 0;'), false);
+    assert.equal(of('CREATE INDEX users_age ON users (age);'), false);
   });
 });
 
@@ -623,6 +793,7 @@ describe('finish (criterion 21, safety)', () => {
     assert.deepEqual(mergeCalls(env), []);
     assert.equal(fs.existsSync(markerPath(env.root)), false);
     assert.deepEqual([out.finalPr.draft, state(env).finish.done], [false, true]);
+    assert.equal(typeof state(env).lastFullGateSeconds, 'number');
   });
 
   test('a moved target is merged into the night branch with a merge commit, never rebased', async () => {
@@ -631,6 +802,34 @@ describe('finish (criterion 21, safety)', () => {
     await nb.finish(ctx(env, { runGate: gateSpy(0) }));
     const head = remoteHead(env, `night/${DATE}`);
     assert.deepEqual(git(env.bare, 'rev-list', '--parents', '-n', '1', head).trim().split(' ').slice(1), [sha, moved]);
+    assert.deepEqual(state(env).finish.target, { moved: true, merged: true, conflict: false });
+    assert.equal(remoteHead(env, 'dev'), moved, 'the target is never written');
+  });
+
+  test('a failed target merge that is no conflict is an error, not recorded as a conflict', async () => {
+    const { env, sha } = finished();
+    pushCommit(env, 'dev', { file: 'dev.txt' });
+    const exec = failing(env, (file, args) => file === 'git' && args[0] === 'merge' && args.includes('--no-ff'), 'Committer identity unknown');
+    await assert.rejects(nb.finish(ctx(env, { exec, runGate: gateSpy(0) })), (err) => err instanceof nb.NightError && err.code === 2 && /merging dev into night\/2026-12-11 failed: Committer identity unknown/.test(err.message));
+    assert.equal(state(env).finish?.target, undefined);
+    assert.equal(remoteHead(env, `night/${DATE}`), sha);
+    assert.deepEqual(ghCalls(env).filter((a) => a[1] === 'create'), []);
+  });
+
+  test('a rejected push of the target merge is an error and leaves the night branch as it was', async () => {
+    const { env, sha } = finished();
+    pushCommit(env, 'dev', { file: 'dev.txt' });
+    const exec = failing(env, (file, args) => file === 'git' && args[0] === 'push', 'pre-receive hook declined');
+    await assert.rejects(nb.finish(ctx(env, { exec, runGate: gateSpy(0) })), /could not push the merge of dev into night\/2026-12-11: pre-receive hook declined/);
+    assert.equal(remoteHead(env, `night/${DATE}`), sha);
+  });
+
+  test('a resumed finish keeps the record of a target merge it already pushed', async () => {
+    const { env } = finished();
+    pushCommit(env, 'dev', { file: 'dev.txt' });
+    await assert.rejects(nb.finish(ctx(env, { runGate: gateSpy(0), release: () => { throw new Error('stopped before the release'); } })));
+    fs.rmSync(markerPath(env.root), { force: true });
+    await nb.finish(ctx(env, { runGate: gateSpy(0) }));
     assert.deepEqual(state(env).finish.target, { moved: true, merged: true, conflict: false });
   });
 
@@ -651,6 +850,72 @@ describe('finish (criterion 21, safety)', () => {
     await nb.finish(ctx(env, { runGate: gateSpy(1) }));
     assert.equal(ghRead(env).prs[0].isDraft, true);
     assert.equal(state(env).finish.gate.result, 'failure');
+    assert.equal(state(env).lastFullGateSeconds, undefined, 'a failed gate sets no window time');
+  });
+
+  test('without draft PRs in the repository a held PR says not to merge it, and loses that title once green', async () => {
+    const { env } = finished();
+    ghWrite(env, (s) => {
+      s.noDraft = true;
+    });
+    const out = await nb.finish(ctx(env, { runGate: gateSpy(1) }));
+    const creates = ghCalls(env).filter((a) => a[1] === 'create');
+    assert.equal(creates.length, 2);
+    assert.equal(creates[1].includes('--draft'), false);
+    assert.deepEqual([ghRead(env).prs[0].title, ghRead(env).prs[0].isDraft], [`Do not merge: Night run night/${DATE}`, false]);
+    assert.deepEqual([out.finalPr.draft, out.finalPr.held], [false, true]);
+  });
+
+  test('without draft PRs a ready final PR that turns red gets the do-not-merge title; a green one gets its title back', async () => {
+    const red = finished().env;
+    ghWrite(red, (s) => {
+      s.noDraft = true;
+      s.prs.push({ number: 50, url: 'u50', baseRefName: 'dev', headRefName: `night/${DATE}`, state: 'OPEN', isDraft: false, title: `Night run night/${DATE}` });
+    });
+    await nb.finish(ctx(red, { runGate: gateSpy(1) }));
+    assert.equal(ghRead(red).prs[0].title, `Do not merge: Night run night/${DATE}`);
+    assert.equal(state(red).finalPr.held, true);
+    const green = finished().env;
+    ghWrite(green, (s) => {
+      s.noDraft = true;
+      s.prs.push({ number: 50, url: 'u50', baseRefName: 'dev', headRefName: `night/${DATE}`, state: 'OPEN', isDraft: false, title: `Do not merge: Night run night/${DATE}` });
+    });
+    await nb.finish(ctx(green, { runGate: gateSpy(0) }));
+    assert.equal(ghRead(green).prs[0].title, `Night run night/${DATE}`);
+  });
+
+  test('a draft create that fails for another reason is not retried as a ready PR', async () => {
+    const { env } = finished();
+    const base = execFor(env);
+    const exec = (file, args, opts) => {
+      if (file === 'gh' && args[1] === 'create') {
+        const err = new Error(`Command failed: gh ${args.join(' ')}`);
+        err.stderr = '';
+        throw err;
+      }
+      return base(file, args, opts);
+    };
+    await assert.rejects(nb.finish(ctx(env, { exec, runGate: gateSpy(1) })), /Command failed: gh pr create .*--draft/);
+    assert.deepEqual(ghRead(env).prs, []);
+  });
+
+  test('a fresh marker of a later run without a branch is not released by finish', async () => {
+    const { env } = finished();
+    writeMarker(markerPath(env.root), buildMarker({ runId: 'run-2', start: NOW, end: NOW + 8 * HOUR }));
+    const released = [];
+    await nb.finish(ctx(env, { runGate: gateSpy(0), release: (c, runId) => released.push(runId) }));
+    assert.deepEqual(released, []);
+    assert.equal(readMarker(markerPath(env.root), { now: NOW }).runId, 'run-2');
+    assert.equal(state(env).finish.done, true);
+  });
+
+  test('worktree.setup gets the finish worktree path quoted, so a path with spaces works', async () => {
+    const root = '.claude/work trees';
+    const setup = "node -e \"require('fs').writeFileSync(require('path').join(process.argv[1], '..', 'setup-path.txt'), process.argv[1])\" {path}";
+    const { env } = finished({ project: { worktree: { ...PROJECT.worktree, root, setup } } });
+    await nb.finish(ctx(env, { runGate: gateSpy(0) }));
+    const dir = path.join(env.root, root, `night-finish-night-${DATE}`);
+    assert.equal(path.resolve(fs.readFileSync(path.join(env.root, root, 'setup-path.txt'), 'utf8')), path.resolve(dir));
   });
 
   test('night.finalPr draft makes it a draft even when green', async () => {
@@ -696,6 +961,68 @@ describe('finish (criterion 21, safety)', () => {
     assert.equal(ghCalls(env).filter((a) => a[1] === 'create').length, 1);
     assert.equal(out.done, true);
     assert.equal(state(env).finish.done, true);
+  });
+
+  test('a night with nothing merged runs no gate, opens no pull request and still releases the marker', async () => {
+    const env = started();
+    setState(env, (s) => {
+      Object.assign(s.tasks.a, { status: 'deferred', reason: 'gate red twice', category: 'gate' });
+      Object.assign(s.tasks.b, { status: 'deferred', reason: 'depends on a', category: 'dependency' });
+    });
+    const runGate = gateSpy(0);
+    const out = await nb.finish(ctx(env, { runGate }));
+    assert.equal(runGate.calls.length, 0);
+    assert.deepEqual(ghCalls(env).filter((a) => a[0] === 'pr' && ['create', 'edit', 'ready', 'merge'].includes(a[1])), []);
+    assert.equal(fs.existsSync(markerPath(env.root)), false);
+    assert.deepEqual([out.done, out.empty, out.finalPr], [true, true, null]);
+    assert.deepEqual(state(env).finish, { empty: true, released: true, done: true });
+    const text = nb.body(ctx(env));
+    assert.match(text, /## Result\n\nNothing was merged into `night\/2026-12-11`, so finish ran no gate and opened no pull request\./);
+    assert.doesNotMatch(text, /## Gate|Merge this pull request/);
+  });
+
+  test('a finish worktree left with changes is kept and refused; a clean one is replaced', async () => {
+    const { env } = finished();
+    const dir = path.join(env.root, PROJECT.worktree?.root ?? '.claude/worktrees', `night-finish-night-${DATE}`);
+    git(env.root, 'fetch', '-q', 'origin');
+    git(env.root, 'worktree', 'add', '-q', '--detach', dir, `origin/night/${DATE}`);
+    fs.writeFileSync(path.join(dir, 'notes.txt'), 'by hand\n');
+    await assert.rejects(nb.finish(ctx(env, { runGate: gateSpy(0) })), refusal(/has changes; look at it and remove it by hand/));
+    assert.equal(fs.readFileSync(path.join(dir, 'notes.txt'), 'utf8'), 'by hand\n');
+    assert.deepEqual(ghCalls(env).filter((a) => a[1] === 'create'), []);
+    fs.rmSync(path.join(dir, 'notes.txt'));
+    const out = await nb.finish(ctx(env, { runGate: gateSpy(0) }));
+    assert.equal(out.done, true);
+    assert.equal(ghCalls(env).filter((a) => a[1] === 'create').length, 1);
+  });
+
+  test('a finish that outlived its marker leaves the marker of a newer run alone', async () => {
+    const { env } = finished();
+    const newer = { ...buildMarker({ runId: 'run-2', start: NOW, end: NOW + 8 * HOUR }) };
+    const runGate = async () => {
+      writeMarker(markerPath(env.root), newer);
+      return 0;
+    };
+    // The real release (night-lock.mjs), not the test stub.
+    const out = await nb.finish(ctx(env, { runGate, release: undefined }));
+    assert.equal(out.done, true);
+    assert.equal(readMarker(markerPath(env.root), { now: NOW }).runId, 'run-2');
+  });
+
+  test('a finish that outlived its run never writes over the state of the run started after it', async () => {
+    const { env } = finished();
+    const runGate = async () => {
+      setState(env, (s) => {
+        s.nightBranch = 'night/2026-12-12';
+        delete s.finish;
+      });
+      return 0;
+    };
+    await assert.rejects(nb.finish(ctx(env, { runGate })), refusal(/the run state now belongs to night\/2026-12-12/));
+    assert.equal(state(env).nightBranch, 'night/2026-12-12');
+    assert.equal(state(env).finish, undefined);
+    assert.deepEqual(ghCalls(env).filter((a) => a[1] === 'create'), []);
+    assert.equal(fs.existsSync(markerPath(env.root)), true, 'the marker is not released');
   });
 
   test('a finished run is not finished twice', async () => {

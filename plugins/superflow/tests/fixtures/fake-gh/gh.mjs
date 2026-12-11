@@ -3,7 +3,8 @@
 //
 // State lives in the JSON file named by FAKE_GH_STATE:
 //   { nwo, login, prs: [{ number, url, baseRefName, headRefName, headRefOid, state, isDraft, title, body, files: [{path}], diff }],
-//     statuses: { <sha>: [{ context, state, description }] }, comments: { <number>: [{ user: { login }, body, created_at }] }, failMerge }
+//     statuses: { <sha>: [{ context, state, description }] }, comments: { <number>: [{ user: { login }, body, created_at }] }, failMerge,
+//     noDraft }  (noDraft: the repository has no draft PRs, as a private one on the free plan)
 // Every call is appended to the JSON-lines file named by FAKE_GH_LOG as { args }.
 // `pr create` and `pr edit` read --body-file and store the body; `pr merge` only records (the tests
 // assert on the log), unless state.failMerge is set.
@@ -56,7 +57,9 @@ export function handle(args, env = process.env) {
     const pr = findPr(rest[0]);
     return pr ? ok(pr.diff ?? '') : fail('no such pull request');
   }
+  const NO_DRAFT = 'GraphQL: Draft pull requests are not supported in this repository. (createPullRequest)';
   if (group === 'pr' && sub === 'create') {
+    if (state.noDraft && rest.includes('--draft')) return fail(NO_DRAFT);
     const number = Math.max(100, ...state.prs.map((p) => p.number)) + 1;
     const pr = {
       number,
@@ -86,6 +89,7 @@ export function handle(args, env = process.env) {
   if (group === 'pr' && sub === 'ready') {
     const pr = findPr(rest[0]);
     if (!pr) return fail('no such pull request');
+    if (state.noDraft && rest.includes('--undo')) return fail(NO_DRAFT);
     pr.isDraft = rest.includes('--undo');
     writeState(env, state);
     return ok();

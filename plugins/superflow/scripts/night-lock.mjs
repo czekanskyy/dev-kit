@@ -150,6 +150,7 @@ function resolveCtx(ctx = {}) {
     isAlive: ctx.isAlive ?? defaultIsAlive,
     kill: ctx.kill ?? defaultKill,
     maxRunHours: ctx.maxRunHours,
+    runId: ctx.runId,
   };
 }
 
@@ -338,6 +339,8 @@ function releaseLocked(c) {
   } catch {
     // No marker, or unreadable: still clean the sidecar below.
   }
+  // With a run id, a marker of another run (one armed after this run's marker expired) is left alone.
+  if (c.runId !== undefined && raw && raw.runId !== c.runId) return { released: false, killed: 0, otherRun: raw.runId ?? null };
   const pids = new Set([readSidecarPid(c), Number.isInteger(raw?.lockPid) ? raw.lockPid : null].filter((p) => p !== null));
   let killed = 0;
   for (const pid of pids) {
