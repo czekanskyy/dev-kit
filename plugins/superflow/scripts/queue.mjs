@@ -5,9 +5,10 @@
 // Usage:
 //   node queue.mjs validate
 //   node queue.mjs next
-//   node queue.mjs route <id> [--risk yes|no]
+//   node queue.mjs eligible <id> [--risk yes|no]  (JSON; exit 1 when the task may not merge into the night branch)
 //   node queue.mjs set <id> <status> [--pr <url>] [--reason <text>] [--category <name>]
 //                                    [--branch <name>] [--risk yes|no] [--notified] [--session <id>]
+//                                    (deferring a task also defers its pending dependents, transitively)
 //   node queue.mjs usage --window <pct> --weekly <pct> [--session <id>]
 //   node queue.mjs heartbeat --session <id>      (atomic claim: exit 1 when another live session holds the run)
 //   node queue.mjs busy                          (JSON {busy, reason}; exit 1 while a run is live or unreported)
@@ -25,7 +26,7 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import { loadConfig } from './lib/config.mjs';
+import { loadConfig, nightTarget, removedMessage } from './lib/config.mjs';
 import { isMain } from './lib/hook.mjs';
 import { commonGitDir } from './lib/night.mjs';
 
@@ -35,7 +36,19 @@ export const STATE_FILE = 'night-state.json';
 export const HEARTBEAT_FRESH_MS = 15 * 60 * 1000;
 
 const DEFAULT_LIMITS = { lowerEffortAt: 75, warnAt: 90, stopAt: 95, nightWindowPauseAt: 90 };
+// `merge` is parsed only to refuse it (REMOVED_QUEUE_FIELDS).
 const KEYS = ['tier', 'spec', 'brief', 'specTier', 'decisions', 'dependsOn', 'merge', 'base', 'hotfix'];
+
+/** Queue lines Superflow removed (D5): validate refuses them with their MIGRATION.md section. */
+export const REMOVED_QUEUE_FIELDS = Object.freeze([
+  Object.freeze({
+    field: 'merge',
+    key: '"merge:" line',
+    section: 'Removed keys and queue fields',
+    anchor: 'removed-keys-and-queue-fields',
+    why: 'every task merges into the night branch once its gate is green and its review approves, and you review one final pull request, so there is no per-task merge consent. Delete the line.',
+  }),
+]);
 const KEY_LINE = new RegExp(`^\\s*(?:[-*]\\s+)?\`?(${KEYS.join('|')})\`?\\s*:\\s*(.*)$`);
 const HEADING = /^##\s+([^:\s][^:]*?)\s*:\s*(.*?)\s*$/;
 
@@ -177,6 +190,25 @@ function stricterTier(a, b) {
   return TIERS.indexOf(a) >= TIERS.indexOf(b) ? a : b;
 }
 
+/** The tier a night run treats a task as: the stricter of its own tier and its spec's tier, or null. */
+export function nightTier(task) {
+  const known = [task?.tier, task?.specTier].filter((t) => TIERS.includes(t));
+  return known.length ? known.reduce(stricterTier) : null;
+}
+
+/** night.tiers when the config holds a list (an empty one allows nothing), else all four tiers. */
+export function allowedTiers(config) {
+  return Array.isArray(config?.night?.tiers) ? config.night.tiers : TIERS;
+}
+
+function tierList(config) {
+  return allowedTiers(config).join(', ') || 'none';
+}
+
+function tierOutside(tier, config) {
+  return allowedTiers(config).includes(tier) ? null : `tier ${tier} is outside night.tiers (${tierList(config)})`;
+}
+
 /**
  * Returns the tasks with specTier resolved from the linked spec. Fails closed: an unreadable spec or
  * one without a Tier header counts as T3, and the stricter of declared and header tier wins.
@@ -200,7 +232,7 @@ export function validateQueue({ text, config = {}, repoRoot = process.cwd() }) {
   const failures = [];
   const fail = (id, rule, message) => failures.push({ id, rule, message });
   if (tasks.length === 0) fail('queue', 'empty-queue', 'no "## <id>: <title>" task headings found');
-  const integration = config.branches?.integration;
+  const target = nightTarget(config);
   const seen = new Map();
   tasks.forEach((t, index) => {
     if (seen.has(t.id)) fail(t.id, 'duplicate-id', `id used by tasks ${seen.get(t.id) + 1} and ${index + 1}`);
@@ -210,12 +242,14 @@ export function validateQueue({ text, config = {}, repoRoot = process.cwd() }) {
     if (!TIERS.includes(t.tier)) fail(t.id, 'unknown-tier', `tier "${t.tier}" is not one of ${TIERS.join(', ')}`);
     const needsSpec = t.tier === 'T2' || t.tier === 'T3';
     if (needsSpec && !t.spec) fail(t.id, 'spec-required', `${t.tier} needs a spec link`);
+    let specTier = null;
     if (t.spec) {
       const { rel, outside, body } = readSpec(t, config, repoRoot);
       if (outside) fail(t.id, 'spec-outside-specs', `spec path "${rel || t.spec}" is not inside ${config.paths?.specs ?? 'specs/'}`);
       else if (body === null) fail(t.id, 'spec-missing', `spec file not found: ${rel || t.spec}`);
       else {
         const head = parseSpecHeader(body);
+        specTier = head.tier ?? 'T3';
         if (!statusAccepted(head.status)) fail(t.id, 'spec-not-accepted', `${rel} header is not marked "Status: accepted" or "in progress"`);
         if (t.specTierDeclared && t.specTierDeclared !== head.tier) {
           fail(t.id, 'spec-tier-mismatch', `specTier "${t.specTierDeclared}" differs from the spec header tier "${head.tier ?? 'missing'}"`);
@@ -228,15 +262,28 @@ export function validateQueue({ text, config = {}, repoRoot = process.cwd() }) {
     if (!t.spec && t.brief && briefNamesSpec(t.brief, config)) {
       fail(t.id, 'brief-names-spec', `brief names a path under ${config.paths?.specs ?? 'specs/'}; a task from a spec must carry "spec" and "specTier"`);
     }
-    if (t.merge !== 'yes' && t.merge !== 'no') fail(t.id, 'merge-missing', 'merge must be "yes" or "no"');
+    if (TIERS.includes(t.tier)) {
+      const tier = nightTier({ tier: t.tier, specTier: specTier ?? t.specTierDeclared });
+      if (!allowedTiers(config).includes(tier)) {
+        const from = tier === t.tier ? '' : ` from a ${tier} spec`;
+        fail(t.id, 'tier-not-allowed', `tier ${t.tier}${from} is outside night.tiers (${tierList(config)})`);
+      }
+    }
+    for (const r of REMOVED_QUEUE_FIELDS) {
+      if (t[r.field] !== null && t[r.field] !== undefined) fail(t.id, `${r.field}-removed`, removedMessage(r));
+    }
     for (const d of t.dependsOn) {
       const at = seen.get(d);
       if (at === undefined) fail(t.id, 'dependency-unknown', `depends on unknown task "${d}"`);
       else if (at >= index) fail(t.id, 'dependency-later', `depends on "${d}", which does not come earlier in the queue`);
     }
     if (t.hotfix !== null && !/^(no|false|none|)$/i.test(t.hotfix)) fail(t.id, 'hotfix', 'hotfix tasks are not allowed in a night queue');
-    if (t.base !== null && t.base !== integration) {
-      fail(t.id, 'base-not-integration', integration ? `base "${t.base}" is not the integration branch "${integration}"` : `base "${t.base}" given but branches.integration is not set`);
+    if (t.base !== null && t.base !== target) {
+      fail(
+        t.id,
+        'base-not-target',
+        target ? `base "${t.base}" is not the night target "${target}"` : `base "${t.base}" given but neither night.target nor branches.integration is set`,
+      );
     }
   });
   return failures;
@@ -414,29 +461,80 @@ export function applySet(state, tasks, id, status, opts = {}) {
   if (status === 'running' && !entry.startedAt) entry.startedAt = now;
   if (['merged', 'open', 'waiting', 'deferred'].includes(status)) entry.finishedAt = now;
   entry.updatedAt = now;
+  if (status === 'deferred') cascadeDeferral(next, tasks, id, now);
   next.run.heartbeat = { at: now, session: opts.session ?? previousSession(next) };
   return next;
 }
 
+/**
+ * Defers every pending task that depends on `id`, then their pending dependents, with the reason
+ * "depends on <id>" (category dependency). Mutates the state; returns the ids it deferred, in order.
+ */
+function cascadeDeferral(state, tasks, id, now) {
+  const done = [];
+  const todo = [id];
+  while (todo.length) {
+    const from = todo.shift();
+    for (const t of tasks) {
+      const e = state.tasks[t.id];
+      if (e?.status !== 'pending' || !t.dependsOn.includes(from)) continue;
+      Object.assign(e, { status: 'deferred', reason: `depends on ${from}`, category: 'dependency', finishedAt: now, updatedAt: now });
+      done.push(t.id);
+      todo.push(t.id);
+    }
+  }
+  return done;
+}
+
+/** Ids of the tasks a deferral of `id` cascaded to (pending before, deferred "depends on" after). */
+function cascadedFrom(before, after, tasks, id) {
+  return tasks
+    .map((t) => t.id)
+    .filter((x) => x !== id && before.tasks?.[x]?.status === 'pending' && after.tasks[x].status === 'deferred');
+}
+
 // ---------------------------------------------------------------------------
-// Routing and next
+// Merge eligibility and next
 
 /**
- * Merge route of a finished task: 'waiting' (a human yes is needed), 'merge' or 'open'.
- * A T3 spec or a risk path is waiting at every merge level; under merge "none" never 'merge'.
- * ctx: { risk } true, false, or undefined when unknown (unknown never merges).
+ * What the final pull request marks for a task: 'T3' when its night tier is T3, 'risk path' when it
+ * touches a risk path, 'risk unknown' when that is not known (never read as no risk).
  */
-export function routeFor(task, config = {}, { risk } = {}) {
-  if (task.tier === 'T3' || task.specTier === 'T3' || risk === true) return 'waiting';
-  const level = config.night?.merge ?? 'none';
-  if (level === 'lowRisk' && (task.tier === 'T0' || task.tier === 'T1') && task.merge === 'yes' && risk === false) return 'merge';
-  return 'open';
+export function marksFor(task, risk) {
+  const marks = [];
+  if (nightTier(task) === 'T3') marks.push('T3');
+  if (risk === true) marks.push('risk path');
+  else if (risk !== false) marks.push('risk unknown');
+  return marks;
 }
 
 /**
- * Next runnable task in queue order. Pending and interrupted tasks are runnable; a pending task is
- * deferred ("depends on <id>") while any dependency is not merged. Returns
- * { task, route, deferred: [{ id, reason }], reason }. Nothing else starts while a task is running.
+ * Whether the queue lets a task merge into the night branch (replaces the 0.5 route): it is running,
+ * its night tier is in night.tiers, and every dependency is merged. T3 and risk-path tasks merge on the
+ * same terms and are only marked. The pull request conditions (base, gate, review, head) are checked by
+ * night-branch.mjs. risk: true, false, or undefined to use the one stored in the state.
+ * Returns { eligible, reason, nightTier, marks }.
+ */
+export function mergeEligibility(task, { state, config = {}, risk } = {}) {
+  const status = (id) => state?.tasks?.[id]?.status ?? 'pending';
+  const stored = state?.tasks?.[task.id]?.risk;
+  const r = risk ?? (typeof stored === 'boolean' ? stored : undefined);
+  const tier = nightTier(task);
+  const out = (reason) => ({ eligible: reason === null, reason, nightTier: tier, marks: marksFor(task, r) });
+  if (status(task.id) !== 'running') return out(`task ${task.id} is ${status(task.id)}, not running`);
+  const outside = tierOutside(tier, config);
+  if (outside) return out(outside);
+  const unmet = task.dependsOn.find((d) => status(d) !== 'merged');
+  if (unmet !== undefined) return out(`depends on ${unmet}, which is ${status(unmet)}`);
+  return out(null);
+}
+
+/**
+ * Next runnable task in queue order. Pending and interrupted tasks are runnable. A runnable task whose
+ * night tier is outside night.tiers is deferred (category tier); a pending task is deferred
+ * ("depends on <id>", category dependency) while any dependency is not merged into the night branch.
+ * Returns { task, deferred: [{ id, reason, category }], held, reason }. Nothing else starts while a
+ * task is running.
  */
 export function nextTask({ tasks, state, config = {}, session, now = Date.now() }) {
   const status = Object.fromEntries(tasks.map((t) => [t.id, state?.tasks?.[t.id]?.status ?? 'pending']));
@@ -448,22 +546,27 @@ export function nextTask({ tasks, state, config = {}, session, now = Date.now() 
     const writer = previousSession(state);
     const held = !session || writer !== session;
     const who = held ? ` under ${writer ? `session ${writer}` : 'another session'}` : '';
-    return { task: null, route: null, deferred: [], held, reason: `running ${running.id}${who}: one task at a time` };
+    return { task: null, deferred: [], held, reason: `running ${running.id}${who}: one task at a time` };
   }
   const deferred = [];
   for (const t of tasks) {
     const st = status[t.id];
     if (st !== 'pending' && st !== 'interrupted') continue;
-    const unmet = st === 'pending' ? t.dependsOn.find((d) => status[d] !== 'merged') : undefined;
-    if (unmet !== undefined) {
-      deferred.push({ id: t.id, reason: `depends on ${unmet}` });
+    const outside = tierOutside(nightTier(t), config);
+    if (outside) {
+      deferred.push({ id: t.id, reason: outside, category: 'tier' });
       status[t.id] = 'deferred';
       continue;
     }
-    const risk = state?.tasks?.[t.id]?.risk;
-    return { task: t, route: routeFor(t, config, { risk: typeof risk === 'boolean' ? risk : undefined }), deferred, held: false, reason: null };
+    const unmet = st === 'pending' ? t.dependsOn.find((d) => status[d] !== 'merged') : undefined;
+    if (unmet !== undefined) {
+      deferred.push({ id: t.id, reason: `depends on ${unmet}`, category: 'dependency' });
+      status[t.id] = 'deferred';
+      continue;
+    }
+    return { task: t, deferred, held: false, reason: null };
   }
-  return { task: null, route: null, deferred, held: false, reason: 'no runnable task' };
+  return { task: null, deferred, held: false, reason: 'no runnable task' };
 }
 
 // ---------------------------------------------------------------------------
@@ -493,7 +596,7 @@ export function decideUsage(reading, limits = DEFAULT_LIMITS) {
 // ---------------------------------------------------------------------------
 // Summary
 
-export function summarize({ tasks, state, config }) {
+export function summarize({ tasks, state }) {
   const counts = Object.fromEntries(STATUSES.map((s) => [s, 0]));
   const rows = tasks.map((t) => {
     const e = state?.tasks?.[t.id] ?? {};
@@ -504,11 +607,11 @@ export function summarize({ tasks, state, config }) {
       title: t.title,
       tier: t.tier,
       specTier: t.specTier,
+      nightTier: nightTier(t),
+      marks: marksFor(t, typeof e.risk === 'boolean' ? e.risk : undefined),
       spec: t.spec,
-      merge: t.merge,
       dependsOn: t.dependsOn,
       status,
-      route: config ? routeFor(t, config, { risk: typeof e.risk === 'boolean' ? e.risk : undefined }) : undefined,
       branch: e.branch ?? null,
       pr: e.pr ?? null,
       notified: e.notified ?? false,
@@ -593,7 +696,7 @@ function readState(ctx, tasks) {
 
 /** Minimal task list rebuilt from a stored state (ids only), for reporting on a state that is not this queue's. */
 function storedTasks(state) {
-  return Object.keys(state?.tasks ?? {}).map((id) => ({ id, title: null, tier: null, spec: null, specTier: 'none', merge: null, dependsOn: [] }));
+  return Object.keys(state?.tasks ?? {}).map((id) => ({ id, title: null, tier: null, spec: null, specTier: 'none', dependsOn: [] }));
 }
 
 /**
@@ -618,11 +721,22 @@ function sleep(ms) {
   Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
 }
 
-/** Runs fn while holding an exclusive lock file next to the state (create-exclusive, 10 s stale timeout). */
-function withLock(ctx, fn) {
-  const lock = path.join(path.dirname(ctx.stateFile), 'night-state.lock');
+class CliError extends Error {
+  constructor(message, code = 2) {
+    super(message);
+    this.code = code;
+  }
+}
+
+/**
+ * Runs fn while holding the state lock, night-state.lock next to the state file (create-exclusive,
+ * a lock older than 10 s counts as stale). Every writer of the state takes it: queue.mjs and the
+ * notification hook. Throws when the lock stays taken past waitMs (default 8 s).
+ */
+export function withStateLock(stateFile, fn, { waitMs = LOCK_WAIT_MS } = {}) {
+  const lock = path.join(path.dirname(stateFile), 'night-state.lock');
   fs.mkdirSync(path.dirname(lock), { recursive: true });
-  const deadline = Date.now() + LOCK_WAIT_MS;
+  const deadline = Date.now() + waitMs;
   for (;;) {
     try {
       fs.closeSync(fs.openSync(lock, 'wx'));
@@ -645,24 +759,26 @@ function withLock(ctx, fn) {
   }
 }
 
-function writeState(ctx, state) {
-  fs.mkdirSync(path.dirname(ctx.stateFile), { recursive: true });
-  const tmp = `${ctx.stateFile}.${process.pid}.tmp`;
-  fs.writeFileSync(tmp, `${JSON.stringify(state, null, 2)}\n`);
-  fs.renameSync(tmp, ctx.stateFile);
+function withLock(ctx, fn) {
+  return withStateLock(ctx.stateFile, fn);
 }
 
-class CliError extends Error {
-  constructor(message, code = 2) {
-    super(message);
-    this.code = code;
-  }
+/** Writes the state atomically (temp file, then rename). Callers hold the state lock. */
+export function writeStateFile(stateFile, state) {
+  fs.mkdirSync(path.dirname(stateFile), { recursive: true });
+  const tmp = `${stateFile}.${process.pid}.tmp`;
+  fs.writeFileSync(tmp, `${JSON.stringify(state, null, 2)}\n`);
+  fs.renameSync(tmp, stateFile);
+}
+
+function writeState(ctx, state) {
+  writeStateFile(ctx.stateFile, state);
 }
 
 const FLAGS = {
   set: { value: ['--pr', '--reason', '--category', '--branch', '--risk', '--session'], bool: ['--notified'] },
   usage: { value: ['--window', '--weekly', '--session'], bool: [] },
-  route: { value: ['--risk'], bool: [] },
+  eligible: { value: ['--risk'], bool: [] },
   validate: { value: [], bool: [] },
   next: { value: ['--session'], bool: [] },
   heartbeat: { value: ['--session'], bool: [] },
@@ -698,7 +814,7 @@ function riskFlag(v) {
   throw new CliError(`--risk must be yes or no, got "${v}"`);
 }
 
-const HELP = `Usage: node queue.mjs validate | next | route <id> [--risk yes|no] | summary
+const HELP = `Usage: node queue.mjs validate | next | eligible <id> [--risk yes|no] | summary
        node queue.mjs set <id> <status> [--pr <url>] [--reason <text>] [--category <name>] [--branch <name>] [--risk yes|no] [--notified] [--session <id>]
        node queue.mjs usage --window <pct> --weekly <pct> [--session <id>]
        node queue.mjs next [--session <id>]
@@ -738,21 +854,22 @@ function run(argv, cwd) {
     return reason === null ? 0 : 1;
   }
 
-  if (cmd === 'summary' || cmd === 'route') {
+  if (cmd === 'summary' || cmd === 'eligible') {
     const tasks = readQueueTasks(ctx);
     const read = readStateOnly(ctx, tasks);
     if (cmd === 'summary') {
-      const out = summarize({ tasks: read.tasks, state: read.state, config: read.stale ? null : ctx.config });
+      const out = summarize({ tasks: read.tasks, state: read.state });
       console.log(JSON.stringify(read.stale ? { stale: true, ...out } : out, null, 2));
       return 0;
     }
     const [id] = positional;
     const t = tasks.find((x) => x.id === id);
     if (!t) throw new CliError(`unknown task "${id}"`, 1);
-    const stored = read.stale ? undefined : read.state.tasks[id].risk;
-    const risk = riskFlag(flags.risk) ?? (typeof stored === 'boolean' ? stored : undefined);
-    console.log(routeFor(t, ctx.config, { risk }));
-    return 0;
+    const result = read.stale
+      ? { eligible: false, reason: 'the run state belongs to another queue', nightTier: nightTier(t), marks: marksFor(t, riskFlag(flags.risk)) }
+      : mergeEligibility(t, { state: read.state, config: ctx.config, risk: riskFlag(flags.risk) });
+    console.log(JSON.stringify({ id, ...result }, null, 2));
+    return result.eligible ? 0 : 1;
   }
 
   return withLock(ctx, () => writeCommand(ctx, cmd, positional, flags));
@@ -913,7 +1030,6 @@ function writeCommand(ctx, cmd, positional, flags) {
         const writer = previousSession(state);
         Object.assign(result, {
           task: null,
-          route: null,
           deferred: [],
           held: true,
           reason: `${writer ? `session ${writer}` : 'an unknown session'} holds the run`,
@@ -927,7 +1043,7 @@ function writeCommand(ctx, cmd, positional, flags) {
     const result = nextTask({ tasks, state: base, config: ctx.config, session: flags.session });
     let saved = base;
     for (const d of result.deferred) {
-      saved = applySet(saved, tasks, d.id, 'deferred', { reason: d.reason, category: 'dependency', session: flags.session });
+      saved = applySet(saved, tasks, d.id, 'deferred', { reason: d.reason, category: d.category, session: flags.session });
     }
     if (flags.session && !result.deferred.length && !result.held) {
       saved = structuredClone(saved);
@@ -957,6 +1073,7 @@ function writeCommand(ctx, cmd, positional, flags) {
     }
     writeState(ctx, next);
     console.log(`${id}: ${status}`);
+    if (status === 'deferred') for (const d of cascadedFrom(state, next, tasks, id)) console.log(`${d}: deferred (${next.tasks[d].reason})`);
     return 0;
   }
 
@@ -973,9 +1090,3 @@ function main() {
 }
 
 if (isMain(import.meta.url)) main();
-
-// Empty stubs so the new tests load; task 3.2 implements them.
-export function nightTier() {}
-export function mergeEligibility() {
-  return {};
-}
