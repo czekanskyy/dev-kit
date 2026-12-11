@@ -48,15 +48,20 @@ rules.
 When no seam reproduces the bug (no harness reaches the code path, a pure visual defect, timing you
 cannot control), never write a test that cannot fail. Record the gap instead: why no seam reaches
 it, the closest check you ran (a snapshot, a script, exact steps) with its output, and what a seam
-would need. It goes into the PR and the report. Ask the user before going on without a test; in a
-night run, defer the task with the gap as the reason.
+would need. It goes into the PR and the report. Ask the user before going on without a test; the gap
+note records their yes (their words), since the review needs it. In a night run, defer the task
+with the gap as the reason.
 
 ## 4. Fix, gate, review, pull request
 
 Follow `/superflow:build` from its step 2 (branch), with these changes:
 
 - The implementer brief says "bug fix: failing test first, then the minimal fix, no refactoring and
-  no new features", and carries the root cause and the red test output.
+  no new features", and carries the root cause and the red test output. With a gap the user
+  approved (step 3) it says instead "bug fix without a regression test, gap approved by the user:
+  the minimal fix, no refactoring and no new features", and carries the root cause and the gap note
+  with the closest check and its output; there is no test commit to check, and the implementer
+  runs the closest check again after the fix.
 - Models: `models.implementer` and `models.reviewerT1` for T1; the T2 and T3 models for those tiers.
   A failed fix is one that leaves the regression test red, or a gate that stays red because of it.
   After two failed fixes, switch the implementer to `models.implementerEscalation` for the third.
@@ -65,7 +70,8 @@ Follow `/superflow:build` from its step 2 (branch), with these changes:
   `/superflow:specify`). Notify `--priority high` and report it. In a night run, defer the task with
   that reason instead.
 - The pull request body, under the "how it was checked" heading, shows the regression test red
-  before the fix (output excerpt) and green after, and states the root cause in one line.
+  before the fix (output excerpt) and green after, or the approved gap with the closest check
+  before and after the fix, and states the root cause in one line.
 - Fix the cause. If the same defect can occur elsewhere, list the other places as follow-ups; do not
   widen the fix.
 

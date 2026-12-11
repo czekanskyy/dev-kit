@@ -43,7 +43,8 @@ describe('tier rule (criterion 8)', () => {
   test('the implementer states the tier rule and reports the red run and the green run', () => {
     const implementer = read('agents/implementer.md');
     statesTheTierRule(implementer, 'implementer');
-    assert.match(prose(implementer), /commit the tests first/);
+    assert.match(prose(implementer), /Then commit the tests, with that stub, as the task's first commit, before any code/);
+    assert.match(prose(implementer), /Never commit the code together with its tests when the rule says test first \(an empty stub the tests need to load is not code\)/);
     const report = section(implementer, 'Report format');
     assert.match(report, /^Red run: /m);
     assert.match(report, /^Green run: /m);
@@ -127,6 +128,31 @@ describe('red-to-green evidence in review (criterion 11)', () => {
     assert.match(check, /the user's yes/);
   });
 
+  test('an approved gap travels with the brief, so no step asks for a red run that cannot exist', () => {
+    const fix = prose(read('skills/fix/SKILL.md'));
+    assert.match(fix, /the gap note records their yes/);
+    assert.match(fix, /With a gap the user approved \(step 3\) it says instead "bug fix without a regression test, gap approved by the user: the minimal fix, no refactoring and no new features"/);
+    assert.match(fix, /the approved gap with the closest check before and after the fix/);
+    const implementer = prose(read('agents/implementer.md'));
+    assert.match(implementer, /A bug fix whose brief says the user approved a gap \(no seam reaches the bug\): no regression test/);
+    assert.match(section(read('agents/implementer.md'), 'Report format'), /gap approved: <why no seam>/);
+    const build = prose(read('skills/build/SKILL.md'));
+    assert.match(build, /a gap the user approved \(from `fix`\) has no test commit; check instead that the report shows the closest check before and after the fix/);
+    assert.match(build, /the recorded gap of a bug without a seam, with the user's yes/);
+    assert.match(prose(read('skills/review/SKILL.md')), /gets CHANGES \(the reviewer's Tests check\), unless it is a bug fix whose recorded gap the user approved/);
+    assert.match(prose(read('WORKFLOW.md')), /gets CHANGES, unless it is a bug fix whose recorded gap the user approved/);
+  });
+
+  test('the reviewer reads the red evidence from the handed-over description before the PR is open', () => {
+    const reviewer = read('agents/reviewer.md');
+    assert.match(prose(section(reviewer, 'Inputs')), /before the PR is open, the description the orchestrator hands over/);
+    const check = prose(section(reviewer, 'What to check'));
+    assert.match(check, /shown in the PR or the handed-over description/);
+    assert.match(check, /a first commit that holds the tests \(with at most an empty stub they need to load\)/);
+    assert.match(check, /T1 work, and T2 or T3 work that is neither logic nor visual-only, has tests for every testable criterion/);
+    assert.match(prose(read('skills/review/SKILL.md')), /for a branch, the description `build` hands over/);
+  });
+
   test('build hands the review the red run, the green run and the breaks before the PR exists', () => {
     assert.match(prose(section(read('skills/build/SKILL.md'), 'Review')), /hand the review the draft of its Tests section/);
   });
@@ -156,6 +182,22 @@ describe('finding intake (criterion 12)', () => {
   });
 });
 
+describe('rejections on record (criterion 12)', () => {
+  test('build records rejections in the PR body while the PR is not open, and the PR body carries them', () => {
+    const build = read('skills/build/SKILL.md');
+    assert.match(prose(section(build, 'Review')), /in a PR comment once the PR is open; before that in the PR body \(step 7\)/);
+    assert.match(prose(section(build, 'Pull request')), /every rejected finding with its evidence/);
+  });
+
+  test('the review report lists rejected findings with their evidence', () => {
+    assert.match(section(read('skills/review/SKILL.md'), 'Report'), /^Rejected: <finding> \| <evidence>/m);
+  });
+
+  test('review clarifies an unclear Codex finding with the user, since the script cannot be asked', () => {
+    assert.match(prose(section(read('skills/review/SKILL.md'), 'Merge findings')), /ask the reviewer that raised it \(SendMessage\), or the user for a Codex finding/);
+  });
+});
+
 describe('WORKFLOW.md tier lines', () => {
   const workflow = read('WORKFLOW.md');
   const row = (tier) => workflow.match(new RegExp(`^\\| ${tier} \\|.*$`, 'm'))?.[0] ?? '';
@@ -165,7 +207,8 @@ describe('WORKFLOW.md tier lines', () => {
     assert.match(row('T1'), /tests with the code for every testable criterion/);
     assert.doesNotMatch(row('T1'), /failing test first/);
     assert.match(row('T2'), /logic: test first, red output in the PR, then green; visual: e2e or snapshots per config/);
-    assert.match(row('T3'), /as T2 for every task/);
+    assert.match(row('T3'), /each task by its own tier, plus the whole/);
+    assert.match(row('T1'), /a bug: red regression test first/);
   });
 
   test('test first and the red-evidence CHANGES apply to T2 and T3 logic, not to T1', () => {

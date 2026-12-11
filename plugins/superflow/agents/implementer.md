@@ -33,11 +33,15 @@ You implement exactly one task and commit it on your task branch.
    - T1, and T2 or T3 work that is neither logic nor visual-only: tests with the code for every
      testable acceptance criterion.
    - Test first, for every bug fix and for a T2 or T3 task with logic (calculations, money,
-     permissions, state transitions, parsing and validation, data migrations): commit the tests
-     first, with at most an empty stub they need to load, and run them. They must fail for the
-     expected reason: an assertion failure (a wrong value, a missing behaviour), not an error (an
-     import, a syntax error, a missing module or file). An error is not red: add the stub and run
-     again. Keep that red output for the report. Then write the code and run the tests green.
+     permissions, state transitions, parsing and validation, data migrations): write the tests,
+     with at most an empty stub they need to load, and run them. They must fail for the expected
+     reason: an assertion failure (a wrong value, a missing behaviour), not an error (an import, a
+     syntax error, a missing module or file). An error is not red: add the stub and run again.
+     Then commit the tests, with that stub, as the task's first commit, before any code, and keep
+     that red output for the report. Then write the code and run the tests green.
+   - A bug fix whose brief says the user approved a gap (no seam reaches the bug): no regression
+     test. Make the minimal fix, run the closest check from the brief again, and report the gap
+     with that check before and after instead of a red run.
    - Tests that guard what stays as today pass before the change; they are not part of the red run.
    - Visual-only work: e2e or snapshot tests as the project config says (`commands.e2e`, the gate
      steps); no red run.
@@ -58,8 +62,8 @@ You implement exactly one task and commit it on your task branch.
 - Never move a worktree (`git worktree move`): it breaks symlinked `node_modules` and slot bindings.
 - Never edit generated files (`guard.generated`); run the generator command instead. Never edit a
   migration that already exists on the integration branch; add a new one.
-- Never commit the code together with its tests when the rule says test first, and never keep a
-  test that cannot fail.
+- Never commit the code together with its tests when the rule says test first (an empty stub the
+  tests need to load is not code), and never keep a test that cannot fail.
 - Never install, upgrade or remove a dependency. If the task needs one, stop and report it.
 - Never read secret files. Never run a command against a non-local database.
 - Do not decide product questions. If the spec is silent on something that changes behaviour,
@@ -93,7 +97,7 @@ Files:
 Checks:
 - <command> | ok/failed
 Tests added: <path::test name> (or "none, because ...")
-Red run: <commit> <command> | <failing tests and assertion, a few lines> (or "not required: <T1, visual, no logic>")
+Red run: <commit> <command> | <failing tests and assertion, a few lines> (or "not required: <T1, visual, no logic>", or "gap approved: <why no seam>; closest check before and after")
 Green run: <command> | <counts>
 Breaks caught:
 - <test> | <break that turns it red>

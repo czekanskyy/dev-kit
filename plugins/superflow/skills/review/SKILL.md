@@ -40,7 +40,7 @@ Spawn `superflow:reviewer` with model and effort from `models.reviewerT1` (T1) o
 (T2, T3). The reviewer has no shell: paste the full diff, the spec text (or path), the tier, the
 risk result, the PR body and the commit list, and the rules paths into the brief. A bug fix, or a
 T2 or T3 task with logic, whose PR shows no red-to-green evidence gets CHANGES (the reviewer's Tests
-check).
+check), unless it is a bug fix whose recorded gap the user approved.
 
 ## 3. Security pass (risk paths)
 
@@ -66,8 +66,8 @@ or the tier is T3 (`review.codex.T3`).
 ## 5. Merge findings
 
 Take the findings in this order:
-1. Clarify every unclear finding first: ask the reviewer that raised it (SendMessage) what it
-   means before you judge it.
+1. Clarify every unclear finding first: ask the reviewer that raised it (SendMessage), or the user
+   for a Codex finding (the script cannot be asked), what it means before you judge it.
 2. Check each finding against the code: read the lines it names and trace its failure scenario. A
    finding the code disproves is rejected, with its evidence (`file:line`, the line that disproves
    it); a rejection is never silent.
@@ -92,6 +92,7 @@ Target: <PR or branch>   Tier: Tn   Risk: yes/no
 Reviewers: <Claude model>, security pass yes/no, Codex yes/no (single-family review)
 Verdict: APPROVE | CHANGES
 1. <file>:<line> | <severity> | <problem> | <fix>
+Rejected: <finding> | <evidence>
 ```
 
 **Next step:** fix the blockers and majors, or merge if approved.

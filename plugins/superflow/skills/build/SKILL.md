@@ -72,7 +72,8 @@ On return:
   (`git show --stat <first commit>`), and the report has a red run with assertion failures, a green
   run and the break each new logic test catches. An error instead of a failure, behaviour in the
   test commit beyond that stub, or a missing break list: send it back with SendMessage before the
-  gate.
+  gate. A bug fix whose brief carries a gap the user approved (from `fix`) has no test commit;
+  check instead that the report shows the closest check before and after the fix.
 - If the integration branch moved meanwhile, rebase the task branch onto `<remote>/<integration>`
   (in the agent's worktree), then run `worktree.sync` if set.
 
@@ -91,9 +92,10 @@ notify `--priority high`, and report. Never merge a red gate.
 Run the `/superflow:review` logic on the branch (or PR, once open): reviewer model per tier,
 security pass and Codex per `review` config on risk paths and T3. The PR is not open yet, so hand
 the review the draft of its Tests section as the description: the implementer's Red run, Green run
-and Breaks caught lines (or the recorded gap of a bug without a seam). Each round with blocker or major
-findings goes back to the implementer, then gate again. At most `review.maxRounds` rounds; after
-that, ask the user how to proceed. Minor findings go into the PR body as follow-ups.
+and Breaks caught lines (or the recorded gap of a bug without a seam, with the user's yes). Each
+round with blocker or major findings goes back to the implementer, then gate again. At most
+`review.maxRounds` rounds; after that, ask the user how to proceed. Minor findings go into the PR
+body as follow-ups.
 
 Findings, from a reviewer, Codex or the user, are taken in this order:
 1. Clarify every unclear finding first: ask the reviewer that raised it (SendMessage) or the user,
@@ -103,7 +105,8 @@ Findings, from a reviewer, Codex or the user, are taken in this order:
 3. Fix the accepted ones one at a time, each with its test (red first where the test rule asks for
    it), and run the tests after each.
 4. Record every rejection with its evidence (`file:line`, the command and its output, or the test
-   that shows it) in a PR comment, and every fix with its commit.
+   that shows it), and every fix with its commit: in a PR comment once the PR is open; before that
+   in the PR body (step 7).
 
 ## 6. Docs
 
@@ -121,10 +124,11 @@ guard refuses.
 - title: `pullRequest.titleFormat`, in `languages.pullRequests`;
 - body: one `## <heading>` per `pullRequest.sections` entry, in order and language. Include the gate
   summary and the green `local-gate` status, the plan (T1: 3 to 5 points), the spec path (T2/T3),
-  risk paths and migrations, every assumption, the review verdict, and "single-family review" when
-  Codex was skipped. Tests: the tests added (or "none, because ..."), for test-first work the red
-  run of the first commit (an output excerpt) and the green run, and the break each new logic test
-  catches. No tool attribution, no em-dash. Write the body to a temp file, never the repo.
+  risk paths and migrations, every assumption, the review verdict, every rejected finding with its
+  evidence, and "single-family review" when Codex was skipped. Tests: the tests added (or "none,
+  because ..."), for test-first work the red run of the first commit (an output excerpt) and the
+  green run, and the break each new logic test catches. No tool attribution, no em-dash. Write the
+  body to a temp file, never the repo.
 
 ## 8. Merge per tier
 

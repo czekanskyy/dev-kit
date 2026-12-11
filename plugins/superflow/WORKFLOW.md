@@ -23,9 +23,9 @@ value from your project's `.claude/workflow.json`.
 | Tier | Typical work | Plan | Tests | Review | Merge into `<integration>` |
 |---|---|---|---|---|---|
 | T0 | copy, colour, spacing, typo, translation | none | gate only | none separate | orchestrator |
-| T1 | bug fix, small component, form field without schema change | 3 to 5 points in the PR | tests with the code for every testable criterion, gate | `reviewer` on `reviewerT1` (fresh context) | orchestrator |
+| T1 | bug fix, small component, form field without schema change | 3 to 5 points in the PR | tests with the code for every testable criterion (a bug: red regression test first), gate | `reviewer` on `reviewerT1` (fresh context) | orchestrator |
 | T2 | new section, schema or collection change with migration, integration | spec in `paths.specs` | logic: test first, red output in the PR, then green; visual: e2e or snapshots per config; gate | `reviewer` on `reviewer` vs spec; Codex on risk paths | orchestrator; with risk paths after your yes |
-| T3 | architecture, page-builder-scale feature, checkout or payments, destructive migration | spec split into T1/T2 tasks, **you accept it** | as T2 for every task, plus the whole | `reviewer` plus Codex adversarial review | after your yes |
+| T3 | architecture, page-builder-scale feature, checkout or payments, destructive migration | spec split into T1/T2 tasks, **you accept it** | each task by its own tier, plus the whole | `reviewer` plus Codex adversarial review | after your yes |
 
 Tests in every tier:
 - **Bugs** go through `/superflow:fix`: a red regression test first, its red output in the PR, the
@@ -168,7 +168,8 @@ Usage thresholds (`limits`, percent of your weekly limit):
   Claude and the PR says "single-family review".
 - At most `review.maxRounds` fix rounds (default 2), then the orchestrator asks you.
 - Findings carry a concrete failure scenario and a severity (blocker, major, minor). No style nits.
-- A bug fix, or a T2 or T3 logic task, without red-to-green evidence in its PR gets CHANGES.
+- A bug fix, or a T2 or T3 logic task, without red-to-green evidence in its PR gets CHANGES, unless
+  it is a bug fix whose recorded gap the user approved.
 - Findings are taken in order: clarify the unclear ones, check each against the code before changing
   anything, fix one at a time with its test, record every rejection with its evidence.
 
