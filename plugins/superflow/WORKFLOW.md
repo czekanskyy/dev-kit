@@ -22,10 +22,22 @@ value from your project's `.claude/workflow.json`.
 
 | Tier | Typical work | Plan | Tests | Review | Merge into `<integration>` |
 |---|---|---|---|---|---|
-| T0 | copy, colour, spacing, typo, translation | none | gate | none separate | orchestrator |
-| T1 | bug fix, small component, form field without schema change | 3 to 5 points in the PR | failing test first, gate | `reviewer` on `reviewerT1` (fresh context) | orchestrator |
-| T2 | new section, schema or collection change with migration, integration | spec in `paths.specs` | tests, gate, e2e | `reviewer` on `reviewer` vs spec; Codex on risk paths | orchestrator; with risk paths after your yes |
-| T3 | architecture, page-builder-scale feature, checkout or payments, destructive migration | spec split into T1/T2 tasks, **you accept it** | every task its own path, plus the whole | `reviewer` plus Codex adversarial review | after your yes |
+| T0 | copy, colour, spacing, typo, translation | none | gate only | none separate | orchestrator |
+| T1 | bug fix, small component, form field without schema change | 3 to 5 points in the PR | tests with the code for every testable criterion, gate | `reviewer` on `reviewerT1` (fresh context) | orchestrator |
+| T2 | new section, schema or collection change with migration, integration | spec in `paths.specs` | logic: test first, red output in the PR, then green; visual: e2e or snapshots per config; gate | `reviewer` on `reviewer` vs spec; Codex on risk paths | orchestrator; with risk paths after your yes |
+| T3 | architecture, page-builder-scale feature, checkout or payments, destructive migration | spec split into T1/T2 tasks, **you accept it** | as T2 for every task, plus the whole | `reviewer` plus Codex adversarial review | after your yes |
+
+Tests in every tier:
+- **Bugs** go through `/superflow:fix`: a red regression test first, its red output in the PR, the
+  minimal fix, green. After three failed fixes the work stops and the design is questioned.
+- **Logic** means calculations, money, permissions, state transitions, parsing and validation, and
+  data migrations. Test first: the task's first commit holds tests that fail for the expected reason
+  (an assertion failure, not an error). Tests of what stays as today need no red run.
+- **Rust:** test first by default for library and app-core code; `cargo test` in the gate.
+- **Test quality** (implementer and reviewer): a test name states the guarantee; expected values are
+  literals worked out by hand; no test repeats the implementation; every new logic test is checked
+  by breaking the code on purpose, and the PR names the break it catches; "Tests added: none" only
+  with a reason.
 
 Rules that move a task up:
 - touching any **risk path** makes it at least T2;
@@ -155,6 +167,9 @@ Usage thresholds (`limits`, percent of your weekly limit):
   Claude and the PR says "single-family review".
 - At most `review.maxRounds` fix rounds (default 2), then the orchestrator asks you.
 - Findings carry a concrete failure scenario and a severity (blocker, major, minor). No style nits.
+- A bug fix or a logic task without red-to-green evidence in its PR gets CHANGES.
+- Findings are taken in order: clarify the unclear ones, check each against the code before changing
+  anything, fix one at a time with its test, record every rejection with its evidence.
 
 ## Guard rules
 
@@ -289,8 +304,8 @@ orchestrator branches from the integration branch, edits, runs the T0 gate, open
 You get a quiet notification with the link.
 
 **Bug.** `/superflow:triage Saving a draft loses the selected category`. Triage says T1 with
-criteria. `/superflow:build ...` then has the implementer write a failing test, fix it, pass the
-gate; a fresh reviewer checks it; the PR merges.
+criteria. `/superflow:fix ...` then has the implementer commit a failing regression test, fix it,
+pass the gate; a fresh reviewer checks the red-to-green evidence; the PR merges.
 
 **New feature (T2).** Triage says T2 because it adds a collection field and a migration (risk path).
 The planner writes `specs/<slug>.md` in the shape of `templates/spec.md`; you answer the `Needs decision` rows once. Each task goes
