@@ -392,6 +392,17 @@ describe('merge eligibility (replaces the 0.5 route)', () => {
     assert.equal(r.eligible, false);
     assert.equal(r.reason, 'depends on a, which is interrupted');
   });
+  test('an empty night.tiers allows no tier', () => {
+    const r = of('a', running('a'), { risk: false, config: { night: { tiers: [] } } });
+    assert.equal(r.eligible, false);
+    assert.equal(r.reason, 'tier T1 is outside night.tiers (none)');
+  });
+  test('a dependency whose PR is open or waiting is not merged, so the dependent is not eligible', () => {
+    for (const st of ['open', 'waiting']) {
+      const s = running('b', applySet(running('a'), tasks, 'a', st));
+      assert.equal(of('b', s, { risk: false }).reason, `depends on a, which is ${st}`);
+    }
+  });
   test('a task whose dependency is merged is eligible', () => {
     assert.equal(of('b', running('b', merged('a')), { risk: false }).eligible, true);
   });
@@ -511,6 +522,14 @@ describe('deferral cascade', () => {
     assert.equal(s.tasks.a.reason, 'review: blocking findings after 2 rounds');
     assert.equal(s.tasks.d.status, 'pending');
     assert.equal(s.tasks.e.status, 'pending');
+  });
+  test('only pending dependents are deferred; an interrupted or open one keeps its status', () => {
+    const three = parsed(task('a'), task('b', 'dependsOn: a'), task('c', 'dependsOn: a'));
+    const s = emptyState(three);
+    s.tasks.b.status = 'interrupted';
+    s.tasks.c.status = 'open';
+    const out = applySet(applySet(s, three, 'a', 'running'), three, 'a', 'deferred', { reason: 'gate red twice' });
+    assert.deepEqual([out.tasks.b.status, out.tasks.c.status], ['interrupted', 'open']);
   });
   test('a dependent that is already merged is not touched', () => {
     const two = parsed(task('a'), task('b'), task('c', 'dependsOn: a b'));
