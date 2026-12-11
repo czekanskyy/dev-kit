@@ -27,8 +27,11 @@ const prose = (text) => text.replace(/\s+/g, ' ');
 const criterionNumbers = (text) =>
   [...text.matchAll(/\(criteri(?:on|a) ([\d, ]+)\)/g)].flatMap((m) => m[1].split(',').map((n) => Number(n.trim())));
 
+/** Asserts that the one sentence listing the proof kinds ("... four kinds: ...") names all four. */
 function namesEveryProofKind(text, label) {
-  for (const kind of PROOF_KINDS) assert.match(text, new RegExp(`\\b${kind}\\b`), `${label} does not name ${kind}`);
+  const list = prose(text).match(/four kinds[^.]*/i)?.[0];
+  assert.ok(list, `${label} has no sentence listing the four proof kinds`);
+  for (const kind of PROOF_KINDS) assert.match(list, new RegExp(`\\b${kind}\\b`), `${label} does not list ${kind}`);
 }
 
 describe('templates/spec.md', () => {
