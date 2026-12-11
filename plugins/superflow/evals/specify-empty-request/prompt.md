@@ -1,6 +1,6 @@
 ---
 max_turns: 8
-allowed_tools: [Skill, Read, Glob, Grep]
+allowed_tools: [Skill, Read, Glob, Grep, Bash]
 ---
 
-Run the skill superflow:specify with no arguments at all.
+/superflow:specify
