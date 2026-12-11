@@ -243,6 +243,16 @@ describe('task (criterion 18, D19)', () => {
     assert.equal(state(env).tasks.a.branch, 'e1/a');
   });
 
+  test('.agent-scope stays out of git status, so the task worktree is clean for the gate', () => {
+    const env = started();
+    queueCli(env, 'set', 'a', 'running');
+    const out = nb.task('a', ctx(env));
+    assert.equal(git(out.worktree, 'status', '--porcelain', '-uall'), '');
+    nb.task('a', ctx(env));
+    const exclude = fs.readFileSync(path.join(env.root, '.git', 'info', 'exclude'), 'utf8');
+    assert.equal(exclude.split('\n').filter((l) => l === '/.agent-scope').length, 1, 'added once');
+  });
+
   test('the next task starts at the night head of that moment', () => {
     const env = started();
     queueCli(env, 'set', 'a', 'running');
@@ -433,6 +443,34 @@ describe('merge: the four conditions (criterion 19, safety)', () => {
     });
     assert.throws(() => nb.merge('8', {}, ctx(env)), refusal(/depends on a, which is deferred/));
     assert.deepEqual(mergeCalls(env), []);
+  });
+
+  test('a PR already merged into the night branch while its task is still running is recorded without a second merge', () => {
+    const { env, sha } = withPr();
+    ghWrite(env, (s) => {
+      s.prs[0].state = 'MERGED';
+    });
+    pushCommit(env, `night/${DATE}`, { file: 'after.txt' });
+    const out = nb.merge('7', {}, ctx(env));
+    assert.deepEqual([out.merged, out.recovered], [true, true]);
+    assert.deepEqual(mergeCalls(env), []);
+    assert.deepEqual([state(env).tasks.a.status, state(env).tasks.a.reviewedHead], ['merged', sha]);
+  });
+
+  test('a merged PR whose task is already recorded is refused', () => {
+    const { env } = withPr();
+    nb.merge('7', {}, ctx(env));
+    assert.throws(() => nb.merge('7', {}, ctx(env)), refusal(/is merged, not open/));
+    assert.equal(mergeCalls(env).length, 1);
+  });
+
+  test('a recovered merge still needs the green gate and the APPROVE for its head', () => {
+    const { env } = withPr({ review: 'CHANGES' });
+    ghWrite(env, (s) => {
+      s.prs[0].state = 'MERGED';
+    });
+    assert.throws(() => nb.merge('7', {}, ctx(env)), refusal(/says CHANGES/));
+    assert.equal(state(env).tasks.a.status, 'running');
   });
 
   test('a PR of no task of this run is refused', () => {

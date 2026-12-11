@@ -34,6 +34,12 @@ export function commonGitDir(cwd) {
   }
 }
 
+/** The main checkout of the repository a directory is in (also from a linked worktree), or null. */
+export function mainCheckout(cwd) {
+  const dir = commonGitDir(cwd);
+  return dir && path.basename(dir) === '.git' ? path.dirname(dir) : null;
+}
+
 /** Path of the marker file for a directory, or null outside a repository. */
 export function markerPath(cwd) {
   const dir = commonGitDir(cwd);
