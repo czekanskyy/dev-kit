@@ -65,10 +65,10 @@ export const WINDOW_UNKNOWN_MIN = 30;
  */
 export const DESTRUCTIVE_SQL = [
   /\bdrop\s+(table|column)\b/i,
-  /\balter\s+table\s+\S+\s+drop\s+(?!(constraint|index|default|not\s+null)\b)/i,
+  /\balter\s+table\s+\S+\s+drop\s+(?!\s|(constraint|index|default|not\s+null)\b)/i,
   /\balter\s+table\s+\S+\s+(modify|change)\b/i,
   /\brename\s+(to|column)\b/i,
-  /\balter\s+column\s+\S+\s+(?!(set|drop)\s+(default|not\s+null)\b)/i,
+  /\balter\s+column\s+\S+\s+(?!\s|(set|drop)\s+(default|not\s+null)\b)/i,
   /\b(dropColumns?|dropTable|dropIfExists|renameColumn|renameTable|remove_columns?|rename_column|change_column|drop_table|rename_table|RemoveField|RenameField|AlterField|DeleteModel|RenameModel|DropColumn|RenameColumn|DropTable|AlterColumn)\b/,
 ];
 const REVIEW_LINE = /<!--\s*superflow-review\s+verdict=(APPROVE|CHANGES)\s+head=([0-9a-f]{7,40})\s+codex=(yes|no|unavailable)\s*-->/g;
@@ -252,6 +252,7 @@ export function start(ctx) {
   if (!c.target) refuse('neither night.target nor branches.integration is set');
   const marker = liveMarker(c);
   if (marker.branch) {
+    if (forbiddenNight(c, marker.branch)) refuse(`the marker names ${marker.branch} as the night branch, which is the target, the integration or a protected branch`);
     let head;
     try {
       head = fetchBranch(c, marker.branch);
@@ -265,10 +266,19 @@ export function start(ctx) {
   if (prev?.queueHash && prev.queueHash !== readQueue(c).hash) refuse(`the queue changed after the run started; ${c.stateFile} belongs to another queue`);
   // D22: an unfinished night is completed on its own branch before a new one starts.
   if (prev?.nightBranch && !prev.finish?.done) refuse(`${prev.nightBranch} from an earlier run is not finished; run night-branch.mjs finish to open its final pull request first`);
+  // Criterion 20: a dependency counts once it is merged into the night branch. Tasks an earlier night
+  // of this queue merged are on the new night branch (cut from the target) only once its final PR is merged.
+  if (prev?.nightBranch && Object.values(prev.tasks ?? {}).some((t) => t.status === 'merged')) {
+    const n = prev.finalPr?.number;
+    const st = n ? JSON.parse(gh(c, ['pr', 'view', String(n), '--json', 'state'])).state : null;
+    if (st !== 'MERGED') {
+      refuse(`tasks merged on ${prev.nightBranch} are not in ${c.target} yet (its final pull request ${n ? `#${n} is ${String(st).toLowerCase()}` : 'is not recorded'}); merge it first, or plan the queue again`);
+    }
+  }
   const base = fetchBranch(c, c.target);
   const candidates = branchCandidates(c.config.night?.branch, Date.parse(marker.start));
   for (const name of candidates) {
-    if (!gitOk(c, ['check-ref-format', `refs/heads/${name}`])) refuse(`night.branch gives "${name}", which is not a valid branch name`);
+    if (name.startsWith('-') || !gitOk(c, ['check-ref-format', `refs/heads/${name}`])) refuse(`night.branch gives "${name}", which is not a valid branch name`);
     if (forbiddenNight(c, name)) refuse(`night.branch gives "${name}", which is the target, the integration or a protected branch`);
   }
   const name = candidates.find((n) => !branchTaken(c, n));
@@ -411,7 +421,9 @@ function prChanges(c, night, branch, sha) {
     const nightHead = fetchBranch(c, night);
     if (fetchBranch(c, branch) !== sha) return null;
     const base = git(c, ['merge-base', nightHead, sha]);
-    const diff = (extra) => git(c, ['-c', 'core.quotePath=false', 'diff', '--no-renames', '--no-color', '--no-ext-diff', ...extra, base, sha]);
+    // Fixed prefixes: parseAddedLines reads "+++ b/<path>", whatever diff.noprefix or diff.dstPrefix say.
+    const diff = (extra) =>
+      git(c, ['-c', 'core.quotePath=false', 'diff', '--no-renames', '--no-color', '--no-ext-diff', '--src-prefix=a/', '--dst-prefix=b/', ...extra, base, sha]);
     const files = diff(['--name-only']).split(/\r?\n/).filter(Boolean).map(normalizePath);
     return { files, added: parseAddedLines(diff(['-U0'])) };
   } catch {
@@ -629,6 +641,7 @@ export async function finish(ctx) {
   const night = marker?.branch ?? state.nightBranch ?? refuse('no night branch recorded for this run');
   const target = marker?.target ?? state.target ?? c.target ?? refuse('no target recorded for this run');
   if (state.finish?.done && state.nightBranch === night) return { done: true, already: true, finalPr: state.finalPr ?? null };
+  if (forbiddenNight(c, night) || night === target) refuse(`${night} is the target, the integration or a protected branch; finish never writes to it`);
   const wantFinalDraft = c.config.night?.finalPr === 'draft';
   // Every write checks that the state still belongs to this night: a finish that outlived its marker
   // never writes over the state of a run started after it.
@@ -646,6 +659,19 @@ export async function finish(ctx) {
     });
   };
 
+  // A final PR a human already merged or closed (a finish that stopped before its release): only the
+  // release is left; the night branch may be gone and the target may hold it already.
+  if (state.nightBranch === night && state.finalPr?.number) {
+    const pr = JSON.parse(gh(c, ['pr', 'view', String(state.finalPr.number), '--json', 'state']));
+    if (pr.state === 'MERGED' || pr.state === 'CLOSED') {
+      own((s) => {
+        s.finalPr = { ...s.finalPr, state: pr.state.toLowerCase() };
+      });
+      const done = releaseAndClose();
+      return { done: true, already: false, night, target, finish: done.finish, finalPr: done.finalPr };
+    }
+  }
+
   fetchBranch(c, target);
   fetchBranch(c, night);
   // Nothing merged tonight: no gate, no pull request (GitHub refuses one without commits).
@@ -654,14 +680,14 @@ export async function finish(ctx) {
       s.nightBranch = night;
       s.target = target;
       s.finish = { ...(s.finish ?? {}), empty: true };
-      s.finalPr = null;
+      s.finalPr = s.finalPr ?? null;
     });
     const done = releaseAndClose();
     return { done: true, already: false, empty: true, night, target, finish: done.finish, finalPr: null };
   }
   const dir = path.join(worktreeRoot(c), `night-finish-${night.replace(/[\\/]/g, '-')}`);
   // A worktree left by an interrupted finish is removed only when clean (no --force).
-  if (worktreeAt(c, dir) && !gitOk(c, ['worktree', 'remove', dir])) refuse(`the finish worktree ${dir} from an earlier call has changes; look at it and remove it by hand, then run finish again`);
+  if (worktreeAt(c, dir) && !gitOk(c, ['worktree', 'remove', dir])) refuse(`the finish worktree ${dir} from an earlier call has changes or submodules; look at it and remove it by hand, then run finish again`);
   git(c, ['worktree', 'add', '--detach', dir, `refs/remotes/${c.remote}/${night}`]);
   const bodyFile = path.join(c.tmpdir, `superflow-night-body-${process.pid}-${Date.now()}.md`);
   try {
@@ -716,11 +742,18 @@ export async function finish(ctx) {
       });
     }
 
+    // The PR shows what the gate saw: a night branch another clone moved meanwhile is gated again.
+    const remoteNow = fetchBranch(c, night);
+    if (remoteNow !== head) refuse(`${night} moved on ${c.remote} during finish (${head.slice(0, 7)} was gated, ${remoteNow.slice(0, 7)} is there now); run finish again`);
+
     // 3. Exactly one PR night -> target, created or updated; ready unless draft is asked or forced.
     const fresh = readRun(c).state;
     const draft = wantFinalDraft || fresh.finish?.gate?.result !== 'success' || Boolean(fresh.finish?.target?.conflict);
     fs.writeFileSync(bodyFile, renderBody({ tasks, state: fresh, night, target }));
-    const open = JSON.parse(gh(c, ['pr', 'list', '--head', night, '--base', target, '--state', 'open', '--json', 'number,url,isDraft,title']));
+    // Only a PR from this repository: a fork can open one from a branch of the same name.
+    const open = JSON.parse(gh(c, ['pr', 'list', '--head', night, '--base', target, '--state', 'open', '--json', 'number,url,isDraft,title,isCrossRepository'])).filter(
+      (p) => p.isCrossRepository === false,
+    );
     const title = `Night run ${night}`;
     // Where GitHub has no drafts (a private repository on the free plan), the PR stays ready with a
     // title that says not to merge it.
@@ -735,7 +768,9 @@ export async function finish(ctx) {
         try {
           gh(c, draft ? ['pr', 'ready', String(p.number), '--undo'] : ['pr', 'ready', String(p.number)]);
         } catch (err) {
-          if (!draft || !noDrafts(err)) throw err;
+          // A PR that should be a draft and cannot become one (no drafts here, or any other failure)
+          // is held by its title instead.
+          if (!draft) throw err;
           held = true;
         }
       }

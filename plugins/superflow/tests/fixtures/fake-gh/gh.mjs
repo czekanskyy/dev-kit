@@ -2,7 +2,8 @@
 // Fake `gh` for the night-branch tests. Never talks to GitHub.
 //
 // State lives in the JSON file named by FAKE_GH_STATE:
-//   { nwo, login, prs: [{ number, url, baseRefName, headRefName, headRefOid, state, isDraft, title, body, files: [{path}], diff }],
+//   { nwo, login, prs: [{ number, url, baseRefName, headRefName, headRefOid, state, isDraft, title, body, files: [{path}], diff,
+//     isCrossRepository (a PR from a fork; false when not set) }],
 //     statuses: { <sha>: [{ context, state, description }] }, comments: { <number>: [{ user: { login }, body, created_at }] }, failMerge,
 //     noDraft }  (noDraft: the repository has no draft PRs, as a private one on the free plan)
 // Every call is appended to the JSON-lines file named by FAKE_GH_LOG as { args }.
@@ -51,7 +52,7 @@ export function handle(args, env = process.env) {
     const base = opt(rest, '--base');
     const st = opt(rest, '--state') ?? 'open';
     const list = state.prs.filter((p) => (!head || p.headRefName === head) && (!base || p.baseRefName === base) && (st === 'all' || p.state === st.toUpperCase()));
-    return ok(JSON.stringify(list.map((p) => pick(p, opt(rest, '--json')))));
+    return ok(JSON.stringify(list.map((p) => pick({ isCrossRepository: false, ...p }, opt(rest, '--json')))));
   }
   if (group === 'pr' && sub === 'diff') {
     const pr = findPr(rest[0]);
