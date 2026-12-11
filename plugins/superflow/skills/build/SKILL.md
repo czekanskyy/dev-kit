@@ -28,6 +28,19 @@ their environment and need it to run `config.mjs` and `risk.mjs`.
 - Models: implementer from `models.implementer` (T1, T2) or `models.implementerT3` (T3); reviewer
   from `models.reviewerT1` (T1) or `models.reviewer` (T2, T3). Pass `model` (alias) and `effort` on
   each Agent call when they differ from the agent's default.
+- Test rule for the task (the spec's Tests column says `red first:` where it applies):
+  - T0: the gate only (that is `/superflow:tweak`).
+  - T1, and T2 or T3 work that is neither logic nor visual-only: tests with the code for every
+    testable acceptance criterion.
+  - T2 and T3, a task with logic (calculations, money, permissions, state transitions, parsing and
+    validation, data migrations): test first. The task's first commit holds the tests, and they fail
+    for the expected reason (an assertion failure, not an error); that red output goes into the PR,
+    then the code and the green run. Tests of what stays as today pass before the change and are
+    not part of the red run.
+  - Visual-only tasks: e2e or snapshots as the project config says (`commands.e2e`, the gate steps);
+    no red run.
+  - Rust: test first by default for library and app-core code; `cargo test` belongs in the gate.
+  - A bug: `/superflow:fix`, red regression test first in every tier.
 
 ## 2. Branch
 
@@ -38,7 +51,7 @@ their environment and need it to run `config.mjs` and `risk.mjs`.
    `branches.hotfixBase` (a protected branch): use that base for the branch, the gate `--base`, the
    diff and the pull request, and never merge it yourself (step 8).
 4. Create the branch from `<remote>/<base>`: `git branch <branch> <remote>/<base>`.
-4. The implementer runs with `isolation: worktree`, so it gets its own checkout. Tell it the branch to
+5. The implementer runs with `isolation: worktree`, so it gets its own checkout. Tell it the branch to
    switch to. If `worktree.setup` is set, tell it to run it (with `{slot}` = the slug and `{path}` =
    its worktree path) before anything else.
 
@@ -46,13 +59,23 @@ their environment and need it to run `config.mjs` and `risk.mjs`.
 
 Spawn `superflow:implementer` with a brief containing: the plugin root, spec path and task id (or the
 full brief), tier, expected files, acceptance criteria, branch and base, stage, commit summary hint,
-and "bug fix: failing test first" when it is a bug.
+and the test rule from step 1 in words: "test first", "tests with the code" or "visual: e2e or
+snapshots". For a bug it says "bug fix: failing test first, then the minimal fix, no refactoring and
+no new features", as `/superflow:fix` does.
 
 On return:
 - `STATUS: BLOCKED` with open questions: ask the user in one round, then resume the same agent with
   SendMessage.
 - Check the commits exist: `git log --oneline <remote>/<integration>..<branch>`. No commits means
   failed.
+- Test first: the first commit holds the tests, with at most an empty stub they need to load
+  (`git show --stat <first commit>`), and the report has a red run with assertion failures, a green
+  run and the break each new logic test catches. An error instead of a failure, behaviour in the
+  test commit beyond that stub, or a missing break list: send it back with SendMessage before the
+  gate. A bug fix whose brief carries a gap the user approved (from `fix`) has no test commit;
+  check instead that the report shows the closest check before and after the fix. Manual steps the
+  implementer could not repeat: ask the user to repeat them and record their answer as the after
+  check (in a night run the task was already deferred).
 - If the integration branch moved meanwhile, rebase the task branch onto `<remote>/<integration>`
   (in the agent's worktree), then run `worktree.sync` if set.
 
@@ -69,9 +92,23 @@ notify `--priority high`, and report. Never merge a red gate.
 ## 5. Review
 
 Run the `/superflow:review` logic on the branch (or PR, once open): reviewer model per tier,
-security pass and Codex per `review` config on risk paths and T3. Each round with blocker or major
-findings goes back to the implementer, then gate again. At most `review.maxRounds` rounds; after
-that, ask the user how to proceed. Minor findings go into the PR body as follow-ups.
+security pass and Codex per `review` config on risk paths and T3. The PR is not open yet, so hand
+the review the draft of its Tests section as the description: the implementer's Red run, Green run
+and Breaks caught lines (or the recorded gap of a bug without a seam, with the user's yes). Each
+round with blocker or major findings goes back to the implementer, then gate again. At most
+`review.maxRounds` rounds; after that, ask the user how to proceed. Minor findings go into the PR
+body as follow-ups.
+
+Findings, from a reviewer, Codex or the user, are taken in this order:
+1. Clarify every unclear finding first: ask the reviewer that raised it (SendMessage) or the user,
+   before anything changes.
+2. Check each finding against the code: read the lines it names and reproduce its failure scenario
+   (a test or a command). A finding the code disproves is rejected.
+3. Fix the accepted ones one at a time, each with its test (red first where the test rule asks for
+   it), and run the tests after each.
+4. Record every rejection with its evidence (`file:line`, the command and its output, or the test
+   that shows it), and every fix with its commit: in a PR comment once the PR is open; before that
+   in the PR body (step 7).
 
 ## 6. Docs
 
@@ -89,8 +126,11 @@ guard refuses.
 - title: `pullRequest.titleFormat`, in `languages.pullRequests`;
 - body: one `## <heading>` per `pullRequest.sections` entry, in order and language. Include the gate
   summary and the green `local-gate` status, the plan (T1: 3 to 5 points), the spec path (T2/T3),
-  risk paths and migrations, every assumption, the review verdict, and "single-family review" when
-  Codex was skipped. No tool attribution, no em-dash. Write the body to a temp file, never the repo.
+  risk paths and migrations, every assumption, the review verdict, each accepted finding with its
+  fix commit, every rejected finding with its evidence, and "single-family review" when Codex was
+  skipped. Tests: the tests added (or "none, because ..."), for test-first work the red run of the
+  first commit (an output excerpt) and the green run, and the break each new logic test catches. No
+  tool attribution, no em-dash. Write the body to a temp file, never the repo.
 
 ## 8. Merge per tier
 

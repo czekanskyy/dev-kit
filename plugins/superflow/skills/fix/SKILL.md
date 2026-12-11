@@ -1,6 +1,6 @@
 ---
 name: fix
-description: Fixes a bug with a mandatory regression test. Reproduces the report, names the root cause, writes a failing test first, makes the minimal fix and proves the test goes from red to green, then continues through the build steps (gate, review, pull request). Escalates the model after two failed attempts. Use for any reported defect, instead of a plain `/superflow:build`.
+description: Fixes a bug with a mandatory regression test. Reproduces the report, names the root cause, writes a failing test first, makes the minimal fix and proves the test goes from red to green, then continues through the build steps (gate, review, pull request). Stops and questions the design after three failed fixes. Use for any reported defect, instead of a plain `/superflow:build`.
 argument-hint: <bug report: what happens, what should happen, how to reproduce>
 ---
 
@@ -36,25 +36,43 @@ Classify with the triage rules (`riskPaths` hit: at least T2; `riskPaths.alwaysT
 normally T1. If the fix needs a spec (schema change, new behaviour, several modules), stop and give
 the `/superflow:specify` prompt. T0 changes are not bugs: `/superflow:tweak`.
 
-## 3. Failing test first (not optional)
+## 3. Failing test first (not optional, every tier)
 
-The first commit on the task branch contains a regression test that fails for the reported reason
-and runs through `commands.testFiles` (or `commands.test`). Record the failing output, since the PR
-shows it. When no test is possible (pure visual defect, no harness), do not skip: say why, propose
-the closest check (a snapshot, a script), and ask the user before going on without a test.
+The order is the same in T1, T2 and T3: red regression test, red output in the PR, minimal fix,
+green. The first commit on the task branch contains a regression test that fails for the reported
+reason, as an assertion failure and not an error, and runs through `commands.testFiles` (or
+`commands.test`). Its expected value is the behaviour the report asks for, written as a literal.
+Record the failing output, since the PR shows it. The test follows the implementer's Test quality
+rules.
+
+When no seam reproduces the bug (no harness reaches the code path, a pure visual defect, timing you
+cannot control), never write a test that cannot fail. Record the gap instead: why no seam reaches
+it, the closest check you ran (a snapshot, a script, exact steps) with its output, and what a seam
+would need. It goes into the PR and the report. Ask the user before going on without a test; the gap
+note records their yes (their words), since the review needs it. In a night run, defer the task
+with the gap as the reason.
 
 ## 4. Fix, gate, review, pull request
 
 Follow `/superflow:build` from its step 2 (branch), with these changes:
 
 - The implementer brief says "bug fix: failing test first, then the minimal fix, no refactoring and
-  no new features", and carries the root cause and the red test output.
+  no new features", and carries the root cause and the red test output. With a gap the user
+  approved (step 3) it says instead "bug fix without a regression test, gap approved by the user:
+  the minimal fix, no refactoring and no new features", and carries the root cause and the gap note
+  with the closest check and its output; there is no test commit to check, and the implementer
+  runs the closest check again after the fix.
 - Models: `models.implementer` and `models.reviewerT1` for T1; the T2 and T3 models for those tiers.
-  After two failed attempts at the same bug (a fix that leaves the test red, or a gate that stays
-  red because of it) switch the implementer to `models.implementerEscalation` for one more attempt.
-  Still failing: stop, notify `--priority high` and report what was tried and what you suspect.
+  A failed fix is one that leaves the regression test red, or a gate that stays red because of it,
+  or, with an approved gap, a closest check that still shows the bug.
+  After two failed fixes, switch the implementer to `models.implementerEscalation` for the third.
+- After three failed fixes, stop fixing and question the design: what the three attempts assumed,
+  why the structure may be wrong, and what change would make the bug impossible (often a spec:
+  `/superflow:specify`). Notify `--priority high` and report it. In a night run, defer the task with
+  that reason instead.
 - The pull request body, under the "how it was checked" heading, shows the regression test red
-  before the fix (output excerpt) and green after, and states the root cause in one line.
+  before the fix (output excerpt) and green after, or the approved gap with the closest check
+  before and after the fix, and states the root cause in one line.
 - Fix the cause. If the same defect can occur elsewhere, list the other places as follow-ups; do not
   widen the fix.
 
@@ -63,7 +81,7 @@ Follow `/superflow:build` from its step 2 (branch), with these changes:
 ```
 Bug: <summary>   Tier: Tn   Branch: <branch>
 Root cause: <one line, file:line>
-Regression test: <file and name>   Red before: yes   Green after: yes
+Regression test: <file and name>   Red before: yes   Green after: yes   (or: Gap: <why no seam>)
 PR: <url>   Merged: yes / waiting for approval / no (<why>)
 Follow-ups: <similar places, open questions>
 ```
