@@ -164,7 +164,7 @@ export function analyzeRisk(opts = {}) {
   const mergeBase = mb.trim();
   const tracked = gitTry(['diff', '--name-only', '--no-renames', '-z', mergeBase], { cwd: root, exec });
   const untrackedOut = gitTry(['ls-files', '--others', '--exclude-standard', '-z'], { cwd: root, exec });
-  const diff = gitTry(['diff', '-U0', '--no-color', '--no-ext-diff', '--no-textconv', '--no-renames', mergeBase], { cwd: root, exec });
+  const diff = gitTry(['diff', '-U0', '--no-color', '--no-ext-diff', '--no-renames', mergeBase], { cwd: root, exec });
   if (tracked === null || untrackedOut === null || diff === null) return unavailable(base, 'git diff failed');
   const untracked = untrackedOut.split('\0').filter(Boolean);
   const added = parseAddedLines(diff);

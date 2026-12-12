@@ -70,7 +70,7 @@ const focus = tier === 'T3'
   : 'Review for correctness, security and data safety, concentrating on the risk paths.';
 const prompt = [
   'You are a code reviewer. REVIEW ONLY: do not modify, create or delete any file, do not run commands that change state.',
-  `Review the changes in git range ${range} of the repository in the current directory (read them with git diff --no-ext-diff --no-textconv and git show --no-textconv, so no diff driver of the repository runs).`,
+  `Review the changes in git range ${range} of the repository in the current directory (read them raw, with git diff --no-ext-diff --no-textconv, git show --no-textconv and git log -p --no-textconv).`,
   spec ? `The change implements the spec at ${spec}; check the diff against it.` : '',
   focus,
   'Report findings as a numbered list: file:line | severity (blocker/major/minor) | problem | concrete failure scenario | fix.',

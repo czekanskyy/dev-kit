@@ -27,21 +27,20 @@ This skill reviews only. It never edits, commits or pushes code.
   first (git still lacks the SHA: the PR moved, start again); then
   `git worktree add --no-checkout --detach <path> <SHA>` under `worktree.root` (`.claude/worktrees`
   of the main checkout when it is unset, as a night run does), filled with
-  `GIT_ATTR_SOURCE=$(git hash-object -t tree /dev/null) git -C <path> read-tree -u --reset HEAD` (a
-  checkout would run the head's own hooks when `core.hooksPath` is relative, and the head's
-  `.gitattributes` could send a file through a filter of the config that runs a script the head
-  changed), with `.agent-scope` there holding `review: <SHA>`. Add `/.agent-scope`, and `/<root>/`
-  when that root lies inside the main checkout and `git check-ignore -q <root>` fails, to
+  `git -C <path> read-tree -u --reset HEAD`, which runs fewer of the head's hooks than a checkout,
+  with `.agent-scope` there holding `review: <SHA>`. Add `/.agent-scope`, and `/<root>/` when that
+  root lies inside the main checkout and `git check-ignore -q <root>` fails, to
   `git rev-parse --git-path info/exclude` when that file lacks them, so no pass and no status of the
-  main checkout counts them. Run each command there as `git -C <path>` or `(cd <path> && ...)`,
-  never a bare `cd`: the session and its guard stay in the checkout of step 0. `<base>` is the SHA
-  of `<remote>/<baseRefName>` for a PR, else of `<remote>/<integration>`, read once with
-  `git rev-parse` after `git fetch <remote> +<base branch>:refs/remotes/<remote>/<base branch>` and
-  used in every pass.
+  main checkout counts them. That worktree keeps the reviewed code fixed; it is no sandbox: a
+  relative `core.hooksPath`, or a filter or diff driver of the config whose command lies in the
+  tree, still runs the head's code there, as `build` and `prove` do anyway. Run each command there
+  as `git -C <path>` or `(cd <path> && ...)`, never a bare `cd`: the session and its guard stay in
+  the checkout of step 0. `<base>` is the SHA of `<remote>/<baseRefName>` for a PR, else of
+  `<remote>/<integration>`, read once with `git rev-parse` after
+  `git fetch <remote> +<base branch>:refs/remotes/<remote>/<base branch>` and used in every pass.
 - The diff, of that SHA and never of the moving PR (`gh pr diff` can show a later push):
-  `git diff --no-ext-diff --no-textconv <base>...<SHA>`, and any other diff, `git show` or
-  `git log -p` of the head with those flags too, so no diff driver of the config runs a script the
-  head changed.
+  `git diff --no-ext-diff --no-textconv <base>...<SHA>`; any other diff, `git show` or `git log -p`
+  of the head takes `--no-textconv` too, so every pass reads the committed text.
 - Evidence: the PR body (for a branch, the description `build` hands over or the user points to,
   if any; for a PR whose proof is a comment, as on the final PR of a night run, also its latest
   comment headed `## Proof`, from `gh pr view <n> --comments`; a Proof table for another head is
@@ -51,9 +50,9 @@ This skill reviews only. It never edits, commits or pushes code.
   PR description and say so.
 - Risk, in that worktree, which classifies with its own `.claude/workflow.json`: compare that file
   with the one step 0 loaded first. When it is missing (the config is not committed) or differs
-  (`git diff --no-index --no-textconv --quiet` exits 1: the diff changes it, or the branch forked
-  before a change to it), run no classification with it (its patterns are the head's), take
-  `touchesRisk` as true, say so, and give step 3 the whole diff. Else:
+  (`git diff --no-index --no-ext-diff --no-textconv --quiet` exits 1: the diff changes it, or the
+  branch forked before a change to it), run no classification with it (its patterns are the head's),
+  take `touchesRisk` as true, say so, and give step 3 the whole diff. Else:
   `node "${CLAUDE_PLUGIN_ROOT}/scripts/risk.mjs" --base <base> --json`.
 - Tier: given, or from the PR body, or classify with the triage rules (risk means at least T2).
 - Project rules: paths of `CLAUDE.md`, `AGENTS.md`, `docs.done`, conventions docs, and the
