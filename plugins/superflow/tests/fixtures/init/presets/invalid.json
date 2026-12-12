@@ -1,0 +1,9 @@
+{
+  "name": "invalid",
+  "config": {
+    "branches": { "integration": "develop" },
+    "commands": { "test": "npm test" },
+    "gate": { "steps": ["test"] },
+    "night": { "finalPr": "sometimes" }
+  }
+}
