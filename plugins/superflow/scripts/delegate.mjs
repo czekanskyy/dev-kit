@@ -276,6 +276,9 @@ function gitFiles(places) {
  * file below hooks/ (a link as the link).
  */
 function gitDirFiles(dir, key, state) {
+  // A git folder that is a link (a junction on Windows): the link too, so pointing it elsewhere shows.
+  const own = linkOf(dir);
+  if (own) state.set(`${key(dir)}/`, own);
   for (const f of ['config', 'config.worktree']) configWithIncludes(path.join(dir, f), key, state);
   for (const f of ['commondir', 'gitdir', path.join('info', 'attributes')]) state.set(key(path.join(dir, f)), hashOf(path.join(dir, f)));
   filesBelow(path.join(dir, 'hooks'), key, state);
@@ -299,7 +302,10 @@ function filesBelow(dir, key, state, seen = new Set()) {
   } catch {
     // missing
   }
-  if (!names.length) state.set(key(dir), hashOf(dir));
+  // The folder itself: a link as the link (hooks/ pointed at a copy shows), else when empty or missing.
+  const own = linkOf(dir);
+  if (own) state.set(key(dir), own);
+  else if (!names.length) state.set(key(dir), hashOf(dir));
   for (const n of names) {
     const abs = path.join(dir, n);
     const link = linkOf(abs);
@@ -618,12 +624,17 @@ function linkOf(abs) {
 export function treeChanges(before, after) {
   const b = before.entries;
   const a = after.entries;
-  // Another checkout that came or went meanwhile (another session's worktree): its .git file, and its
-  // folder where git lists it on its own (a worktrees folder that is not ignored, or ignored by `/*`).
+  // Another checkout that came or went meanwhile (another session's worktree): its .git file, and a
+  // folder git lists on one side only (untracked or ignored) whose files there are other checkouts'
+  // .git files alone (the worktree's own folder, or the worktrees folder the first one made). The
+  // folders listed below it are judged each on its own.
   const passing = (k) => {
     if (b.has(k) && a.has(k)) return false;
     const side = b.has(k) ? b : a;
-    return side.get(k).startsWith('checkout ') || (k.endsWith('/') && Boolean(side.get(`${k}.git`)?.startsWith('checkout ')));
+    if (side.get(k).startsWith('checkout ')) return true;
+    if (!/^(untracked|ignored) dir$/.test(side.get(k))) return false;
+    const below = [...side].filter(([x]) => x.startsWith(k) && !x.endsWith('/'));
+    return below.length > 0 && below.every(([, v]) => v.startsWith('checkout '));
   };
   const changed = [...new Set([...b.keys(), ...a.keys()])].filter((k) => b.get(k) !== a.get(k) && !passing(k));
   const bg = before.gitEntries;

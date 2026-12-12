@@ -660,6 +660,39 @@ describe('Grok (a temporary detached worktree, read-only flags, the tree checked
         assert.match(r.out, /a worktree came or went during the codex call, not checked: \.claude\/worktrees\/w2\/ \((added|removed)\)/);
       }
     }
+    // The first worktree, under a worktrees folder ignored whole that is not there yet (as init writes
+    // it), and one whose name holds a slash, under `/*`.
+    for (const [ignore, name] of [
+      ['/.claude/worktrees/\n', '.claude/worktrees/w1'],
+      ['.claude/worktrees/*\n', '.claude/worktrees/feat/x'],
+    ]) {
+      const dir = repo();
+      write(dir, '.gitignore', ignore);
+      git(dir, 'add', '.gitignore');
+      git(dir, 'commit', '-q', '-m', 'ignore');
+      for (const args of [
+        ['worktree', 'add', '-q', '--detach', name, 'HEAD'],
+        ['worktree', 'remove', '--force', name],
+      ]) {
+        const r = delegate(dir, ['diff', '--base', 'base'], { mode: 'gitin', env: { FAKE_CLI_FILE: '.', FAKE_CLI_TEXT: JSON.stringify(args) } });
+        assert.equal(r.status, 0, `git ${args.join(' ')}, ignore ${JSON.stringify(ignore)}: ${r.out}`);
+      }
+    }
+  });
+
+  test('a hooks folder or a submodule git folder that is a link, pointed at an identical copy, fails the call', () => {
+    const dir = repo();
+    const hooks = path.join(dir, '.git', 'hooks');
+    fs.mkdirSync(hooks, { recursive: true });
+    fs.writeFileSync(path.join(hooks, 'pre-commit'), 'exit 0\n');
+    const shared = path.join(tmp('superflow-hooksdir-'), 'hooks');
+    fs.cpSync(hooks, shared, { recursive: true });
+    fs.rmSync(hooks, { recursive: true, force: true });
+    fs.symlinkSync(shared, hooks, 'junction');
+    assert.equal(delegate(dir, ['diff', '--base', 'base']).status, 0);
+    const r = delegate(dir, ['diff', '--base', 'base'], { mode: 'relink', env: { FAKE_CLI_FILE: '.git/hooks' } });
+    assert.equal(r.status, 1, r.out);
+    assert.ok(r.out.includes('.git/hooks'), r.out);
   });
 
   test('a tracked file a nested repository\'s config includes keeps its own entry, and a nested .git linked to a .git file is followed', () => {
@@ -735,6 +768,9 @@ describe('Grok (a temporary detached worktree, read-only flags, the tree checked
     });
     assert.equal(through.status, 1, through.out);
     assert.ok(through.out.includes('.git/worktrees/w1/modules/sub/config'), through.out);
+    const relinked = delegate(w1, ['diff', '--base', 'base'], { mode: 'relink', env: { FAKE_CLI_FILE: path.join(common, 'worktrees', 'w1', 'modules', 'sub') } });
+    assert.equal(relinked.status, 1, relinked.out);
+    assert.ok(relinked.out.includes('.git/worktrees/w1/modules/sub/'), relinked.out);
   });
 
   test('a .git put in a tracked folder, as a folder or a file, a write to the git folder one there points at, or a switch of HEAD\'s branch, fails the call', () => {
