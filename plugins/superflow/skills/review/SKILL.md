@@ -31,16 +31,18 @@ This skill reviews only. It never edits, commits or pushes code.
   with `.agent-scope` there holding `review: <SHA>`. Add `/.agent-scope`, and `/<root>/` when that
   root lies inside the main checkout and `git check-ignore -q <root>` fails, to
   `git rev-parse --git-path info/exclude` when that file lacks them, so no pass and no status of the
-  main checkout counts them. That worktree keeps the reviewed code fixed; it is no sandbox: a
-  relative `core.hooksPath`, or a filter or diff driver of the config whose command lies in the
-  tree, still runs the head's code there, as `build` and `prove` do anyway. Run each command there
-  as `git -C <path>` or `(cd <path> && ...)`, never a bare `cd`: the session and its guard stay in
-  the checkout of step 0. `<base>` is the SHA of `<remote>/<baseRefName>` for a PR, else of
-  `<remote>/<integration>`, read once with `git rev-parse` after
+  main checkout counts them. That worktree keeps the reviewed code safe from commits and edits made
+  elsewhere; it is no sandbox: a relative `core.hooksPath`, or a filter or diff driver of the config
+  whose command lies in the tree, runs the head's code there, which can also change its files, as
+  `build` and `prove` run a head they work on (for a PR neither ran, this review runs it first). Run
+  each command there as `git -C <path>` or `(cd <path> && ...)`, never a bare `cd`: the session and
+  its guard stay in the checkout of step 0. `<base>` is the SHA of `<remote>/<baseRefName>` for a
+  PR, else of `<remote>/<integration>`, read once with `git rev-parse` after
   `git fetch <remote> +<base branch>:refs/remotes/<remote>/<base branch>` and used in every pass.
 - The diff, of that SHA and never of the moving PR (`gh pr diff` can show a later push):
-  `git diff --no-ext-diff --no-textconv <base>...<SHA>`; any other diff, `git show` or `git log -p`
-  of the head takes `--no-textconv` too, so every pass reads the committed text.
+  `git diff --no-ext-diff --no-textconv <base>...<SHA>`; any other `git diff` of the head takes both
+  flags, and `git show` or `git log -p` takes `--no-textconv`, so every pass reads the committed
+  text.
 - Evidence: the PR body (for a branch, the description `build` hands over or the user points to,
   if any; for a PR whose proof is a comment, as on the final PR of a night run, also its latest
   comment headed `## Proof`, from `gh pr view <n> --comments`; a Proof table for another head is
