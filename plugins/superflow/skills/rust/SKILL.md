@@ -80,7 +80,7 @@ Where `Cargo.lock` is committed, steps 2 and 3 take `--locked`
 (`cargo clippy --all-targets --locked -- -D warnings`, `cargo test --locked`), so neither rewrites
 the lock file; in a workspace both take `--workspace`. From Cargo 1.97 the Clippy book prefers
 `CARGO_BUILD_WARNINGS=deny` (or `[build] warnings = "deny"` in `.cargo/config.toml`) to
-`-- -D warnings`, which rebuilds on every switch; either fails on the same warnings.
+`-- -D warnings`, which invalidates the build cache; either fails on the same warnings.
 
 `target/` is build output: never commit it, and it may be deleted to free space.
 
