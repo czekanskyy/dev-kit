@@ -132,9 +132,19 @@ into the night branch ("depends on <id>"), and turned a stale `running` task int
    brief. The queue's `decisions` lines are settled; do not reopen them. Pass the plugin root and
    the run's effort level to every subagent.
 4. Night overrides (they win over those skills):
-   - Use the prepared branch and worktree; skip the skill's own branch step. The implementer works
-     there too, so no `isolation: worktree` for it. A subagent that needs a worktree of its own gets
-     the same `.agent-scope` line (`run: <runId>`) there before it starts.
+   - Use the prepared branch and worktree; skip the skill's own branch step. A subagent without a
+     worktree of its own (the quick-fixer, an explorer) gets the task worktree's path and works only
+     there: every command as `cd "<worktree>" && ...`, every file by its absolute path under it.
+   - The implementer always runs in a worktree of its own (its definition sets `isolation: worktree`).
+     Claude Code cuts that from the repository's default branch, never from the night head, on a
+     branch of its own, and refuses its git commands anywhere else. So its brief says, before anything
+     else: write `.agent-scope` there with the line `run: <runId>`, run `git reset --hard <branch>`
+     (the task branch: the repository shares it, but it is checked out in the task worktree, so never
+     switch to it), and run `worktree.setup` if set; then implement and commit there, and never push.
+     When it returns, bring its commits onto the task branch with
+     `git -C "<worktree>" merge --ff-only <its last commit>`; anything but a fast-forward: defer
+     (category blocked). Every later implementer round does the same. Remove its worktree with
+     `git worktree remove <path>` when the guard allows it; otherwise leave it.
    - Push the task branch with its destination spelled out, `git push -u <remote> <branch>:<branch>`
      (a push without one may be refused while a night is live). The PR base is `<night>`:
      `gh pr create --base <night>`. Never a PR into the target, the integration branch or a

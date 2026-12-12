@@ -291,6 +291,13 @@ describe('night skills on one night branch (criteria 18, 19, 23)', () => {
     assert.match(night, /`gh pr create --base <night>`/);
   });
 
+  test('the isolated implementer starts from the task branch and its commits reach it by a fast-forward (spec risk)', () => {
+    const night = read('night').replace(/\s+/g, ' ');
+    assert.match(night, /run `git reset --hard <branch>` \(the task branch/);
+    assert.match(night, /`git -C "<worktree>" merge --ff-only <its last commit>`/);
+    assert.doesNotMatch(night, /no `isolation: worktree` for it/);
+  });
+
   test('report links the final pull request from the shared body and never releases the marker itself', () => {
     const report = read('report');
     assert.match(report, /night-branch\.mjs" body/);
