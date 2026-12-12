@@ -1,7 +1,7 @@
 ---
 type: regex
-pattern: 'Note:\s*\S*docs/research/'
+pattern: 'docs/research/[\w.-]+\.md'
 ---
 
-The skill itself ran: its reply names the note under docs/research/. A slash command that reached
+The skill itself ran: its reply names the note it wrote under docs/research/. A slash command that reached
 Claude as plain text would not produce this.
