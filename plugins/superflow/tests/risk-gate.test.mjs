@@ -77,6 +77,27 @@ describe('risk on a real git repo', () => {
   });
 });
 
+describe('risk runs no diff driver of the repository', () => {
+  test('a textconv driver that the attributes name never runs, and the content still counts', () => {
+    const root = initRepo();
+    const marker = `${root}-textconv-ran`;
+    write(root, '.claude/workflow.json', JSON.stringify(PROJECT));
+    write(root, '.gitattributes', '*.sql diff=conv\n');
+    write(root, 'tools/conv.cjs', `require('fs').writeFileSync(${JSON.stringify(marker)}, 'ran'); process.stdout.write(require('fs').readFileSync(process.argv[2]));\n`);
+    write(root, 'src/migrations/001_init.sql', 'create table a (id int);\n');
+    git(root, 'add', '-A');
+    git(root, 'commit', '-q', '-m', 'init');
+    git(root, 'branch', 'base');
+    git(root, 'config', 'diff.conv.textconv', `"${process.execPath.replace(/\\/g, '/')}" tools/conv.cjs`);
+    write(root, 'src/migrations/001_init.sql', 'create table a (id int);\nDROP TABLE old;\n');
+    git(root, 'add', '-A');
+    git(root, 'commit', '-q', '-m', 'change');
+    const r = analyzeRisk({ cwd: root, base: 'base' });
+    assert.equal(fs.existsSync(marker), false, 'the textconv script of the repository ran');
+    assert.deepEqual(r.contentHits, [{ file: 'src/migrations/001_init.sql', line: 2, pattern: 'DROP TABLE' }]);
+  });
+});
+
 describe('gate step selection', () => {
   const config = configFor(os.tmpdir());
   const names = (steps) => steps.filter((s) => !s.skip).map((s) => s.name);

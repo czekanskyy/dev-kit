@@ -75,6 +75,12 @@ describe('codex-review.mjs and review.codex.enabled', () => {
     assert.equal(r.argv[r.argv.indexOf('--effort') + 1], 'high');
   });
 
+  test('it tells Codex to read the range with no diff driver of the repository', () => {
+    const r = codexReview(['--caller-config']);
+    assert.equal(r.status, 0, r.out);
+    assert.ok(r.argv.some((a) => a.includes('git diff --no-ext-diff --no-textconv') && a.includes('git show --no-textconv')), r.argv.join(' '));
+  });
+
   test('given --caller-config without --effort, the effort is high, never the checkout\'s', () => {
     const r = codexReview(['--caller-config']);
     assert.equal(r.status, 0, r.out);
