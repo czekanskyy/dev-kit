@@ -132,8 +132,9 @@ sentence, never a patch.
 
 ```
 Audit: <report path>   Head: <short sha>   Mode: quick | deep
-Blocker <n>, major <n>, minor <n>   Not run: <n>
-Top findings: <the blockers, one line each, or the three highest>
+Blocker <n>, major <n>, minor <n>   Not run: <checks, one reason each>
+Top findings (every blocker, else the three highest), one line each:
+<n>. <severity> | <dimension> | <finding> | <evidence>
 ```
 
 **Next step:** route each blocker as a task of its own; with no blocker left, walk the go-live list.
