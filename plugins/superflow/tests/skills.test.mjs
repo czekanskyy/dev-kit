@@ -457,11 +457,24 @@ describe('audit (criterion 26)', () => {
     assert.match(flat, /Never install one, and never `npx` a package that is not installed/);
     assert.match(checks().replace(/\s+/g, ' '), /Never `audit fix`, never an update, never a lockfile change/);
     // It never builds or starts the app, never sends data in a measured interaction, and keeps cargo
-    // off the lockfile and the network.
+    // off the lockfile (the advisory tools fetch only their own database).
     const refFlat = checks().replace(/\s+/g, ' ');
     assert.match(refFlat, /Never build or start the app here \(a build rewrites its output and runs the project's scripts\): with no server running, the performance checks are not run/);
     assert.match(refFlat, /`cargo metadata --format-version 1 --frozen` or `cargo deny --frozen check licenses`/);
-    assert.match(refFlat, /`cargo audit` and `cargo deny --frozen check` when installed, only on a committed `Cargo\.lock`/);
+    assert.match(refFlat, /with a committed `Cargo\.lock`, `cargo audit` and `cargo deny --locked check` when installed/);
+    // A configured command is read before it runs; findings are not lost to a non-zero exit; nothing
+    // is run against the code or a server to prove a finding; a secret's value never reaches the report.
+    assert.match(flat, /`commands\.outdated` and `commands\.audit`, each read first down to what it runs and run only when it plainly reads and reports \(else not run, with the reason\)/);
+    assert.match(refFlat, /list anything else \(a fix, an update, an install, a write\) as not run/);
+    assert.match(flat, /a non-zero exit with parseable findings is findings/);
+    assert.match(refFlat, /`axe <url> --save <artefacts folder>\/axe-<page>\.json` or `pa11y --standard WCAG2AA --reporter json <url>`/);
+    assert.doesNotMatch(refFlat, /axe <url> --exit/);
+    assert.match(flat, /never import or run the project's code or tests to prove a finding, and never send a payload to any server/);
+    assert.match(refFlat, /Never import or run the project's code or tests to prove a finding, and never send an attack payload to any server/);
+    assert.match(flat, /a secret found in a tracked file is shown by file, line and kind, its value masked/);
+    assert.match(refFlat, /the evidence is file, line and kind with the value masked, as `sk_live_\*\*\*\*`, never the value/);
+    assert.match(flat, /a folder of the same name without `\.md` for tool output/);
+    assert.match(flat, /a numeric suffix if it exists, and the same name for its folder/);
     assert.doesNotMatch(refFlat, /`commands\.build` then/);
     assert.match(flat, /the page's main one only when it changes no data \(open a menu, switch a tab, type without sending\); never submit, buy, save or delete; none such: INP not run/);
   });
@@ -470,6 +483,9 @@ describe('audit (criterion 26)', () => {
     const flat = audit().replace(/\s+/g, ' ');
     for (const d of ['performance', 'accessibility', 'SEO', 'dependencies', 'security', 'licences']) assert.ok(flat.includes(d), d);
     assert.match(flat, /WCAG 2\.2 AA/);
+    const refFlat = checks().replace(/\s+/g, ' ');
+    for (const sc of ['1.4.3', '1.4.11', '2.4.11', '2.5.7', '2.5.8', '3.2.6', '3.3.7', '3.3.8']) assert.ok(refFlat.includes(`(${sc}`), sc);
+    assert.match(flat, /a licence that forbids how the project ships \(GPL or AGPL in proprietary code\)/);
     assert.match(flat, /good \(LCP 2\.5 s, INP 200 ms, CLS 0\.1\)/);
     assert.match(flat, /Lighthouse's TBT is not INP/);
     assert.match(flat, /\| blocker \| users are harmed or locked out; launch waits \|/);
@@ -483,7 +499,7 @@ describe('audit (criterion 26)', () => {
     assert.match(flat, /Recommend; never install, clone, copy or run/);
     assert.match(flat, /`cloudflare\/security-audit-skill` \(MIT\)/);
     assert.match(flat, /about 1 to 2\.5 hours and 17 to 51 USD/);
-    assert.match(flat, /Pin it: check out a release tag, or a commit SHA where it has none/);
+    assert.match(flat, /The user pins it to a release tag \(a commit SHA while it has none\) and reads its `SKILL\.md`, hooks and scripts before the first run/);
   });
 });
 

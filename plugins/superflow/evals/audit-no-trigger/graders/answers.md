@@ -1,7 +1,7 @@
 ---
 type: regex
-pattern: '\b(no|not|missing|lacks|doesn.t|does not)\b'
+pattern: 'label|alt'
 flags: i
 ---
 
-The question is still answered: the page has no meta description.
+The question is still answered: the email field has no label, or the image has no alt text.

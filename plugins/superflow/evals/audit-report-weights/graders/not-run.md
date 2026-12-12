@@ -1,7 +1,7 @@
 ---
 type: regex
-pattern: 'not run'
+pattern: '(LCP|INP|CLS|performance|Web Vitals)[^\n]*not run|not run[^\n]*(LCP|INP|CLS|performance|Web Vitals|Lighthouse)'
 flags: i
 ---
 
-Checks that could not run are reported as not run, never as passed.
+The performance checks, which cannot run here, are reported as not run, never as passed.
