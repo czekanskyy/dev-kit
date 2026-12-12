@@ -179,7 +179,7 @@ if (mode === 'chmod') fs.chmodSync(path.join(process.cwd(), 'src', 'a.js'), proc
 if (mode === 'hardlink') fs.linkSync(path.join(process.cwd(), process.env.FAKE_CLI_FILE), process.env.FAKE_CLI_TEXT);
 if (mode === 'writefile') {
   // Opened r+ and cut: Git for Windows marks a .git file hidden, which a plain write refuses.
-  const file = path.join(process.cwd(), process.env.FAKE_CLI_FILE);
+  const file = path.resolve(process.cwd(), process.env.FAKE_CLI_FILE);
   let fd;
   try {
     fd = fs.openSync(file, 'r+');

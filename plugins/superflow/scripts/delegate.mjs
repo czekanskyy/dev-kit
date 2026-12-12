@@ -18,14 +18,15 @@
 // with the request (the diff and the spec, or the plan or decision file) in a temporary file, so a
 // write lands outside this checkout.
 // Before and after the call: the git files (the repository's config, config.worktree, hooks and
-// info, those of each submodule's git folder, the worktree links, every global, system and included
-// config) are read from disk before any git runs; then the working trees, from git's lists (index,
-// untracked, ignored) and each file's content on disk (inside an untracked repository or a
-// submodule too, with its `.git` file or the config, hooks and info of its `.git` folder; inside an
-// ignored folder, each file's size, modification time and id), links as links, with no status or
-// diff, so no driver of a config runs. git is found on PATH once, before the CLI, and every call
-// has fsmonitor, hooks and replace refs off. A CLI that changed one fails the call, the files are
-// named and the opinion dropped. Once Grok ran, its worktree goes without git.
+// info, those of each submodule's git folder, the files a config includes, the worktree links,
+// every global, system and included config) are read from disk before any git runs; then the
+// working trees, from git's lists (index, untracked, ignored) and each file's content on disk
+// (inside an untracked repository or a submodule too, with its `.git` file and the config,
+// includes, hooks and info of its git folder; inside an ignored folder, each file's size,
+// modification time and id), links as links, with no status or diff, so no driver of a config runs.
+// git is found on PATH once, before the CLI, and every call has fsmonitor, hooks and replace refs
+// off. A CLI that changed one fails the call, the files are named and the opinion dropped. Once
+// Grok ran, its worktree goes without git.
 // Exit codes: 0 opinion printed, 3 the CLI is unavailable (a `<CLI>_UNAVAILABLE: <why>` line; the
 // caller goes on single-family), 1 bad usage, an error, or a changed tree.
 import { execFileSync, spawnSync } from 'node:child_process';
@@ -243,23 +244,71 @@ function gitFiles(places) {
       const abs = path.join(gitDir, f);
       state.set(key(abs), f === 'config.worktree' ? configHash(abs) : hashOf(abs));
     }
-    for (const f of ['config', 'config.worktree']) state.set(`.git/${f}`, configHash(path.join(common, f)));
     // The repository's git folder, and each submodule's (modules/<name>, nested ones too).
-    for (const dir of [common, ...moduleDirs(path.join(common, 'modules'))]) {
-      if (dir !== common) for (const f of ['config', 'config.worktree']) state.set(key(path.join(dir, f)), configHash(path.join(dir, f)));
-      for (const d of ['hooks', 'info']) {
-        let names = [];
-        try {
-          names = fs.readdirSync(path.join(dir, d));
-        } catch {
-          // missing
-        }
-        if (!names.length) state.set(key(path.join(dir, d)), hashOf(path.join(dir, d)));
-        for (const n of names) state.set(key(path.join(dir, d, n)), hashOf(path.join(dir, d, n)));
-      }
-    }
+    for (const dir of [common, ...moduleDirs(path.join(common, 'modules'))]) gitDirFiles(dir, key, state);
   }
   return state;
+}
+
+/**
+ * The files of one git folder that git takes a command from, by content, into state under key():
+ * config and config.worktree with every file they include, commondir and gitdir, and every file
+ * below hooks/ and info/ (a link as the link).
+ */
+function gitDirFiles(dir, key, state) {
+  for (const f of ['config', 'config.worktree']) configWithIncludes(path.join(dir, f), key, state);
+  for (const f of ['commondir', 'gitdir']) state.set(key(path.join(dir, f)), hashOf(path.join(dir, f)));
+  for (const d of ['hooks', 'info']) filesBelow(path.join(dir, d), key, state);
+}
+
+/** Every file below dir by content and permission bits, a link as the link; the folder itself when empty or missing. */
+function filesBelow(dir, key, state) {
+  let names = [];
+  try {
+    names = fs.readdirSync(dir);
+  } catch {
+    // missing
+  }
+  if (!names.length) state.set(key(dir), hashOf(dir));
+  for (const n of names) {
+    const abs = path.join(dir, n);
+    const link = linkOf(abs);
+    if (link) state.set(key(abs), link);
+    else if (fs.lstatSync(abs, { throwIfNoEntry: false })?.isDirectory()) filesBelow(abs, key, state);
+    else state.set(key(abs), `${hashOf(abs)} ${modeOf(abs)}`);
+  }
+}
+
+/** An `[include]` or `[includeIf "<condition>"]` section header. */
+const INCLUDE = /^\s*\[\s*include(?:if\s+"[^"]*")?\s*\]$/i;
+
+/**
+ * A config file's hash, and those of the files it includes (include.path, includeIf.<cond>.path,
+ * followed from the text whatever the condition, recursively), into state under key().
+ */
+function configWithIncludes(file, key, state, seen = new Set()) {
+  if (seen.has(file)) return;
+  seen.add(file);
+  state.set(key(file), configHash(file));
+  let text;
+  try {
+    text = fs.readFileSync(file, 'utf8');
+  } catch {
+    return;
+  }
+  let include = false;
+  for (let line of text.split(/\r?\n/)) {
+    const header = HEADER.exec(line);
+    if (header) {
+      include = INCLUDE.test(header[0]);
+      line = line.slice(header[0].length);
+    }
+    const m = include && /^\s*path\s*=\s*(.*?)\s*$/i.exec(line);
+    if (!m) continue;
+    let target = m[1].replace(/^"(.*)"$/, '$1');
+    if (target.startsWith('~/')) target = path.join(process.env.HOME || os.homedir(), target.slice(2));
+    configWithIncludes(path.resolve(path.dirname(file), target), key, state, seen);
+  }
 }
 
 /** The git folders of submodules below base (a folder with a HEAD file), nested ones too. */
@@ -305,7 +354,7 @@ export function treeState(root, skip = []) {
   } catch {
     // no commit yet
   }
-  const worktrees = path.join(path.resolve(root, git(root, ['rev-parse', '--git-common-dir']).trim()), 'worktrees');
+  const common = path.resolve(root, git(root, ['rev-parse', '--git-common-dir']).trim());
   // Left out: this script's own scratch folder (when the temp folder lies in the repository).
   const skipped = (rel) => skip.some((s) => s === path.join(root, rel) || inside(s, path.join(root, rel)));
   const entries = new Map();
@@ -335,7 +384,7 @@ export function treeState(root, skip = []) {
     // A submodule or an untracked repository holds source: its files by content. An ignored folder can
     // be large (node_modules): its files by size, modification time and id.
     const content = !value.startsWith('ignored ');
-    walk(root, rel.endsWith('/') ? rel : `${rel}/`, entries, { worktrees, skip, content });
+    walk(root, rel.endsWith('/') ? rel : `${rel}/`, entries, { common, skip, content });
   }
   return { head, entries };
 }
@@ -346,8 +395,9 @@ export function treeState(root, skip = []) {
  * hard-links the same file changes it), a link as a link, following none. Left out: `.git` entries (a nested repository's own data), another
  * checkout of this repository (its .git file points into .git/worktrees), and the skip folders.
  */
-function walk(root, rel, entries, { worktrees, skip, content }) {
+function walk(root, rel, entries, { common, skip, content }) {
   const dir = path.join(root, rel);
+  const worktrees = path.join(common, 'worktrees');
   if (skip.some((s) => s === dir.replace(/[\\/]$/, '') || inside(s, dir))) return;
   const gitfile = path.join(dir, '.git');
   try {
@@ -375,15 +425,37 @@ function walk(root, rel, entries, { worktrees, skip, content }) {
       else if (name === '.git' && st.isDirectory()) {
         // A nested repository's git folder: only the files git takes a command from, by content.
         // Its refs, index, objects and logs change under a fetch or a status and are left out.
-        for (const f of ['config', 'config.worktree', 'commondir']) entries.set(`${r}/${f}`, `file ${hashOf(path.join(abs, f))}`);
-        for (const d of ['hooks', 'info']) walk(root, `${r}/${d}/`, entries, { worktrees, skip, content: true });
-      } else if (st.isDirectory()) walk(root, `${r}/`, entries, { worktrees, skip, content });
-      else if (content || name === '.git') entries.set(r, `file ${hashOf(abs)} ${(st.mode & 0o777n).toString(8)}`);
+        nestedGitDir(root, abs, entries);
+      } else if (st.isDirectory()) walk(root, `${r}/`, entries, { common, skip, content });
+      else if (name === '.git') {
+        // A .git file, and the git folder it points at unless it is this repository's (gitFiles reads those).
+        entries.set(r, `file ${hashOf(abs)} ${(st.mode & 0o777n).toString(8)}`);
+        try {
+          const target = /^gitdir:\s*(.+?)\s*$/m.exec(fs.readFileSync(abs, 'utf8'))?.[1];
+          const gitDir = target && path.resolve(dir, target);
+          if (gitDir && gitDir !== common && !inside(common, gitDir)) nestedGitDir(root, gitDir, entries);
+        } catch {
+          // unreadable: its entry says so
+        }
+      } else if (content) entries.set(r, `file ${hashOf(abs)} ${(st.mode & 0o777n).toString(8)}`);
       else entries.set(r, `file ${st.size} ${st.mtimeNs} ${st.ino} ${(st.mode & 0o777n).toString(8)}`);
     } catch {
       entries.set(r, 'missing');
     }
   }
+}
+
+/** A nested git folder's command files (gitDirFiles), and its common folder's when it is a linked worktree's. */
+function nestedGitDir(root, gitDir, entries) {
+  const key = (abs) => (inside(root, abs) ? path.relative(root, abs) : abs).replace(/\\/g, '/');
+  const state = new Map();
+  gitDirFiles(gitDir, key, state);
+  try {
+    gitDirFiles(path.resolve(gitDir, fs.readFileSync(path.join(gitDir, 'commondir'), 'utf8').trim()), key, state);
+  } catch {
+    // not a linked worktree's git folder
+  }
+  for (const [k, v] of state) entries.set(k, `file ${v}`);
 }
 
 /** A file's permission bits (the executable bit on POSIX, read-only on Windows), as octal. */

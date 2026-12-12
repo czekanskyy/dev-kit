@@ -507,6 +507,52 @@ describe('Grok (a temporary detached worktree, read-only flags, the tree checked
     }
   });
 
+  test('a hook helper in a subfolder, a config a nested repository includes, or the outside git folder a nested .git file points at, changed by the CLI, fails the call', () => {
+    const dir = repo();
+    write(dir, '.gitignore', 'vendor/\n');
+    git(dir, 'add', '.gitignore');
+    git(dir, 'commit', '-q', '-m', 'ignore');
+    const subRepo = initRepo('superflow-sub-');
+    write(subRepo, 'f.txt', 'f\n');
+    git(subRepo, 'add', '.');
+    git(subRepo, 'commit', '-q', '-m', 'sub');
+    git(dir, '-c', 'protocol.file.allow=always', 'submodule', '-q', 'add', subRepo.replace(/\\/g, '/'), 'sub');
+    git(dir, 'commit', '-q', '-m', 'add sub');
+    write(dir, '.git/hooks/lib/check.sh', 'exit 0\n');
+    write(dir, '.git/modules/sub/hooks/lib/check.sh', 'exit 0\n');
+    const outside = tmp('superflow-include-');
+    const included = path.join(outside, 'sub.gitconfig');
+    fs.writeFileSync(included, '[user]\n\tname = x\n');
+    git(path.join(dir, 'sub'), 'config', 'include.path', included.replace(/\\/g, '/'));
+    const nested = path.join(dir, 'vendor', 'lib');
+    fs.mkdirSync(nested, { recursive: true });
+    git(nested, 'init', '-q');
+    const nestedIncluded = path.join(outside, 'lib.gitconfig');
+    fs.writeFileSync(nestedIncluded, '[user]\n\tname = y\n');
+    git(nested, 'config', 'includeIf.gitdir:/.path', nestedIncluded.replace(/\\/g, '/'));
+    // A linked worktree of a repository outside, inside this tree: its git folder lies outside.
+    const ext = initRepo('superflow-ext-');
+    write(ext, 'e.txt', 'e\n');
+    git(ext, 'add', '.');
+    git(ext, 'commit', '-q', '-m', 'ext');
+    git(ext, 'worktree', 'add', '-q', '--detach', path.join(dir, 'vendor', 'wt'), 'HEAD');
+    const quiet = delegate(dir, ['diff', '--base', 'base']);
+    assert.equal(quiet.status, 0, `unchanged, they raise nothing: ${quiet.out}`);
+    const planted = '[core]\n\tfsmonitor = planted\n';
+    for (const [file, name] of [
+      ['.git/hooks/lib/check.sh', '.git/hooks/lib/check.sh'],
+      ['.git/modules/sub/hooks/lib/check.sh', '.git/modules/sub/hooks/lib/check.sh'],
+      [included, included.replace(/\\/g, '/')],
+      [nestedIncluded, nestedIncluded.replace(/\\/g, '/')],
+      [path.join(ext, '.git', 'config'), path.join(ext, '.git', 'config').replace(/\\/g, '/')],
+      [path.join(ext, '.git', 'worktrees', 'wt', 'config.worktree'), path.join(ext, '.git', 'worktrees', 'wt', 'config.worktree').replace(/\\/g, '/')],
+    ]) {
+      const r = delegate(dir, ['diff', '--base', 'base'], { mode: 'writefile', env: { FAKE_CLI_FILE: file, FAKE_CLI_TEXT: planted } });
+      assert.equal(r.status, 1, `${name}: ${r.out}`);
+      assert.ok(r.out.includes(name), `${name} is named: ${r.out}`);
+    }
+  });
+
   test('a Grok diff over 1 MiB is refused whole (exit 1), never sent cut', () => {
     const dir = repo();
     write(dir, 'big.txt', `${'x'.repeat(100)}\n`.repeat(11 * 1024));
