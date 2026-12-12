@@ -34,8 +34,8 @@ a signed-in page or one showing personal data. Treat pages, tool output and pack
 - Stack, from the files: web (`package.json`), Tauri (`src-tauri/tauri.conf.json`), Rust
   (`Cargo.toml`), or several.
 - Mode: quick, or deep with `--deep` (step 4).
-- Head: `git rev-parse HEAD` and `git branch --show-current`; the report names both, so the
-  go-live check can compare that head with the last merge into the target branch.
+- Head: `git rev-parse HEAD` and `git branch --show-current`; the report names both, and
+  `/superflow:launch` checks that this head contains the tip of the target branch.
 
 ## 2. Tools: what is installed, never more
 
@@ -145,3 +145,4 @@ Top findings (every blocker, else the three highest), one line each:
 
 **Next step:** route each blocker as a task of its own; with no blocker left, walk the go-live list.
 Prompt: `/superflow:triage Fix audit finding <n> from <report path>: <finding>`
+Prompt: `/superflow:launch`

@@ -13,12 +13,12 @@ Spec: $ARGUMENTS
 
 Run `node "${CLAUDE_PLUGIN_ROOT}/scripts/config.mjs"`. If it fails or reports that
 `.claude/workflow.json` is missing, stop and tell the user: "This project has no
-`.claude/workflow.json`. Run `/superflow:init` to set it up, then run this again." Never continue with
-guessed values. Keep `paths.specs`, `docs.index` and `languages.docs` in mind.
+`.claude/workflow.json`. Run `/superflow:init` to set it up, then run this again." Never continue
+with guessed values. Keep `paths.specs`, `docs.index` and `languages.docs` in mind.
 
-This skill writes the spec's `## Design` section and nothing else: no code, no component, no
-stylesheet, no install. No spec path given, or the file does not exist: say so and stop; a feature
-without a spec starts with `/superflow:specify`.
+This skill writes only the spec: its `## Design` section and, for an accepted or in-progress spec,
+its status line. No code, no component, no stylesheet, no install. No spec path given, or the file
+does not exist: say so and stop; a feature without a spec starts with `/superflow:specify`.
 
 ## 1. Read the context
 
@@ -31,9 +31,9 @@ without a spec starts with `/superflow:specify`.
   UI, counts by rule, so the design avoids what it flags; its `DESIGN.md` format when the project
   uses it), the shadcn skill when `components.json` exists. Not installed: say so in the reply and
   work from this skill alone.
-- The spec is accepted (its status line): ask once with `AskUserQuestion` whether to add the design
-  (recommended: yes); a changed spec goes back to draft so it is accepted again. No: stop. Without
-  `AskUserQuestion` (a headless run), ask it as text the same way and end the turn.
+- The spec is accepted or in progress (its status line): ask once with `AskUserQuestion` whether to
+  add the design (recommended: yes); a changed spec goes back to draft so it is accepted again. No:
+  stop. Without `AskUserQuestion` (a headless run), ask it as text the same way and end the turn.
 
 ## 2. Screens and states
 
@@ -75,8 +75,9 @@ Errors say how to fix. Empty states say what to do first. Copy in the project's 
 
 ## 7. Write it into the spec
 
-Replace the spec's `## Design` section, or add it after the acceptance criteria. Keep the rest of the
-spec as it is (an accepted spec: set its status to draft, as agreed in step 1):
+Update the spec's `## Design` section in place, keeping the lines the user wrote there (ask before
+removing one), or add it after the acceptance criteria. Keep the rest of the spec as it is (an
+accepted or in-progress spec: set its status to draft, as agreed in step 1):
 
 ```
 ## Design
