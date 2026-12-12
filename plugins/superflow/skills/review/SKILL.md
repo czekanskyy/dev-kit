@@ -22,7 +22,10 @@ This skill reviews only. It never edits, commits or pushes code.
 - Head first: `gh pr view <n> --json headRefOid,baseRefName,title,body,url` (for a branch,
   `git rev-parse <branch>`). That SHA is the head this review is for, in every pass and in the
   hidden line of step 6.
-- Then the diff: `gh pr diff <n>` for a PR, otherwise `git diff <remote>/<integration>...<branch>`.
+- Then the diff of that SHA, never of the moving PR (`gh pr diff` can show a later push): for a PR,
+  `git fetch <remote> <baseRefName> pull/<n>/head`, then `git diff <remote>/<baseRefName>...<SHA>`
+  (git still lacks the SHA: the PR moved, start again); for a branch,
+  `git diff <remote>/<integration>...<SHA>`.
 - Evidence: the PR body (for a branch, the description `build` hands over or the user points to,
   if any; for a PR whose proof is a comment, as on the final PR of a night run, also its latest
   comment headed `## Proof`, from `gh pr view <n> --comments`; a Proof table for another head is
@@ -30,7 +33,9 @@ This skill reviews only. It never edits, commits or pushes code.
   The reviewer needs them for the red-to-green check.
 - Spec: the path given, or the one linked in the PR body, or the task brief. None: review against the
   PR description and say so.
-- Risk: `node "${CLAUDE_PLUGIN_ROOT}/scripts/risk.mjs" --pr <n> --json` (or `--base <ref>`).
+- Risk, of the same SHA: where `git rev-parse HEAD` is that SHA,
+  `node "${CLAUDE_PLUGIN_ROOT}/scripts/risk.mjs" --base <remote>/<base> --json`; elsewhere
+  `--pr <n> --json`, then read `headRefOid` again (moved: start again).
 - Tier: given, or from the PR body, or classify with the triage rules (risk means at least T2).
 - Project rules: paths of `CLAUDE.md`, `AGENTS.md`, `docs.done`, conventions docs, and the
   `guard.generated` and `guard.immutableOnceMerged` globs.

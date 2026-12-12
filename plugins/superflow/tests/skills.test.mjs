@@ -523,7 +523,11 @@ describe('night skills on one night branch (criteria 18, 19, 23)', () => {
   test('the hidden line names the head read before the diff, checked again before the comment is posted', () => {
     const review = read('review').replace(/\s+/g, ' ');
     const collect = review.slice(review.indexOf('## 1. Collect'), review.indexOf('## 2.'));
-    assert.ok(collect.indexOf('Head first:') >= 0 && collect.indexOf('Head first:') < collect.indexOf('Then the diff:'), 'review reads the diff before the head');
+    assert.ok(collect.indexOf('Head first:') >= 0 && collect.indexOf('Head first:') < collect.indexOf('Then the diff of that SHA'), 'review reads the diff before the head');
+    // The diff and the risk come from that SHA, so a push and a push back between the two head reads
+    // cannot put another diff under the line.
+    assert.match(collect, /Then the diff of that SHA, never of the moving PR \(`gh pr diff` can show a later push\): for a PR, `git fetch <remote> <baseRefName> pull\/<n>\/head`, then `git diff <remote>\/<baseRefName>\.\.\.<SHA>`/);
+    assert.match(collect, /Risk, of the same SHA: where `git rev-parse HEAD` is that SHA, `node "\$\{CLAUDE_PLUGIN_ROOT\}\/scripts\/risk\.mjs" --base <remote>\/<base> --json`; elsewhere `--pr <n> --json`, then read `headRefOid` again/);
     assert.match(review, /That SHA is the head this review is for, in every pass and in the hidden line of step 6/);
     assert.match(review, /checked out at the head of step 1 \(`git rev-parse HEAD` is that SHA/);
     assert.match(review, /Before posting, read `headRefOid` again: when it is not the head of step 1, the PR moved during the review, so post nothing, collect again and review the new head/);
