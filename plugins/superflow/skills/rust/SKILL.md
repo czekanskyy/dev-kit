@@ -1,0 +1,82 @@
+---
+name: rust
+description: Guides Rust work in this project (errors, lints, unit, integration and doc tests, the cargo gate steps) from the docs of the toolchain in use. Use when editing .rs files or Cargo.toml.
+paths:
+  - "**/*.rs"
+  - "**/Cargo.toml"
+  - "Cargo.lock"
+  - "rust-toolchain.toml"
+  - "clippy.toml"
+---
+
+# Rust in this project
+
+The language and its tools are documented by their makers: the Book, the Reference, the Cargo and
+Clippy books, rustdoc. This skill holds the order of work, the gate and the habits that keep a
+change reviewable, for any Rust work, also inside `build`, `specify` or `fix`. The project's own
+skills and `AGENTS.md` come first where they say more.
+
+## 1. The toolchain first
+
+- Read `rust-version` and `edition` in `Cargo.toml` and the channel in `rust-toolchain.toml` when
+  there is one; `cargo --version` and `rustc --version` show what runs. Write for that version: an
+  API or lint newer than `rust-version` breaks the build of everyone on the declared minimum.
+- A workspace (`[workspace]` in the root `Cargo.toml`): run commands from the root, and keep shared
+  settings (`[workspace.dependencies]`, `[workspace.lints]`) there.
+- `Cargo.lock` is committed for binaries and apps; CI and the gate build with `--locked`, so an
+  unplanned dependency change fails instead of slipping in. A new dependency is a decision: name it
+  in the PR with its licence.
+
+## 2. Idioms
+
+- Borrow before you clone: take `&str`, `&[T]` or `impl AsRef<Path>` in parameters, and return owned
+  values. A `.clone()` added to quiet the borrow checker is a design question, not a fix.
+- Iterators and combinators over index loops; `?` over nested `match` for errors; `Option` over
+  sentinel values.
+- Make invalid states unrepresentable: an enum or a newtype (`struct UserId(u64)`) over a bare
+  primitive or a pair of flags. Derive `Debug` on public types, and `Clone`, `PartialEq` where they
+  make sense.
+- No `unsafe` unless the task needs it; each block gets a `// SAFETY:` comment saying why it holds.
+- The Rust API Guidelines (https://rust-lang.github.io/api-guidelines/) for public APIs.
+
+## 3. Errors
+
+- Ask first whether a failure is expected (bad input, a missing file, a network error) or a bug.
+  Expected: return `Result`. A bug, an invariant that cannot fail: `expect("why it cannot fail")`.
+  No `unwrap()` outside tests and examples. The Book's chapter on error handling says when to panic.
+- A library returns its own error type (an enum, often with `thiserror`) that callers can match; an
+  application may use `anyhow` with `.context(...)` at each layer, so the message says what was
+  being done. Never drop an error with `let _ =` or `.ok()` without a comment saying why.
+
+## 4. Lints and format
+
+- Lint levels live in `[lints]` (or `[workspace.lints]` with `lints.workspace = true` in members),
+  not in scattered `#![deny]` attributes.
+- Silence a lint at the item with `#[expect(lint_name, reason = "...")]` (Rust 1.81 or later), not
+  `#[allow]`: `expect` warns once the reason is gone. Below 1.81, `#[allow]` with a comment.
+- Never weaken a lint level or add `-A` flags to make the gate pass; fix the code or ask.
+
+## 5. Tests
+
+- Unit tests sit next to the code in `#[cfg(test)] mod tests`; integration tests in `tests/` use the
+  public API only; examples in doc comments are doctests and run with `cargo test`, so keep them
+  compiling (`no_run` for side effects, `ignore` only with a reason).
+- Library and app-core code is test first by default (criterion 8): the failing test is committed
+  before the code, for an assertion failure and not a compile error (an empty stub that returns a
+  wrong value makes it compile).
+- A test name states the guarantee (`rejects_empty_name`), and expected values are literals.
+
+## 6. The gate
+
+The gate steps, in this order, each from the workspace root:
+
+1. `cargo fmt --check` (`cargo fmt` fixes it; commit the result).
+2. `cargo clippy --all-targets -- -D warnings` (`--all-targets` checks tests and examples too).
+3. `cargo test` (add `--locked` where the lock file is committed, and `--workspace` in a workspace).
+
+`target/` is build output: never commit it, and it may be deleted to free space.
+
+Docs: the Book (https://doc.rust-lang.org/book/), the `[lints]` table
+(https://doc.rust-lang.org/cargo/reference/manifest.html#the-lints-section), Clippy
+(https://doc.rust-lang.org/clippy/) and doc tests
+(https://doc.rust-lang.org/rustdoc/write-documentation/documentation-tests.html).

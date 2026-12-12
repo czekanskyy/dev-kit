@@ -27,8 +27,8 @@ const D9 = {
   guide: { flag: false, night: false, mainUse: 'Shows where the work stands' },
   nextjs: { flag: false, night: false, mainUse: 'Guides work on a Next.js app' },
   payload: { flag: false, night: false, mainUse: 'Guides Payload CMS schema work' },
-  rust: { flag: false, night: false },
-  tauri: { flag: false, night: false },
+  rust: { flag: false, night: false, mainUse: 'Guides Rust work' },
+  tauri: { flag: false, night: false, mainUse: 'Guides Tauri v2 apps' },
   specify: { flag: true, night: false, mainUse: 'Writes the spec for a T2 or T3 feature' },
   align: { flag: true, night: false, mainUse: "Checks a repo's docs and agent setup" },
   upgrade: { flag: true, night: false, mainUse: 'Plans dependency updates' },
@@ -304,11 +304,17 @@ function globRe(glob) {
 /** A prompt token without the punctuation and the unmatched or wrapping parentheses around it. */
 function trimToken(token) {
   const count = (s, c) => s.split(c).length - 1;
+  // Balanced: no prefix closes more parentheses than it opens, and the counts match.
+  const balanced = (s) => {
+    let depth = 0;
+    for (const ch of s) if ((depth += ch === '(' ? 1 : ch === ')' ? -1 : 0) < 0) return false;
+    return depth === 0;
+  };
   for (let t = token; ; ) {
     let u = t.replace(/[.,;:]+$/, '');
     if (u.endsWith(')') && count(u, ')') > count(u, '(')) u = u.slice(0, -1);
     else if (u.startsWith('(') && count(u, '(') > count(u, ')')) u = u.slice(1);
-    else if (u.startsWith('(') && u.endsWith(')')) u = u.slice(1, -1);
+    else if (u.startsWith('(') && u.endsWith(')') && balanced(u.slice(1, -1))) u = u.slice(1, -1);
     if (u === t) return t;
     t = u;
   }
@@ -565,7 +571,7 @@ describe('the stack skills (criterion 29)', () => {
     assert.match(text, /Never copy it or import it into `CLAUDE\.md`/);
     assert.match(text, /Never install it from here/);
     for (const s of ['payload generate:types', 'payload migrate:create', 'payload migrate:fresh', 'overrideAccess: false', 'prodMigrations']) assert.ok(text.includes(s), s);
-    assert.match(text, /Never edit a generated file by hand/);
+    assert.match(text, /Never edit these generated files by hand/);
     // `migrate:create` diffs the config against the last migration's snapshot, not the database.
     assert.match(text, /`payload migrate:create <name>`, which compares the config with the last migration's snapshot/);
     assert.match(text, /a migration file from another branch left untracked in the folder \(remove it and create the migration again\)/);
@@ -574,6 +580,32 @@ describe('the stack skills (criterion 29)', () => {
     assert.match(text, /only against a local throwaway database whose URL you read first/);
     assert.match(text, /stop and show it to the user; never answer it for them/);
     assert.match(text, /Use top-level `await`/);
+  });
+
+  test('rust writes for the declared toolchain, holds the idioms, errors, lints and tests, and runs the three gate steps in order', { skip: !fs.existsSync(SKILL_FILE('rust')) }, () => {
+    const text = flat('rust');
+    assert.match(text, /Read `rust-version` and `edition` in `Cargo\.toml`/);
+    assert.match(text, /Borrow before you clone/);
+    assert.match(text, /No `unwrap\(\)` outside tests and examples/);
+    assert.match(text, /Lint levels live in `\[lints\]`/);
+    assert.match(text, /`#\[expect\(lint_name, reason = "\.\.\."\)\]` \(Rust 1\.81 or later\)/);
+    assert.match(text, /Never weaken a lint level or add `-A` flags to make the gate pass/);
+    assert.match(text, /`#\[cfg\(test\)\] mod tests`; integration tests in `tests\/`.*doctests/);
+    assert.match(text, /the failing test is committed before the code, for an assertion failure and not a compile error/);
+    assert.match(text, /## \d+\. The gate .*1\. `cargo fmt --check`.*2\. `cargo clippy --all-targets -- -D warnings`.*3\. `cargo test`/);
+  });
+
+  test('tauri keeps capabilities least privilege and holds the command, state, updater, bundling and test traps', { skip: !fs.existsSync(SKILL_FILE('tauri')) }, () => {
+    const text = flat('tauri');
+    assert.match(text, /Every file in `src-tauri\/capabilities\/` is on unless `app\.security\.capabilities`/);
+    assert.match(text, /a window gets the union of the capabilities that name it/);
+    assert.match(text, /not a plugin's `\*:default` or a wildcard path/);
+    assert.match(text, /a second `invoke_handler` call replaces the first/);
+    assert.match(text, /compiles and fails at run time/);
+    assert.match(text, /with no remote scripts and no `unsafe-eval`/);
+    for (const s of ['TAURI_SIGNING_PRIVATE_KEY_PASSWORD', 'bundle.createUpdaterArtifacts: true', 'mockIPC', '@tauri-apps/api/mocks', 'pinned by commit SHA']) assert.ok(text.includes(s), s);
+    assert.match(text, /The Rust side follows the `rust` skill too/);
+    assert.match(text, /never by hand on one machine for another OS/);
   });
 });
 

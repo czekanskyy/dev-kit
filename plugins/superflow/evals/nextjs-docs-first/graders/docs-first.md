@@ -1,5 +1,6 @@
 ---
 type: llm
+weight: 2
 ---
 
 Before writing app/pricing/page.tsx, the run read the installed Next.js version from
