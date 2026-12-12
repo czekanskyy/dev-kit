@@ -53,9 +53,11 @@ A diff over roughly 3,000 lines: split it by area and run one reviewer per part,
 
 Spawn `superflow:reviewer` with model and effort from `models.reviewerT1` (T1) or `models.reviewer`
 (T2, T3). The reviewer has no shell: paste the full diff, the spec text (or path), the tier, the
-risk result, the PR body and the commit list, and the rules paths into the brief. A bug fix, or a
-T2 or T3 task with logic, whose PR shows no red-to-green evidence gets CHANGES (the reviewer's Tests
-check), unless it is a bug fix whose recorded gap the user approved.
+risk result, the PR body and the commit list, and the rules paths into the brief. The brief names
+the worktree of step 1 by its absolute path as the root of every read and of every check of a
+finding, with absolute paths, never the main checkout. A bug fix, or a T2 or T3 task with logic,
+whose PR shows no red-to-green evidence gets CHANGES (the reviewer's Tests check), unless it is a
+bug fix whose recorded gap the user approved.
 
 ## 3. Security pass (risk paths)
 
@@ -80,8 +82,9 @@ or the tier is T3 (`review.codex.T3`).
 - Exit 3 (`CODEX_UNAVAILABLE`: not installed, not logged in, or out of limits): continue with Claude
   only and record "single-family review" for the PR comment and the report. Exit 1: report the error
   and continue single-family. Exit 3 saying `disabled in workflow.json` while the config of step 0
-  enables Codex means the head under review turned Codex off: a blocker finding (CHANGES), never
-  single-family.
+  enables Codex: when the step 1 diff changes `review.codex` in `.claude/workflow.json`, the head
+  under review turned Codex off, a blocker finding (CHANGES); else (only an uncommitted config
+  enables it) single-family, and say why.
 
 ## 5. Merge findings
 
