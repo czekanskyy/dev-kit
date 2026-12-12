@@ -362,7 +362,11 @@ export function busyReason(stored, now = Date.now()) {
   const status = stored.run?.status ?? 'running';
   if (status === 'stopped' || status === 'finished') return unfinishedNight(stored);
   if (heartbeatAge(stored, now) < HEARTBEAT_FRESH_MS) return `run ${status} with a heartbeat under 15 minutes old`;
-  if (status === 'paused') return 'run paused and not yet resumed or reported';
+  if (status === 'paused') {
+    // A paused run past its end never resumes by itself: name the way out with the wait.
+    const unfinished = unfinishedNight(stored);
+    return `run paused and not yet resumed or reported${unfinished ? `; if its end time has passed, ${unfinished}` : ''}`;
+  }
   const open = Object.entries(stored.tasks ?? {}).find(([, e]) => e?.status === 'running' || e?.status === 'interrupted');
   if (open) return `run ${status} with task ${open[0]} ${open[1].status} and not reported`;
   return unfinishedNight(stored);

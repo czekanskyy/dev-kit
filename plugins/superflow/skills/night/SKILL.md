@@ -74,8 +74,8 @@ is not finished by a resume call (it cannot claim): the next armed run on this q
    `night.finish.done` is not true and `runStatus` is `finished` or `stopped`, or `paused` while this
    call armed the run in step 1 (the arm succeeded, so that night's marker is gone). Then: if it is
    `paused`, `<q> run finished --session ${CLAUDE_SESSION_ID}` first; run `<nb> finish` (it completes
-   that night and leaves this run's marker, which stays until it expires), then the
-   `superflow:report` skill, and stop. This night runs no task; the queue is planned again before
+   that night; a marker of a later run stays until it expires), with the same retry as step 8.2,
+   then the `superflow:report` skill, and stop. This night runs no task; the queue is planned again before
    another run. Otherwise run `<q> run running --session ${CLAUDE_SESSION_ID}`. A refusal (the run is stopped or finished) ends
    the session with that message. A paused run (armed `--resumable`) continues here.
 5. The session folder is the main checkout. Never edit there: every task gets its own worktree.
@@ -152,13 +152,17 @@ into the night branch ("depends on <id>"), and turned a stale `running` task int
      anything else: write `.agent-scope` there with the line `run: <runId>`, run
      `git reset --hard <branch>` (the task branch: the repository shares it, but it is checked out in
      the task worktree, so never switch to it), and run `worktree.setup` if set; then implement and
-     commit there, and never push. When it returns, bring its commits onto the task branch with
+     commit there, and never push. When it returns, run the routed skill's return checks (commits,
+     test first) on its own commits, `git log --oneline <remote>/<night>..<its last commit>`, before
+     anything comes over: a send-back at that point skips the reset below, so it can rewrite its
+     commits. Then bring them onto the task branch with
      `git -C "<worktree>" merge --ff-only <its last commit>`; anything but a fast-forward: defer
      (category blocked). A later round sent to the same implementer (SendMessage: a red gate, review
      findings) starts with `git reset --hard <branch>` only, since the task branch may have moved
      (the docs step, a merge of the night branch); its `.agent-scope` stays, and the guard refuses a
      second write. A new implementer (the escalation model) does the whole start. Its commits come
-     over the same way. Keep its worktree until the task ends: step 7 removes it.
+     over the same way. Keep its worktree until the task ends: step 7 removes it, and so does a
+     deferral (step 6.5).
    - Push the task branch with its destination spelled out, `git push -u <remote> <branch>:<branch>`
      (a push without one may be refused while a night is live). The PR base is `<night>`:
      `gh pr create --base <night>`. Never a PR into the target, the integration branch or a
@@ -180,8 +184,9 @@ into the night branch ("depends on <id>"), and turned a stale `running` task int
      reason (do not retry it or route around it). A deferral sends no `high` push, whatever the
      routed skill says: the report carries it.
 5. Defer: `<q> set <id> deferred --category <guard|gate|review|blocked|question|dependency> --reason "<one line: the exact action the developer must take>" [--pr <url>] --session ...`.
-   Its PR stays open and its branch stays; tasks that depend on it are deferred with it. Then the
-   next task at once (step 5).
+   Its PR stays open and its branch stays; tasks that depend on it are deferred with it. Remove the
+   task's implementer worktrees as step 7 says (their commits are on the task branch, or on their own
+   branches, which stay); the task worktree stays. Then the next task at once (step 5).
 
 ## 7. Merge into the night branch
 
@@ -207,7 +212,7 @@ After a merge, delete the remote task branch (`git push <remote> --delete <branc
 is no error). Then, each as a command of its own, `cd "<main checkout>"` (the guard refuses a
 removal from inside a task worktree) and `git worktree remove <path>` for the task worktree and for
 each implementer worktree of the task; never move one. A refused removal is never a deferral (the
-task is merged): leave that worktree for the developer and name it in step 9. Then go on with the
+task is merged): leave that worktree for the developer; the report lists what is left. Then go on with the
 next task. No push per task: the end of the run sends one.
 
 ## 8. End of the run
@@ -236,7 +241,7 @@ Run: <runId>   Night branch: <night> into <target>   Final PR: <url | none, noth
 Tasks: merged <n>, deferred <n>, interrupted <n>, not started <n>
 Usage at end: window <pct>, weekly <pct>   Ended by: <no task left | window | end time | stop | pause | unreadable | start refused>
 Report: <path>
-Left for the developer: <worktrees the guard did not let the run remove | none>
+Left for the developer: <worktrees still under worktree.root (git worktree list) | none>
 ```
 
 **Next step:** read the final pull request, do its manual checks and merge it yourself.

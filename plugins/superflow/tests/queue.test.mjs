@@ -1286,6 +1286,16 @@ describe('an earlier night without its final pull request (D22)', () => {
     assert.match(jsonOut(r).reason, /night\/2026-12-11 is not finished/);
   });
 
+  test('busy for a paused run names the way to finish its night too (a paused run past its end never resumes)', () => {
+    const root = cliRepo();
+    runCli(root, 'run', 'paused', '--session', 'A');
+    ageHeartbeat(root);
+    unfinished(root);
+    const r = runCli(root, 'busy');
+    assert.equal(r.status, 1, r.stdout);
+    assert.match(jsonOut(r).reason, /^run paused and not yet resumed or reported; if its end time has passed, the night on night\/2026-12-11 is not finished/);
+  });
+
   test('plan refuses and archives nothing while the finish is not done', () => {
     const root = cliRepo();
     runCli(root, 'run', 'finished');

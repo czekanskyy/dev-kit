@@ -320,6 +320,11 @@ describe('night skills on one night branch (criteria 18, 19, 23)', () => {
     assert.match(night, /Keep its worktree until the task ends: step 7 removes it/);
     assert.match(night, /`cd "<main checkout>"` \(the guard refuses a removal from inside a task worktree\)/);
     assert.match(night, /A refused removal is never a deferral/);
+    // The return checks run on the implementer's own commits, so a send-back can still rewrite them.
+    assert.match(night, /run the routed skill's return checks \(commits, test first\) on its own commits/);
+    // A deferral removes the implementer worktrees too; the report names what is left.
+    assert.match(night, /Remove the task's implementer worktrees as step 7 says/);
+    assert.match(read('report').replace(/\s+/g, ' '), /Leftovers: `git worktree list`/);
   });
 
   test('report links the final pull request from the shared body and never releases the marker itself', () => {
