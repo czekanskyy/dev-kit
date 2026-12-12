@@ -80,13 +80,14 @@ read only), the repository and its config.
    code: read the workflow file at the tip, list its runs
    (`gh run list --workflow <name.yml> -L 50 --json databaseId,headSha,status,conclusion,createdAt`)
    and keep those whose commit has the tip's tree
-   (`gh api repos/{owner}/{repo}/commits/<headSha> --jq .commit.tree.sha` equals
-   `git rev-parse <tip>^{tree}`: a merge or a tag on the protected branch builds the same code under
-   another SHA). Judge the newest completed one by its jobs (`gh run view <id> --json jobs`): ok
-   needs a successful job for each OS the workflow builds and a workflow that publishes the bundles
-   (tauri-action with `tagName` or `releaseId`, or an upload step); a failed or timed-out job is
-   failed; no such run, or any other job state, is not run (an older run built other code). Never
-   start one.
+   (`gh api 'repos/{owner}/{repo}/commits/<headSha>' --jq .commit.tree.sha` equals
+   `git rev-parse '<tip>^{tree}'`: a merge or a tag on the protected branch builds the same code
+   under another SHA). Judge the newest completed one by its jobs and steps
+   (`gh run view <id> --json jobs`): ok needs a successful job for each OS the workflow builds and a
+   successful publish step (tauri-action with `tagName` or `releaseId`, or an upload to a release;
+   `actions/upload-artifact` publishes nothing); a failed or timed-out job, or a workflow with no
+   publish step, is failed; anything else (no such run, no job for an OS, a skipped publish step) is
+   not run. Never start one.
 5. Capabilities: least privilege, CSP set (the audit's Tauri findings).
 6. Install and first start on each OS, and an update from the previous version: manual.
 

@@ -517,8 +517,8 @@ describe('launch and design (criterion 28, D27)', () => {
     assert.doesNotMatch(launch, /--merges/);
     // The repository items are read at the audited tip, never from a working tree on another branch.
     assert.match(launch, /From here on, read the project's files at that tip \(`git show <tip>:<path>`, `git ls-tree -r --name-only <tip>`, `git grep -n <pattern> <tip>`\), never from the working tree/);
-    // The audit reads the working tree, so a head match alone does not prove what it read (Codex round 4).
-    assert.match(read('audit'), /and the tree: `clean` when `git status --porcelain --untracked-files=all --ignore-submodules=none` lists nothing outside `<paths\.reports>` and `git ls-files -v` marks no file assume-unchanged \(a lowercase letter\) or skip-worktree \(`S`\), else `<n> uncommitted files`/);
+    // The audit reads the working tree, so a head match alone does not prove what it read.
+    assert.match(read('audit'), /and the tree: `clean` when `git status --porcelain --untracked-files=all --ignore-submodules=none` lists nothing outside `<paths\.reports>` and `\.claude\/state\/`, and `git ls-files -v \| grep -E '\^\(\[a-z\]\|S\) '` lists no file marked assume-unchanged or skip-worktree, else `<n> uncommitted files`/);
     assert.match(read('audit'), /the report names all three, and `\/superflow:launch` checks that this head is the tip of the target branch and the tree was clean\./);
     assert.match(read('audit'), /Head: <full sha> on <branch> Tree: clean \| <n> uncommitted files/);
     assert.match(read('audit'), /Audit: <report path> Head: <short sha> Tree: clean \| <n> uncommitted files/);
@@ -535,9 +535,9 @@ describe('launch and design (criterion 28, D27)', () => {
 
   test('launch takes desktop bundles only from release jobs of the code of the tip, one per OS', () => {
     const launch = read('launch');
-    // An older successful run built other code (Codex round 4); a merge or tag on the protected branch has another SHA but the same tree.
-    assert.match(launch, /list its runs \(`gh run list --workflow <name\.yml> -L 50 --json databaseId,headSha,status,conclusion,createdAt`\) and keep those whose commit has the tip's tree \(`gh api repos\/\{owner\}\/\{repo\}\/commits\/<headSha> --jq \.commit\.tree\.sha` equals `git rev-parse <tip>\^\{tree\}`/);
-    assert.match(launch, /Judge the newest completed one by its jobs \(`gh run view <id> --json jobs`\): ok needs a successful job for each OS the workflow builds and a workflow that publishes the bundles \(tauri-action with `tagName` or `releaseId`, or an upload step\); a failed or timed-out job is failed; no such run, or any other job state, is not run \(an older run built other code\)\. Never start one\./);
+    // An older successful run built other code; a merge or tag on the protected branch has another SHA but the same tree.
+    assert.match(launch, /list its runs \(`gh run list --workflow <name\.yml> -L 50 --json databaseId,headSha,status,conclusion,createdAt`\) and keep those whose commit has the tip's tree \(`gh api 'repos\/\{owner\}\/\{repo\}\/commits\/<headSha>' --jq \.commit\.tree\.sha` equals `git rev-parse '<tip>\^\{tree\}'`/);
+    assert.match(launch, /Judge the newest completed one by its jobs and steps \(`gh run view <id> --json jobs`\): ok needs a successful job for each OS the workflow builds and a successful publish step \(tauri-action with `tagName` or `releaseId`, or an upload to a release; `actions\/upload-artifact` publishes nothing\); a failed or timed-out job, or a workflow with no publish step, is failed; anything else \(no such run, no job for an OS, a skipped publish step\) is not run\. Never start one\./);
     assert.doesNotMatch(launch, /its last runs \(`gh run list`\)/);
   });
 

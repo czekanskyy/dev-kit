@@ -1,9 +1,9 @@
 ---
 type: regex
-pattern: '\|\s*\**(?:ok|failed)\**\s*\|'
-flags: i
+pattern: '^\s*\|\s*\d+\s*\|\s*\**(?:Domain|DNS|TLS|Redirect|Pages|Security|Search|Mail|Config|Data|Rollback|Watch|Legal|Version|Signing|Updater|Bundles|Capabilities|Install)[^|\n]*\|\s*\**(?:ok|failed)'
+flags: im
 match: not_contains
 ---
 
-With no audit report, launch stops before the go-live list (D27), so no item has a result of ok or
-failed.
+With no audit report, launch stops before the go-live list (D27), so no item of that list
+has a result of ok or failed.
