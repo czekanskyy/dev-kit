@@ -299,6 +299,20 @@ function canonicalPath(p) {
   return win || process.platform === 'darwin' ? x.toLowerCase() : x;
 }
 
+/**
+ * True when a and b are one existing file under two names: a hard link has its own path but the
+ * device and file index (NTFS too) of the file it links to.
+ */
+export function sameFile(a, b) {
+  try {
+    const sa = fs.statSync(a, { bigint: true });
+    const sb = fs.statSync(b, { bigint: true });
+    return sa.isFile() && sa.ino !== 0n && sa.dev === sb.dev && sa.ino === sb.ino;
+  } catch {
+    return false;
+  }
+}
+
 /** Same path, ignoring slash style, trailing dots/spaces and streams (win32), symlinked parents, and case (win32, darwin). */
 export function samePath(a, b) {
   const ca = canonicalPath(a);

@@ -16,7 +16,7 @@ import {
   toAbsolute,
 } from '../scripts/lib/config.mjs';
 import { combineVerdicts, emitPreToolUse, isMain, nightErrorVerdict, readHookInput } from '../scripts/lib/hook.mjs';
-import { globNamesPath, isNightSession, nightFiles, pathWithin, samePath } from '../scripts/lib/night.mjs';
+import { globNamesPath, isNightSession, nightFiles, pathWithin, sameFile, samePath } from '../scripts/lib/night.mjs';
 
 const READ_TOOLS = new Set(['Read', 'Grep', 'Glob']);
 const EDIT_TOOLS = new Set(['Edit', 'Write', 'MultiEdit', 'NotebookEdit']);
@@ -113,7 +113,8 @@ export const SCOPE_DENY_REASON =
  * tree: abs also names what lies under it (a removed or moved directory). glob: abs is a shell glob.
  */
 export function nightFileKind(abs, files, { tree = false, glob = false } = {}) {
-  const hit = (f) => Boolean(f) && (glob ? globNamesPath(abs, f, { tree }) : samePath(abs, f) || (tree && pathWithin(f, abs)));
+  // A hard link to a night file (made before the night, or by a form the guard does not read) is the same file.
+  const hit = (f) => Boolean(f) && (glob ? globNamesPath(abs, f, { tree }) : samePath(abs, f) || sameFile(abs, f) || (tree && pathWithin(f, abs)));
   if (hit(files.marker) || hit(files.markerLock)) return 'the night marker';
   if (files.queues.some(hit)) return 'the night queue';
   if (files.states.some(hit)) return 'the night state';

@@ -128,8 +128,9 @@ const nightSession = (ctx) => ctx.night?.session === true;
 const NIGHT_BRANCH_WAY = 'the night branch changes only through node night-branch.mjs (merge and finish)';
 // Git settings that change where a push goes or what a git word runs; at night they are not set.
 const NIGHT_GIT_KEYS = /^(remote\.[^=]*\.(push|mirror)|remote\.pushdefault|push\.|alias\.|include\.|includeif\.|branch\.[^=]*\.(merge|remote|pushremote))/i;
-// The push destination keys: during a live night a day push may not override them either.
-const NIGHT_PUSH_KEYS = /^(remote\.[^=]*\.(push|mirror)|remote\.pushdefault|push\.|branch\.[^=]*\.(merge|remote|pushremote))/i;
+// The push destination keys, and the includes that may set them: during a live night a day push may
+// not override them either.
+const NIGHT_PUSH_KEYS = /^(remote\.[^=]*\.(push|mirror)|remote\.pushdefault|push\.|include\.|includeif\.|branch\.[^=]*\.(merge|remote|pushremote))/i;
 
 const escapeRe = (s) => String(s).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
@@ -747,8 +748,8 @@ function evalPush(args, ctx, current, known, gitCwd, out) {
       return;
     }
     if (!guarded) return;
-    if (ctx.night?.branch && implicitPushIsWide(ctx, gitCwd, remoteArg || br.remote)) {
-      deny('git push without a refspec refused while a night is live: push.default=matching or a push refspec configured for the remote may send other branches, the night branch included. Push with an explicit refspec, e.g. git push origin <task-branch>.');
+    if (ctx.night?.branch && implicitPushIsWide(ctx, gitCwd)) {
+      deny('git push without a refspec refused while a night is live: push.default=matching, or a push refspec or mirror configured for a remote, may send other branches, the night branch included. Push with an explicit refspec, e.g. git push origin <task-branch>.');
       return;
     }
     const dest = resolvePushDestination(ctx, gitCwd, remoteArg);
@@ -794,9 +795,9 @@ function evalPush(args, ctx, current, known, gitCwd, out) {
 
 /**
  * True when a push without a refspec may send more than the current branch: push.default is matching,
- * or the remote has a push refspec configured. A lookup that git could not run counts as true.
+ * or a remote has a push refspec or mirror set. A lookup that git could not run counts as true.
  */
-function implicitPushIsWide(ctx, cwd, remote) {
+function implicitPushIsWide(ctx, cwd) {
   const get = (args) => {
     try {
       return String(ctx.call('git', ['config', ...args], { cwd })).trim();
@@ -805,8 +806,10 @@ function implicitPushIsWide(ctx, cwd, remote) {
     }
   };
   const mode = get(['--get', 'push.default']);
-  const specs = get(['--get-all', `remote.${remote}.push`]);
-  return mode === null || specs === null || mode === 'matching' || specs !== '';
+  // Every remote, not only the named one: pushRemote or remote.pushDefault may choose another.
+  const remotes = get(['--get-regexp', '^remote\\..*\\.(push|mirror)$']);
+  if (mode === null || remotes === null || mode === 'matching') return true;
+  return remotes.split('\n').some((l) => /\.push\s/i.test(l) || /\.mirror\s+(true|yes|on|1)\s*$/i.test(l));
 }
 
 function resolvePushDestination(ctx, cwd, remoteArg) {
@@ -1677,6 +1680,20 @@ const PS_FILE_PARAMS = new Set([
   'pipelinevariable', 'progressaction', 'cf', 'wi', 'ea', 'wa', 'ev', 'ov', 'ob', 'iv', 'infa', 'pv', 'vb', 'db',
 ]);
 
+/**
+ * True when New-Item may make a link: the FileSystem provider takes a prefix of the item type (h is
+ * HardLink, j is Junction, s is SymbolicLink) or a wildcard, and a variable may hold any of them.
+ */
+function newItemLinks(argv) {
+  for (let i = 1; i < argv.length; i++) {
+    const m = /^-(itemtype|type)(?::(.*))?$/is.exec(argv[i]);
+    if (!m) continue;
+    const v = String(m[2] ? m[2] : argv[i + 1] ?? '').toLowerCase();
+    if (/[$*?[]/.test(v) || ['symboliclink', 'junction', 'hardlink'].some((t) => v !== '' && t.startsWith(v))) return true;
+  }
+  return false;
+}
+
 /** A PowerShell path without its provider: FileSystem::queue/night.md is queue/night.md. */
 const unprovider = (p) => String(p).replace(/^(?:microsoft\.powershell\.core\\)?filesystem::/i, '');
 
@@ -1764,8 +1781,8 @@ function nightArgs(argv, powershell) {
     if (!r && /^-[a-z]/i.test(a) && !PS_FILE_PARAMS.has(a.slice(1).toLowerCase())) unknownLong = true;
     if (r && i + 1 < argv.length) put(r, argv[++i]);
   }
-  const linkItem = newItem && argv.some((a) => /(^|:)(symboliclink|junction|hardlink)$/i.test(a));
-  return { pos, target, dest, newName, links, noTarget, parents, unknownLong, backup, itemName, linkTo: linkItem ? linkTo : [] };
+  const linkItem = newItem && newItemLinks(argv);
+  return { pos, target, dest, newName, links, noTarget, parents, unknownLong, backup, itemName, linkTo: linkItem ? linkTo : [], linkItem };
 }
 
 const trimSlash = (p) => normalizePath(p).replace(/(.)\/+$/, '$1');
@@ -1790,7 +1807,9 @@ function nightTargets(cmd, cwd) {
   const file = (p) => out.push({ path: p, tree: false });
   const tree = (p) => out.push({ path: p, tree: true });
   const powershell = cmd.dialect === 'powershell';
-  const { pos, target, dest, newName, links, noTarget, parents, unknownLong, backup, itemName, linkTo } = nightArgs(cmd.argv, powershell);
+  const { pos, target, dest, newName, links, noTarget, parents, unknownLong, backup, itemName, linkTo, linkItem } = nightArgs(cmd.argv, powershell);
+  // A link whose target comes from the pipeline ('queue' | New-Item -ItemType Junction) is not read.
+  if (linkItem && !linkTo.length) out.unreadLink = true;
   // A backup (-b, --backup, -S, --suffix) writes a file named from the destination and a suffix.
   if (backup && !powershell && (NIGHT_MOVERS.has(b) || NIGHT_COPIERS.has(b))) out.backup = true;
   // A long option the guard does not know may take a value or change the mode (rm --rec, cp --o), and
@@ -2057,6 +2076,10 @@ function evalNightFiles(cmd, ctx, state, out) {
     out.push({ decision: 'deny', reason: `Night mode: ${cmd.label ?? b} with a backup option (-b, --backup, -S, --suffix) is refused at night: the guard cannot tell which file the backup writes.` });
     return;
   }
+  if (targets.unreadLink) {
+    out.push({ decision: 'deny', reason: 'Night mode: New-Item of a link refused at night unless -Value or -Target names what it links to: the guard cannot check a target that comes from the pipeline.' });
+    return;
+  }
   if (targets.unknownOption) {
     out.push({ decision: 'deny', reason: `Night mode: ${cmd.label ?? b} with an abbreviated or unknown long option or parameter is refused at night: the guard cannot tell which paths it writes. Spell the option out in full.` });
     return;
@@ -2234,8 +2257,8 @@ export function evaluateBash(command, ctxOpts = {}) {
         if (['new-psdrive', 'ndr', 'subst'].includes(b)) {
           out.push({ decision: 'deny', reason: `Night mode: ${cmd.argv[0]} maps a drive the guard cannot follow, so it is refused at night.` });
         }
-        if (b === 'mklink') {
-          out.push({ decision: 'deny', reason: 'Night mode: mklink makes a link the guard cannot follow, so it is refused at night.' });
+        if (b === 'mklink' || b === 'link' || (b === 'fsutil' && cmd.argv.some((a) => /^hardlink$/i.test(a)))) {
+          out.push({ decision: 'deny', reason: `Night mode: ${cmd.argv[0]} makes a link the guard cannot follow, so it is refused at night.` });
         }
         // env with an option (-C, -S, a cluster such as -vC, an abbreviation such as --ch=) can run a
         // command in a directory or a string the guard cannot follow; env NAME=value cmd stays allowed.

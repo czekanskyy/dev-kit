@@ -414,6 +414,9 @@ describe('night rules (criterion 22, safety)', () => {
     ['night: reading git config stays allowed', 'git config --get remote.origin.push', { night: NIGHT }, 'allow'],
     ['day: git config of an alias stays as in 0.5', 'git config alias.st status', { night: DAY }, 'allow'],
     ['day: git -c remote.origin.push while a night is live', 'git -c remote.origin.push=HEAD:refs/heads/night/2026-12-11 push origin', { night: DAY }, 'deny'],
+    ['day: git -c include.path on a push while a night is live', 'git -c include.path=/tmp/push.conf push origin', { night: DAY }, 'deny'],
+    ['day: git -c includeIf on a push while a night is live', 'git -c includeIf.onbranch:e1/a.path=/tmp/push.conf push origin', { night: DAY }, 'deny'],
+    ['day: git -c include.path on a push with no live night stays as in 0.5', 'git -c include.path=/tmp/push.conf push origin e1/a', {}, 'allow'],
     ['day: GIT_CONFIG_* on a push while a night is live', 'GIT_CONFIG_COUNT=1 git push origin', { night: DAY }, 'deny'],
     ['day: git -c on another command while a night is live stays as in 0.5', 'git -c push.default=current status', { night: DAY }, 'allow'],
     ['night: git update-ref --stdin', 'git update-ref --stdin < refs.txt', { night: NIGHT }, 'deny'],
@@ -599,12 +602,20 @@ describe('night rules (criterion 22, safety)', () => {
     ['night: New-Item of a symbolic link bound with a colon', 'New-Item -ItemType:SymbolicLink -Path:s -Target:queue/night-state.json', { night: NIGHT, dialect: 'powershell' }, 'deny'],
     ['night: New-Item of a file with a value naming the queue stays allowed', 'New-Item -ItemType File -Path notes.txt -Value queue', { night: NIGHT, dialect: 'powershell' }, 'allow'],
     ['night: mklink through cmd', 'cmd /c mklink /J ql queue', { night: NIGHT, dialect: 'powershell' }, 'deny'],
+    ['night: link', 'link queue/night-state.json x', { night: NIGHT }, 'deny'],
+    ['night: fsutil hardlink', 'fsutil hardlink create x .git/superflow/night.json', { night: NIGHT, dialect: 'powershell' }, 'deny'],
+    ['night: New-Item -ItemType h', 'New-Item -ItemType h -Path x -Value queue/night-state.json', { night: NIGHT, dialect: 'powershell' }, 'deny'],
+    ['night: New-Item -ItemType:j bound', 'New-Item -ItemType:j -Path ql -Value queue', { night: NIGHT, dialect: 'powershell' }, 'deny'],
+    ['night: New-Item of a link with its value from the pipeline', "'queue' | New-Item -ItemType Junction -Path ql", { night: NIGHT, dialect: 'powershell' }, 'deny'],
+    ['night: New-Item -ItemType d stays allowed', 'New-Item -ItemType d -Path build/out', { night: NIGHT, dialect: 'powershell' }, 'allow'],
     ['night: rm of the marker lock', 'rm .git/superflow/night.json.lock', { night: NIGHT }, 'deny'],
     ['night: git config --file reads stay allowed', 'git config --file .git/config --get remote.origin.url', { night: NIGHT }, 'allow'],
     ['night: git config --file with one key stays allowed', 'git config -f .git/config remote.origin.url', { night: NIGHT }, 'allow'],
     ['night: git config --file get stays allowed', 'git config get --file .git/config remote.origin.url', { night: NIGHT }, 'allow'],
-    ['night: git config --file of a key and value', 'git config --file .git/config user.name x', { night: NIGHT }, 'deny'],
-    ['night: git config --file --unset', 'git config --file .git/config --unset user.name', { night: NIGHT }, 'deny'],
+    ['night: git config --file of a key and value', 'git config --file .git/config color.ui auto', { night: NIGHT }, 'deny'],
+    ['night: git config --file --unset', 'git config --file .git/config --unset color.ui', { night: NIGHT }, 'deny'],
+    ['night: git config edit --file', 'git config edit --file .git/config', { night: NIGHT }, 'deny'],
+    ['night: git config --file --get-all with a value pattern stays allowed', 'git config --file .git/config --get-all color.ui auto', { night: NIGHT }, 'allow'],
     ['night: git merge with --abort as its message', 'git merge -m --abort e1/a', { night: NIGHT, branch: 'night/2026-12-11' }, 'deny'],
     ['night: git merge --abort on the night branch stays allowed', 'git merge --abort', { night: NIGHT, branch: 'night/2026-12-11' }, 'allow'],
     ['night: git pull with --abort as a strategy option', 'git pull -X --abort origin e1/a', { night: NIGHT, branch: 'night/2026-12-11' }, 'deny'],
@@ -707,13 +718,30 @@ describe('night rules (criterion 22, safety)', () => {
     const run = (routes, night) => evaluateBash('git push', { cwd: root, config, exec: mockExec({ 'git rev-parse --abbrev-ref --symbolic-full-name @{push}': 'origin/e1/a\n', ...routes }), branch: 'e1/a', tmpDir: FAKE_TMP, env: {}, night })?.decision ?? 'allow';
     for (const night of [NIGHT, DAY]) {
       assert.equal(run({ 'git config --get push.default': 'matching\n' }, night), 'deny');
-      assert.equal(run({ 'git config --get-all remote.origin.push': 'refs/heads/*:refs/heads/*\n' }, night), 'deny');
+      assert.equal(run({ 'git config --get-regexp': 'remote.origin.push refs/heads/*:refs/heads/*\n' }, night), 'deny');
+      assert.equal(run({ 'git config --get-regexp': 'remote.backup.mirror true\n' }, night), 'deny');
+      assert.equal(run({ 'git config --get-regexp': 'remote.origin.mirror false\n' }, night), 'allow');
       assert.equal(run({ 'git config --get push.default': 'simple\n' }, night), 'allow');
       assert.equal(run({}, night), 'allow');
       assert.equal(run({ 'git config --get push.default': new Error('spawn git ENOENT') }, night), 'deny');
     }
     // No live night: as in 0.5, the configuration is not read.
     assert.equal(run({ 'git config --get push.default': 'matching\n' }, null), 'allow');
+  });
+  test('night: a write through a hard link to a night file is refused', () => {
+    const state = path.join(root, 'queue', 'night-state.json');
+    const link = path.join(root, 'state-link.json');
+    fs.writeFileSync(state, '{}');
+    fs.linkSync(state, link);
+    try {
+      const run = (cmd) => evaluateBash(cmd, { cwd: root, config, exec: mockExec(), branch: 'feature/x', tmpDir: FAKE_TMP, env: {}, night: NIGHT })?.decision ?? 'allow';
+      assert.equal(run("printf '{}' > state-link.json"), 'deny');
+      assert.equal(run('rm state-link.json'), 'deny');
+      assert.equal(run("printf '{}' > other.json"), 'allow');
+    } finally {
+      fs.rmSync(link, { force: true });
+      fs.rmSync(state, { force: true });
+    }
   });
   test('night: a glob through a junction to the queue folder', () => {
     const link = path.join(root, 'queue-link');
