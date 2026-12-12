@@ -475,7 +475,8 @@ describe('audit (criterion 26)', () => {
     assert.match(refFlat, /the evidence is file, line and kind with the value masked, as `sk_live_\*\*\*\*`, never the value/);
     assert.match(flat, /a folder of the same name without `\.md` for tool output/);
     assert.match(flat, /That folder first gets a `\.gitignore` holding `\*`, so git never sees its output; never capture a signed-in page or one showing personal data/);
-    assert.match(refFlat, /`git grep -n -I -E '<key pattern>' -- \. ':!\*\.env\*' \| cut -d: -f1,2`, so only file and line reach the output/);
+    assert.match(refFlat, /one `git grep -n -I -E '<pattern of one kind>' -- \. ':!\*\.env\*' \| cut -d: -f1,2` per kind, such as a cloud key, a private key, an API token or a password, so only file and line reach the output and the kind is known/);
+    assert.match(refFlat, /tracked env files by name only, `git ls-files -- '\.env' '\*\.env' '\.env\.\*'`, where anything but an example file is a finding/);
     assert.match(flat, /a numeric suffix if it exists, and the same name for its folder/);
     assert.doesNotMatch(refFlat, /`commands\.build` then/);
     assert.match(flat, /the page's main one only when it changes no data \(open a menu, switch a tab, type without sending\); never submit, buy, save or delete; none such: INP not run/);

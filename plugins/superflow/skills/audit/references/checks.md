@@ -68,10 +68,12 @@ need no tool; list the rest under "Not run" with the reason. Use the project's o
   (browser to server, server to database, webview to Rust).
 - One pass over `riskPaths` and the changes since the last audit: access control on every route
   and server action, input validation, injection (SQL, HTML, shell), redirects built from input,
-  secrets or tokens in tracked files (`git grep -n -I -E '<key pattern>' -- . ':!*.env*' |
-  cut -d: -f1,2`, so only file and line reach the output; never open `.env` files; the evidence is
-  file, line and kind with the value masked, as `sk_live_****`, never the value), error pages that
-  leak stack traces.
+  secrets or tokens in tracked files (one `git grep -n -I -E '<pattern of one kind>' -- .
+  ':!*.env*' | cut -d: -f1,2` per kind, such as a cloud key, a private key, an API token or a
+  password, so only file and line reach the output and the kind is known; tracked env files by name
+  only, `git ls-files -- '.env' '*.env' '.env.*'`, where anything but an example file is a finding;
+  never open `.env` files; the evidence is file, line and kind with the value masked, as
+  `sk_live_****`, never the value), error pages that leak stack traces.
 - Response headers: `Content-Security-Policy`, `Strict-Transport-Security`,
   `X-Content-Type-Options`, `frame-ancestors` or `X-Frame-Options`, cookies `Secure` and `HttpOnly`.
 - Finding contract: attack path (who does what, step by step), impact, fix, and a check someone else
