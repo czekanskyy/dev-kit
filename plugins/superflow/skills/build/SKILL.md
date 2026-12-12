@@ -49,7 +49,7 @@ their environment and need it to run `config.mjs` and `risk.mjs`.
    kebab-case summary).
 3. Pick the base: normally `<integration>`. A hotfix uses `branches.hotfix` and its base is
    `branches.hotfixBase` (a protected branch): use that base for the branch, the gate `--base`, the
-   diff and the pull request, and never merge it yourself (step 8).
+   diff and the pull request, and never merge it yourself (step 9).
 4. Create the branch from `<remote>/<base>`: `git branch <branch> <remote>/<base>`.
 5. The implementer runs with `isolation: worktree`, so it gets its own checkout. Tell it the branch to
    switch to. If `worktree.setup` is set, tell it to run it (with `{slot}` = the slug and `{path}` =
@@ -108,7 +108,7 @@ Findings, from a reviewer, Codex or the user, are taken in this order:
    it), and run the tests after each.
 4. Record every rejection with its evidence (`file:line`, the command and its output, or the test
    that shows it), and every fix with its commit: in a PR comment once the PR is open; before that
-   in the PR body (step 7).
+   in the PR body (step 8).
 
 ## 6. Docs
 
@@ -120,7 +120,18 @@ implementer. Run the docs check (`docs.check`) if configured. Commit and push.
 fixes, rebase) rerun the gate with `--post-status` on the final head before merging, or the merge
 guard refuses.
 
-## 7. Pull request
+## 7. Prove (T2 and T3)
+
+Run the `superflow:prove` skill with `<spec path> <task id>` (a bug fix: its report) from the task
+worktree, on the head the PR will carry. It runs each acceptance criterion's check fresh and returns
+a table: criterion, command or artefact, result, and verified, failed or manual-untested. The table
+goes into the PR body's Proof section (step 8); its manual-untested rows are the checks left for a
+person, and the report names them. A failed row is a blocker finding: give it to the implementer
+(SendMessage), then gate, review and prove again, within `review.maxRounds`. Once the PR is open,
+run `prove` with the PR number instead: it replaces the Proof section itself. T0 and T1 skip this
+step.
+
+## 8. Pull request
 
 `gh pr create --base <integration> --head <branch>` with:
 - title: `pullRequest.titleFormat`, in `languages.pullRequests`;
@@ -129,10 +140,12 @@ guard refuses.
   risk paths and migrations, every assumption, the review verdict, each accepted finding with its
   fix commit, every rejected finding with its evidence, and "single-family review" when Codex was
   skipped. Tests: the tests added (or "none, because ..."), for test-first work the red run of the
-  first commit (an output excerpt) and the green run, and the break each new logic test catches. No
-  tool attribution, no em-dash. Write the body to a temp file, never the repo.
+  first commit (an output excerpt) and the green run, and the break each new logic test catches.
+  T2 and T3: a `## Proof` section (heading in `languages.pullRequests`) after the configured
+  sections, with the `prove` table of step 7. No tool attribution, no em-dash. Write the body to a
+  temp file, never the repo.
 
-## 8. Merge per tier
+## 9. Merge per tier
 
 Merge command (never `--auto`; the guard pins the merge to the gated commit):
 `gh pr merge <n> --squash --match-head-commit <sha>`, where `<sha>` is
@@ -163,12 +176,13 @@ Watch the usage figures you can see (status line, `/usage`, limit notices) again
   handoff prompt (what is done, branch, PR, next step, exact prompt to resume) to `paths.handoff`;
 - at `stopAt`: stop immediately after saving the handoff.
 
-## 9. Report
+## 10. Report
 
 ```
 Task: <id or summary>   Tier: Tn   Branch: <branch>
 PR: <url>   Merged: yes / waiting for approval / no (<why>)
 Commits: <n>   Gate: <summary>   Review: APPROVE after <n> rounds (<families>)
+Proof: verified <n>, failed <n>, manual-untested <n> (T2, T3) | not run (T1)   Manual checks: <rows>
 Assumptions: <list>
 Follow-ups: <minor findings, open questions>
 ```

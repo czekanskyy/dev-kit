@@ -18,7 +18,7 @@ const D9 = {
   build: { flag: false, night: true, mainUse: 'Builds one T1 task' },
   fix: { flag: false, night: true, mainUse: 'Fixes a reported bug' },
   review: { flag: false, night: true, mainUse: 'Reviews a PR or branch diff' },
-  prove: { flag: false, night: true },
+  prove: { flag: false, night: true, mainUse: 'Proves each acceptance criterion with evidence produced in this run' },
   delegate: { flag: false, night: true },
   night: { flag: false, night: true, mainUse: 'Works the planned night queue' },
   report: { flag: false, night: true, mainUse: 'Writes the report that ends a night run' },
@@ -221,6 +221,38 @@ function startedSkill(body) {
   return m ? m.slice(1).find(Boolean) : null;
 }
 
+const EVALS = path.join(PLUGIN, 'evals');
+
+/** A one-line YAML list (`[a, b]`) as an array. */
+const list = (value) => value?.split(',').map((t) => t.trim()).filter(Boolean) ?? [];
+
+/** Every eval case: its name, tools, tags, prompt body and graders (file name to frontmatter fields). */
+const cases = fs
+  .readdirSync(EVALS, { withFileTypes: true })
+  .filter((d) => d.isDirectory() && fs.existsSync(path.join(EVALS, d.name, 'prompt.md')))
+  .map((d) => {
+    const text = fs.readFileSync(path.join(EVALS, d.name, 'prompt.md'), 'utf8');
+    const head = text.match(/^---\r?\n([\s\S]*?)\r?\n---/)?.[1] ?? '';
+    const gdir = path.join(EVALS, d.name, 'graders');
+    const graders = new Map();
+    for (const f of fs.existsSync(gdir) ? fs.readdirSync(gdir).filter((n) => n.endsWith('.md')) : []) {
+      graders.set(f.replace(/\.md$/, ''), frontmatter(path.join(gdir, f)));
+    }
+    return {
+      name: d.name,
+      tools: list(head.match(/^allowed_tools:\s*\[(.*)\]/m)?.[1]),
+      tags: list(head.match(/^tags:\s*\[(.*)\]/m)?.[1]),
+      body: text.slice(text.indexOf('---', 3) + 3).trim(),
+      graders,
+    };
+  });
+
+/** The skill a `no-trigger` case must not start: its `not-triggered` grader names it. */
+function untriggered(c) {
+  const g = c.graders.get('not-triggered');
+  return g?.get('type') === 'tool_used' && g.get('tool') === 'Skill' && g.get('max') === '0' ? g.get('input_match')?.match(/^superflow:([\w-]+)$/)?.[1] ?? null : null;
+}
+
 describe('eval prompts (D23)', () => {
   test('the started skill comes from the start of the prompt, not from a name it mentions later', () => {
     assert.equal(startedSkill('/superflow:queue Fix the footer; /superflow:specify is not run here'), 'queue');
@@ -228,16 +260,6 @@ describe('eval prompts (D23)', () => {
     assert.equal(startedSkill('Run the skill superflow:fix with the report'), 'fix');
     assert.equal(startedSkill('Explain /superflow:specify'), null);
   });
-
-  const EVALS = path.join(PLUGIN, 'evals');
-  const cases = fs
-    .readdirSync(EVALS, { withFileTypes: true })
-    .filter((d) => d.isDirectory() && fs.existsSync(path.join(EVALS, d.name, 'prompt.md')))
-    .map((d) => {
-      const text = fs.readFileSync(path.join(EVALS, d.name, 'prompt.md'), 'utf8');
-      const head = text.match(/^---\r?\n([\s\S]*?)\r?\n---/)?.[1] ?? '';
-      return { name: d.name, tools: head.match(/^allowed_tools:\s*\[(.*)\]/m)?.[1].split(',').map((t) => t.trim()) ?? [], body: text.slice(text.indexOf('---', 3) + 3).trim() };
-    });
 
   test('finds the eval cases', () => {
     assert.ok(cases.length >= 15, `only ${cases.length} cases`);
@@ -257,15 +279,118 @@ describe('eval prompts (D23)', () => {
     }
 
     const started = startedSkill(c.body);
-    test(`${c.name} starts a skill the D9 table knows`, () => {
-      assert.ok(started && Object.hasOwn(D9, started), c.body.slice(0, 80));
-    });
+    if (c.tags.includes('no-trigger')) {
+      // A should-not-trigger case is a plain request near a skill's use: it may start no skill.
+      test(`${c.name} names the skill it must not start, and its prompt does not start it`, () => {
+        const skill = untriggered(c);
+        assert.ok(skill && Object.hasOwn(D9, skill), 'graders/not-triggered.md: tool_used, tool Skill, max 0, input_match superflow:<skill>');
+        assert.notEqual(started, skill);
+        assert.ok(!started || Object.hasOwn(D9, started), c.body.slice(0, 80));
+      });
+    } else {
+      test(`${c.name} starts a skill the D9 table knows`, () => {
+        assert.ok(started && Object.hasOwn(D9, started), c.body.slice(0, 80));
+      });
+    }
     if (started && D9[started]?.flag) {
       test(`${c.name} starts ${started} with its slash command, since Claude cannot invoke a flagged skill`, () => {
         assert.ok(c.body.startsWith(`/superflow:${started} `) || c.body === `/superflow:${started}`, c.body.slice(0, 80));
       });
     }
   }
+});
+
+// The 11 process skills of task document 5.4 (criterion 24), checked once each exists.
+const PROCESS_SKILLS = ['prove', 'audit', 'init', 'grill', 'research', 'decide', 'design', 'launch', 'handoff', 'delegate', 'learn'];
+
+/** The body of a SKILL.md or reference: the text after the frontmatter. */
+const bodyOf = (text) => text.replace(/^---\r?\n[\s\S]*?\r?\n---\r?\n/, '');
+
+/** The files a skill text points to inside the plugin's skills folder, as paths relative to it. */
+function skillFileRefs(text) {
+  const out = new Set();
+  for (const m of text.matchAll(/\$\{CLAUDE_PLUGIN_ROOT\}\/skills\/([\w./-]+)/g)) out.add(m[1].replace(/[.,;:]+$/, ''));
+  for (const m of text.matchAll(/\]\((?!https?:)([^)#\s]+)\)/g)) out.add(`<relative>/${m[1]}`);
+  return [...out];
+}
+
+describe('the process skills (criterion 24)', () => {
+  test('the reference check finds plugin-root and relative links', () => {
+    assert.deepEqual(skillFileRefs('Read `${CLAUDE_PLUGIN_ROOT}/skills/audit/references/checks.md`. See [x](references/y.md) and [d](https://x.test).'), ['audit/references/checks.md', '<relative>/references/y.md']);
+  });
+
+  for (const name of PROCESS_SKILLS.filter((s) => skills.some((k) => k.name === s))) {
+    describe(name, () => {
+      const dir = path.join(SKILLS, name);
+      const body = bodyOf(fs.readFileSync(path.join(dir, 'SKILL.md'), 'utf8'));
+
+      test('has a body of at most 150 lines', () => {
+        const lines = body.trimEnd().split(/\r?\n/).length;
+        assert.ok(lines <= 150, `${lines} lines`);
+      });
+
+      test('points only to its own references, by plugin root, and they point to nothing further', () => {
+        const refs = skillFileRefs(body);
+        for (const ref of refs) {
+          assert.ok(!ref.startsWith('<relative>/'), `use \${CLAUDE_PLUGIN_ROOT}/skills/${name}/...: ${ref}`);
+          assert.ok(ref.startsWith(`${name}/references/`), `${ref} is not one of ${name}'s references`);
+          const file = path.join(SKILLS, ref);
+          assert.ok(fs.existsSync(file), `${ref} does not exist`);
+          assert.deepEqual(skillFileRefs(fs.readFileSync(file, 'utf8')), [], `${ref} points further`);
+        }
+        const refDir = path.join(dir, 'references');
+        for (const f of fs.existsSync(refDir) ? fs.readdirSync(refDir) : []) {
+          assert.ok(refs.includes(`${name}/references/${f}`), `references/${f} is never named by SKILL.md`);
+        }
+      });
+
+      test('ends its reply with the next command to type', () => {
+        const tail = body.trimEnd().split(/\r?\n/).slice(-6).join('\n');
+        assert.match(tail, /^\*\*Next step:\*\*/m);
+        assert.match(tail, /^Prompt: `\/superflow:[\w-]+[^`]*`$/m);
+      });
+
+      test('has a should-trigger, a should-not-trigger and a behaviour eval', () => {
+        const trigger = cases.find((c) => c.name === `${name}-trigger`);
+        assert.ok(trigger?.tags.includes('trigger'), `evals/${name}-trigger with tags [trigger]`);
+        assert.equal(startedSkill(trigger.body), name);
+        if (D9[name].flag) {
+          // A slash command expands into the prompt, so no Skill call shows: text only the skill writes does.
+          assert.equal(trigger.graders.get('skill-loaded')?.get('type'), 'regex', `${trigger.name}: graders/skill-loaded.md`);
+        } else {
+          const g = trigger.graders.get('skill-invoked');
+          assert.ok(g?.get('type') === 'tool_used' && g.get('tool') === 'Skill' && g.get('input_match') === `superflow:${name}`, `${trigger.name}: graders/skill-invoked.md`);
+        }
+        const none = cases.find((c) => c.name === `${name}-no-trigger`);
+        assert.ok(none?.tags.includes('no-trigger'), `evals/${name}-no-trigger with tags [no-trigger]`);
+        assert.equal(untriggered(none), name);
+        const behaviour = cases.filter((c) => startedSkill(c.body) === name && !c.tags.includes('trigger') && !c.tags.includes('no-trigger'));
+        assert.ok(behaviour.length >= 1, `no behaviour eval starts ${name}`);
+      });
+    });
+  }
+});
+
+describe('build and prove (criterion 25)', () => {
+  test('build runs prove for T2 and T3 and puts its table into the Proof section of the PR', () => {
+    const build = fs.readFileSync(path.join(SKILLS, 'build', 'SKILL.md'), 'utf8');
+    const step = build.slice(build.indexOf('## 7. Prove (T2 and T3)'), build.indexOf('## 8. Pull request'));
+    assert.ok(step.length > 30, 'build has no prove step before the pull request');
+    const flat = step.replace(/\s+/g, ' ');
+    assert.match(flat, /Run the `superflow:prove` skill with `<spec path> <task id>`/);
+    assert.match(flat, /T0 and T1 skip this step/);
+    assert.match(flat, /A failed row is a blocker finding/);
+    assert.match(build.slice(build.indexOf('## 8. Pull request')).replace(/\s+/g, ' '), /T2 and T3: a `## Proof` section \(heading in `languages\.pullRequests`\) after the configured sections, with the `prove` table of step 7/);
+  });
+
+  test('prove never calls a row verified without output from this run, and never installs a tool', () => {
+    const prove = fs.readFileSync(path.join(SKILLS, 'prove', 'SKILL.md'), 'utf8').replace(/\s+/g, ' ');
+    assert.match(prove, /`verified`: output produced in this run shows the criterion holds/);
+    assert.match(prove, /Never `verified` from a report/);
+    assert.match(prove, /Never install a tool, a browser or a package/);
+    for (const s of ['verified', 'failed', 'manual-untested']) assert.ok(prove.includes(`\`${s}\``), s);
+    assert.match(prove, /\| # \| Criterion \| Command or artefact \| Result \| Status \|/);
+  });
 });
 
 describe('night skills on one night branch (criteria 18, 19, 23)', () => {

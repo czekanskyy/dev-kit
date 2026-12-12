@@ -67,6 +67,7 @@ When the question is which skill fits, pick from the whole set:
 | `/superflow:build` | a T1 task, or one task of an accepted spec |
 | `/superflow:fix` | a bug, in any tier: failing regression test first |
 | `/superflow:review` | an independent review of a PR or branch |
+| `/superflow:prove` | fresh evidence for each acceptance criterion, in a table for the PR (`build` runs it for T2 and T3) |
 | `/superflow:specify` | the spec of a T2 or T3 feature (starts only when you type it) |
 | `/superflow:align` | docs and agent setup out of step with the code (starts only when you type it) |
 | `/superflow:upgrade` | the periodic dependency review (starts only when you type it) |

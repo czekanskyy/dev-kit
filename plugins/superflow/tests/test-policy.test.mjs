@@ -191,7 +191,7 @@ describe('finding intake (criterion 12)', () => {
 describe('rejections on record (criterion 12)', () => {
   test('build records rejections in the PR body while the PR is not open, and the PR body carries them', () => {
     const build = read('skills/build/SKILL.md');
-    assert.match(prose(section(build, 'Review')), /in a PR comment once the PR is open; before that in the PR body \(step 7\)/);
+    assert.match(prose(section(build, 'Review')), /in a PR comment once the PR is open; before that in the PR body \(step 8\)/);
     assert.match(prose(section(build, 'Pull request')), /every rejected finding with its evidence/);
     assert.match(prose(section(build, 'Pull request')), /each accepted finding with its fix commit/);
   });
