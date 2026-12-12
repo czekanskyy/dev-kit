@@ -114,7 +114,7 @@ export const SCOPE_DENY_REASON =
  */
 export function nightFileKind(abs, files, { tree = false, glob = false } = {}) {
   const hit = (f) => Boolean(f) && (glob ? globNamesPath(abs, f, { tree }) : samePath(abs, f) || (tree && pathWithin(f, abs)));
-  if (hit(files.marker)) return 'the night marker';
+  if (hit(files.marker) || hit(files.markerLock)) return 'the night marker';
   if (files.queues.some(hit)) return 'the night queue';
   if (files.states.some(hit)) return 'the night state';
   if ((files.gitConfigs ?? []).some(hit)) return 'a git config file';

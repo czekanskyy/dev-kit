@@ -401,5 +401,6 @@ export function nightFiles(cwd, config = {}) {
     path.join(home, '.gitconfig'),
     path.join(process.env.XDG_CONFIG_HOME || path.join(home, '.config'), 'git', 'config'),
   ];
-  return { queues, states, marker: markerPath(cwd), gitConfigs };
+  // The marker's lock (withLock): removing it while held lets two writers overwrite each other.
+  return { queues, states, marker: markerPath(cwd), markerLock: `${markerPath(cwd)}.lock`, gitConfigs };
 }

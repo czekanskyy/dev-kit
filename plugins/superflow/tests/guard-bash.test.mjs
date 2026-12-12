@@ -579,6 +579,8 @@ describe('night rules (criterion 22, safety)', () => {
     ['night: cp --backup with a suffix', 'cp --backup=simple --suffix=.json x queue/night-state', { night: NIGHT }, 'deny'],
     ['night: mv -b', 'mv -b x queue/night-state', { night: NIGHT }, 'deny'],
     ['night: cp -S', 'cp -S .json x queue/night-state', { night: NIGHT }, 'deny'],
+    ['night: cp --suffix', 'cp --suffix=.json x queue/night-state', { night: NIGHT }, 'deny'],
+    ['night: Copy-Item -Des onto another file stays allowed', 'Copy-Item -Des build/a.txt notes.txt', { night: NIGHT, dialect: 'powershell' }, 'allow'],
     ['night: cp without a backup stays allowed', 'cp -rv src build/', { night: NIGHT }, 'allow'],
     ['night: New-Item -Path and -Name', 'New-Item -Path .git/superflow -Name night.json -Force', { night: NIGHT, dialect: 'powershell' }, 'deny'],
     ['night: New-Item -Name: bound', 'New-Item -Path:queue -Name:night.md -ItemType File', { night: NIGHT, dialect: 'powershell' }, 'deny'],
@@ -589,6 +591,20 @@ describe('night rules (criterion 22, safety)', () => {
     ['night: Remove-Item with abbreviated switches', 'Remove-Item -r -fo build', { night: NIGHT, dialect: 'powershell' }, 'deny'],
     ['night: Remove-Item with switches spelled out stays allowed', 'Remove-Item -Recurse -Force build', { night: NIGHT, dialect: 'powershell' }, 'allow'],
     ['night: New-PSDrive', 'New-PSDrive -Name Q -PSProvider FileSystem -Root queue', { night: NIGHT, dialect: 'powershell' }, 'deny'],
+    ['night: Copy-Item -Destination with a provider path', 'Copy-Item x -Destination FileSystem::.git/superflow/night.json', { night: NIGHT, dialect: 'powershell' }, 'deny'],
+    ['night: Copy-Item -Destination: with a provider path', 'Copy-Item x -Destination:FileSystem::queue/night.md', { night: NIGHT, dialect: 'powershell' }, 'deny'],
+    ['night: Copy-Item into a provider folder', 'Copy-Item night.md -Destination FileSystem::queue', { night: NIGHT, dialect: 'powershell' }, 'deny'],
+    ['night: a redirect to a provider path', "'x' > FileSystem::queue/night.md", { night: NIGHT, dialect: 'powershell' }, 'deny'],
+    ['night: New-Item of a junction to the queue folder', 'New-Item -ItemType Junction -Path ql -Value queue', { night: NIGHT, dialect: 'powershell' }, 'deny'],
+    ['night: New-Item of a symbolic link bound with a colon', 'New-Item -ItemType:SymbolicLink -Path:s -Target:queue/night-state.json', { night: NIGHT, dialect: 'powershell' }, 'deny'],
+    ['night: New-Item of a file with a value naming the queue stays allowed', 'New-Item -ItemType File -Path notes.txt -Value queue', { night: NIGHT, dialect: 'powershell' }, 'allow'],
+    ['night: mklink through cmd', 'cmd /c mklink /J ql queue', { night: NIGHT, dialect: 'powershell' }, 'deny'],
+    ['night: rm of the marker lock', 'rm .git/superflow/night.json.lock', { night: NIGHT }, 'deny'],
+    ['night: git config --file reads stay allowed', 'git config --file .git/config --get remote.origin.url', { night: NIGHT }, 'allow'],
+    ['night: git config --file with one key stays allowed', 'git config -f .git/config remote.origin.url', { night: NIGHT }, 'allow'],
+    ['night: git config --file get stays allowed', 'git config get --file .git/config remote.origin.url', { night: NIGHT }, 'allow'],
+    ['night: git config --file of a key and value', 'git config --file .git/config user.name x', { night: NIGHT }, 'deny'],
+    ['night: git config --file --unset', 'git config --file .git/config --unset user.name', { night: NIGHT }, 'deny'],
     ['night: git merge with --abort as its message', 'git merge -m --abort e1/a', { night: NIGHT, branch: 'night/2026-12-11' }, 'deny'],
     ['night: git merge --abort on the night branch stays allowed', 'git merge --abort', { night: NIGHT, branch: 'night/2026-12-11' }, 'allow'],
     ['night: git pull with --abort as a strategy option', 'git pull -X --abort origin e1/a', { night: NIGHT, branch: 'night/2026-12-11' }, 'deny'],
@@ -686,6 +702,18 @@ describe('night rules (criterion 22, safety)', () => {
     assert.doesNotMatch(day('cd -; git commit -m x')?.reason ?? '', /unknown-directory/);
     // src* is read literally, inside the repository, so the commit is allowed as in 0.5.
     assert.equal(day('cd src*; git commit -m x'), null);
+  });
+  test('a push without a refspec while a night is live: push.default=matching or a remote push refspec is refused', () => {
+    const run = (routes, night) => evaluateBash('git push', { cwd: root, config, exec: mockExec({ 'git rev-parse --abbrev-ref --symbolic-full-name @{push}': 'origin/e1/a\n', ...routes }), branch: 'e1/a', tmpDir: FAKE_TMP, env: {}, night })?.decision ?? 'allow';
+    for (const night of [NIGHT, DAY]) {
+      assert.equal(run({ 'git config --get push.default': 'matching\n' }, night), 'deny');
+      assert.equal(run({ 'git config --get-all remote.origin.push': 'refs/heads/*:refs/heads/*\n' }, night), 'deny');
+      assert.equal(run({ 'git config --get push.default': 'simple\n' }, night), 'allow');
+      assert.equal(run({}, night), 'allow');
+      assert.equal(run({ 'git config --get push.default': new Error('spawn git ENOENT') }, night), 'deny');
+    }
+    // No live night: as in 0.5, the configuration is not read.
+    assert.equal(run({ 'git config --get push.default': 'matching\n' }, null), 'allow');
   });
   test('night: a glob through a junction to the queue folder', () => {
     const link = path.join(root, 'queue-link');

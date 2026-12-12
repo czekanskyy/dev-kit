@@ -747,6 +747,10 @@ function evalPush(args, ctx, current, known, gitCwd, out) {
       return;
     }
     if (!guarded) return;
+    if (ctx.night?.branch && implicitPushIsWide(ctx, gitCwd, remoteArg || br.remote)) {
+      deny('git push without a refspec refused while a night is live: push.default=matching or a push refspec configured for the remote may send other branches, the night branch included. Push with an explicit refspec, e.g. git push origin <task-branch>.');
+      return;
+    }
     const dest = resolvePushDestination(ctx, gitCwd, remoteArg);
     if (dest === null) {
       ask('git push without a refspec: its destination branch could not be resolved (no @{push} or @{upstream}). Push with an explicit refspec, e.g. git push -u origin <task-branch>.');
@@ -786,6 +790,23 @@ function evalPush(args, ctx, current, known, gitCwd, out) {
       // force-pushing or deleting a task branch is fine
     }
   }
+}
+
+/**
+ * True when a push without a refspec may send more than the current branch: push.default is matching,
+ * or the remote has a push refspec configured. A lookup that git could not run counts as true.
+ */
+function implicitPushIsWide(ctx, cwd, remote) {
+  const get = (args) => {
+    try {
+      return String(ctx.call('git', ['config', ...args], { cwd })).trim();
+    } catch (err) {
+      return typeof err?.status === 'number' ? '' : null; // exit 1: not set
+    }
+  };
+  const mode = get(['--get', 'push.default']);
+  const specs = get(['--get-all', `remote.${remote}.push`]);
+  return mode === null || specs === null || mode === 'matching' || specs !== '';
 }
 
 function resolvePushDestination(ctx, cwd, remoteArg) {
@@ -1656,6 +1677,9 @@ const PS_FILE_PARAMS = new Set([
   'pipelinevariable', 'progressaction', 'cf', 'wi', 'ea', 'wa', 'ev', 'ov', 'ob', 'iv', 'infa', 'pv', 'vb', 'db',
 ]);
 
+/** A PowerShell path without its provider: FileSystem::queue/night.md is queue/night.md. */
+const unprovider = (p) => String(p).replace(/^(?:microsoft\.powershell\.core\\)?filesystem::/i, '');
+
 function nightArgs(argv, powershell) {
   const pos = [];
   let target = null;
@@ -1667,11 +1691,12 @@ function nightArgs(argv, powershell) {
   let unknownLong = false;
   let backup = false;
   let itemName = null;
+  const linkTo = [];
   const newItem = ['new-item', 'ni'].includes(baseName(argv[0] ?? ''));
   const shortValues = baseName(argv[0] ?? '') === 'install' ? GNU_INSTALL_SHORT : GNU_VALUE_SHORT;
   let afterDashes = false;
-  // In PowerShell a path may name its provider (FileSystem::queue/night.md); a comma list is several paths.
-  const list = (v) => (powershell ? String(v).split(',').filter(Boolean).map((p) => p.replace(/^(?:microsoft\.powershell\.core\\)?filesystem::/i, '')) : [v]);
+  // In PowerShell a comma list is several paths.
+  const list = (v) => (powershell ? String(v).split(',').filter(Boolean).map(unprovider) : [v]);
   const role = (name) => {
     const n = name.toLowerCase();
     if (['path', 'literalpath', 'lp', 'pspath', 'filepath'].includes(n)) return 'path';
@@ -1680,14 +1705,18 @@ function nightArgs(argv, powershell) {
     if (n.length >= 3 && 'destination'.startsWith(n)) return 'dest';
     if (n === 'newname') return 'name';
     if (newItem && n === 'name') return 'item';
+    // New-Item -ItemType SymbolicLink, Junction or HardLink -Value (or -Target) <what it links to>.
+    if (newItem && (n === 'value' || n === 'target')) return 'link';
     return null;
   };
+  const one = (v) => (powershell ? unprovider(v) : v);
   const put = (r, v) => {
     if (r === 'path') pos.push(...list(v));
-    else if (r === 'target') target = v;
-    else if (r === 'dest') dest = v;
-    else if (r === 'name') newName = v;
+    else if (r === 'target') target = one(v);
+    else if (r === 'dest') dest = one(v);
+    else if (r === 'name') newName = one(v);
     else if (r === 'item') itemName = list(v)[0];
+    else if (r === 'link') linkTo.push(...list(v));
   };
   for (let i = 1; i < argv.length; i++) {
     const a = argv[i];
@@ -1735,7 +1764,8 @@ function nightArgs(argv, powershell) {
     if (!r && /^-[a-z]/i.test(a) && !PS_FILE_PARAMS.has(a.slice(1).toLowerCase())) unknownLong = true;
     if (r && i + 1 < argv.length) put(r, argv[++i]);
   }
-  return { pos, target, dest, newName, links, noTarget, parents, unknownLong, backup, itemName };
+  const linkItem = newItem && argv.some((a) => /(^|:)(symboliclink|junction|hardlink)$/i.test(a));
+  return { pos, target, dest, newName, links, noTarget, parents, unknownLong, backup, itemName, linkTo: linkItem ? linkTo : [] };
 }
 
 const trimSlash = (p) => normalizePath(p).replace(/(.)\/+$/, '$1');
@@ -1754,13 +1784,13 @@ function isDirectoryArg(p, cwd) {
 function nightTargets(cmd, cwd) {
   const out = (cmd.redirects ?? [])
     .filter((r) => NIGHT_WRITE_REDIRECTS.has(r.op) && !(r.op === '>&' && /^(\d+|-)$/.test(r.target)))
-    .map((r) => ({ path: r.target, tree: false }));
+    .map((r) => ({ path: cmd.dialect === 'powershell' ? unprovider(r.target) : r.target, tree: false }));
   if (!cmd.argv.length) return out;
   const b = baseName(cmd.argv[0]);
   const file = (p) => out.push({ path: p, tree: false });
   const tree = (p) => out.push({ path: p, tree: true });
   const powershell = cmd.dialect === 'powershell';
-  const { pos, target, dest, newName, links, noTarget, parents, unknownLong, backup, itemName } = nightArgs(cmd.argv, powershell);
+  const { pos, target, dest, newName, links, noTarget, parents, unknownLong, backup, itemName, linkTo } = nightArgs(cmd.argv, powershell);
   // A backup (-b, --backup, -S, --suffix) writes a file named from the destination and a suffix.
   if (backup && !powershell && (NIGHT_MOVERS.has(b) || NIGHT_COPIERS.has(b))) out.backup = true;
   // A long option the guard does not know may take a value or change the mode (rm --rec, cp --o), and
@@ -1771,6 +1801,8 @@ function nightTargets(cmd, cwd) {
     pos.forEach(file);
     // New-Item -Path dir -Name file creates dir/file.
     if (itemName) (pos.length ? pos : ['.']).forEach((d) => file(path.posix.join(normalizePath(d), itemName)));
+    // What a link points to is written through the link, folder and contents, as for ln.
+    linkTo.forEach(tree);
   }
   else if (NIGHT_REMOVERS.has(b)) {
     // GNU rm without -r removes no directory; the others (rmdir, rd /s, Remove-Item) may.
@@ -1933,6 +1965,24 @@ function rewritesCheckout(sub, args) {
 }
 
 /** The files a git command writes through an option: --output (diff, log, show), archive -o, config --file, bundle create. */
+/**
+ * True when git config only reads: a get or list option or subcommand, or one key alone, and nothing
+ * that writes (a value, --add, --unset, --replace-all, a section rename or removal, --edit).
+ */
+function configReadsOnly(args) {
+  const words = [];
+  for (let i = 0; i < args.length; i++) {
+    const a = args[i];
+    if (['-f', '--file', '--blob', '--type', '--default', '--comment', '--value'].includes(a)) i++;
+    else if (!a.startsWith('-')) words.push(a);
+  }
+  if (args.some((a) => /^(--add|--replace-all|--unset|--unset-all|--rename-section|--remove-section|-e|--edit)$/.test(a))) return false;
+  if (['set', 'unset', 'rename-section', 'remove-section', 'edit'].includes(words[0])) return false;
+  if (['get', 'list'].includes(words[0])) return true;
+  if (args.some((a) => /^(--get|--get-all|--get-regexp|--get-urlmatch|--get-color|--get-colorbool|-l|--list)$/.test(a))) return true;
+  return words.length === 1;
+}
+
 function gitOutputFiles(sub, args) {
   const outputs = [];
   for (let i = 0; i < args.length; i++) {
@@ -1944,6 +1994,7 @@ function gitOutputFiles(sub, args) {
     else if (sub === 'config' && (a === '-f' || a === '--file') && i + 1 < args.length) outputs.push(args[++i]);
     else if (sub === 'config' && a.startsWith('--file=')) outputs.push(a.slice('--file='.length));
   }
+  if (sub === 'config' && configReadsOnly(args)) return [];
   if (sub === 'bundle' && args[0] === 'create') {
     const file = args.slice(1).find((a) => !a.startsWith('-'));
     if (file) outputs.push(file);
@@ -2182,6 +2233,9 @@ export function evaluateBash(command, ctxOpts = {}) {
         evalNightGitConfig(cmd, out);
         if (['new-psdrive', 'ndr', 'subst'].includes(b)) {
           out.push({ decision: 'deny', reason: `Night mode: ${cmd.argv[0]} maps a drive the guard cannot follow, so it is refused at night.` });
+        }
+        if (b === 'mklink') {
+          out.push({ decision: 'deny', reason: 'Night mode: mklink makes a link the guard cannot follow, so it is refused at night.' });
         }
         // env with an option (-C, -S, a cluster such as -vC, an abbreviation such as --ch=) can run a
         // command in a directory or a string the guard cannot follow; env NAME=value cmd stays allowed.
