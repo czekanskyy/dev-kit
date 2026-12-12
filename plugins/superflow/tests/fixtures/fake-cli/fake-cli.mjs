@@ -27,7 +27,7 @@
 //   pathgit       put a git program that fails in the first PATH folder
 //   chmod         make src/a.js read-only (Windows) or executable (POSIX)
 //   hardlink      hard-link FAKE_CLI_FILE in its working directory to the path FAKE_CLI_TEXT
-//   writefiles    write each file of the JSON object FAKE_CLI_TEXT
+//   writefiles    write each file of the JSON object FAKE_CLI_TEXT (null: delete it)
 //   swapplant     swap the folder FAKE_CLI_FILE for a link to a copy and add FAKE_CLI_TEXT to its config
 //   relink        point the link FAKE_CLI_FILE at an identical copy of what it reaches
 //   rmfile        delete FAKE_CLI_FILE (a folder with all in it)
@@ -184,9 +184,13 @@ if (mode === 'pathgit') {
 if (mode === 'chmod') fs.chmodSync(path.join(process.cwd(), 'src', 'a.js'), process.platform === 'win32' ? 0o444 : 0o755);
 if (mode === 'hardlink') fs.linkSync(path.join(process.cwd(), process.env.FAKE_CLI_FILE), process.env.FAKE_CLI_TEXT);
 if (mode === 'writefiles') {
-  // Each file of the JSON object FAKE_CLI_TEXT ({ path: text }), with its folders.
+  // Each file of the JSON object FAKE_CLI_TEXT ({ path: text }), with its folders; null deletes it.
   for (const [rel, text] of Object.entries(JSON.parse(process.env.FAKE_CLI_TEXT))) {
     const file = path.resolve(process.cwd(), rel);
+    if (text === null) {
+      fs.rmSync(file, { recursive: true, force: true });
+      continue;
+    }
     fs.mkdirSync(path.dirname(file), { recursive: true });
     fs.writeFileSync(file, text);
   }

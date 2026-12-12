@@ -478,10 +478,10 @@ export function treeState(root, skip = []) {
   const common = realOr(path.resolve(root, git(root, ['rev-parse', '--git-common-dir']).trim()));
   // Left out: this script's own scratch folder (when the temp folder lies in the repository).
   const skipped = (rel) => skip.some((s) => s === path.join(root, rel) || inside(s, path.join(root, rel)));
-  // The folders of the tree a worktree record names whose .git is gone: a removal under way (git
-  // deletes the .git file first and the record last) or one cut short. treeChanges lets what goes
-  // from them pass, never what is written there.
-  const going = [];
+  // The folders of the tree a worktree record names. git removes a worktree's folder first and its
+  // record last, so what goes from one meanwhile is a removal under way: treeChanges lets it pass,
+  // never what is written there. (Another checkout's live folder is not walked.)
+  const recorded = [];
   let ids = [];
   try {
     ids = fs.readdirSync(path.join(common, 'worktrees'));
@@ -492,9 +492,8 @@ export function treeState(root, skip = []) {
     const record = path.join(common, 'worktrees', id);
     try {
       const named = path.resolve(record, fs.readFileSync(path.join(record, 'gitdir'), 'utf8').trim());
-      if (fs.lstatSync(named, { throwIfNoEntry: false })) continue;
       const rel = path.relative(realOr(root), path.dirname(named));
-      if (rel && !rel.startsWith('..') && !path.isAbsolute(rel)) going.push(`${rel.replace(/\\/g, '/')}/`);
+      if (rel && !rel.startsWith('..') && !path.isAbsolute(rel)) recorded.push(`${rel.replace(/\\/g, '/')}/`);
     } catch {
       // no gitdir: not a checkout
     }
@@ -538,7 +537,7 @@ export function treeState(root, skip = []) {
     const content = !value.startsWith('ignored ');
     walk(root, rel.endsWith('/') ? rel : `${rel}/`, entries, { common, skip, content, gitEntries });
   }
-  return { head, branch, entries, gitEntries, going };
+  return { head, branch, entries, gitEntries, recorded };
 }
 
 /**
@@ -611,7 +610,11 @@ function nestedGit(root, r, abs, st, entries, { common, gitEntries }) {
     entries.set(r, reached?.isFile() ? `${linkOf(abs) ?? 'link'} ${hashOf(abs)} ${fileMode(abs)}` : (linkOf(abs) ?? 'link'));
     if (reached?.isDirectory()) gitDir = fs.realpathSync(abs);
     else if (reached?.isFile()) gitDir = named();
-  } else if (st.isDirectory()) gitDir = realOr(abs);
+  } else if (st.isDirectory()) {
+    // Recorded too (its files go to gitEntries), so a git folder put where a .git file was shows.
+    entries.set(r, 'git folder');
+    gitDir = realOr(abs);
+  }
   else {
     entries.set(r, `file ${hashOf(abs)} ${(st.mode & 0o777n).toString(8)}`);
     gitDir = named();
@@ -699,14 +702,14 @@ export function treeChanges(before, after) {
   // folder git lists on one side only (untracked or ignored) whose files there are other checkouts'
   // .git files alone (the worktree's own folder, or the worktrees folder the first one made). The
   // folders listed below it are judged each on its own.
-  // Also a worktree's removal by another session, which deletes its .git file first and its record
-  // last: what shows after the call in a folder whose .git was another checkout's before it alone,
-  // and what went from a folder a record named with its .git already gone. Anything written there
-  // counts, and so does what came into a folder over which a .git appeared (git adds a worktree only
-  // in an empty folder).
+  // Also a worktree's removal by another session, which deletes its folder (often its .git file
+  // first) and then its record: what shows after the call in a folder whose .git was another
+  // checkout's before it and is gone after, and what went from a folder a record named before the
+  // call. Anything written there counts, and so does what came into a folder over which a .git
+  // appeared (git adds a worktree only in an empty folder), a git folder put in its place included.
   const removing = (k, bk, ak) => {
     if (bk || !ak) {
-      return Boolean(bk) && !ak && (before.going ?? []).some((g) => k.startsWith(g));
+      return Boolean(bk) && !ak && (before.recorded ?? []).some((g) => k.startsWith(g));
     }
     for (let i = k.endsWith('/') ? k.length - 1 : k.lastIndexOf('/'); i > 0; i = k.lastIndexOf('/', i - 1)) {
       const git = `${k.slice(0, i + 1)}.git`;
@@ -721,8 +724,7 @@ export function treeChanges(before, after) {
     if (removing(k, b.has(k), a.has(k))) return true;
     if (!/^(untracked|ignored) dir$/.test(side.get(k))) return false;
     const below = [...side].filter(([x]) => x.startsWith(k) && !x.endsWith('/'));
-    const gone = (x) => side === b && (before.going ?? []).some((g) => x.startsWith(g));
-    return below.length > 0 && below.every(([x, v]) => v.startsWith('checkout ') || gone(x));
+    return below.length > 0 && below.every(([, v]) => v.startsWith('checkout '));
   };
   const changed = [...new Set([...b.keys(), ...a.keys()])].filter((k) => b.get(k) !== a.get(k) && !passing(k));
   const bg = before.gitEntries;

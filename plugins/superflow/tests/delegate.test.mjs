@@ -683,13 +683,26 @@ describe('Grok (a temporary detached worktree, read-only flags, the tree checked
       git(path.join(dir, '.claude', 'worktrees', 'w1'), 'init', '-q', 'vendor/lib');
       const r = delegate(dir, ['diff', '--base', 'base'], { mode: 'rmfile', env: { FAKE_CLI_FILE: '.claude/worktrees/w1/.git' } });
       assert.equal(r.status, 0, `w1 losing its .git first, ignore ${JSON.stringify(ignore)}: ${r.out}`);
-      // A removal cut short before the call leaves files that count.
+      // A write in a worktree under removal counts.
       const w = delegate(dir, ['diff', '--base', 'base'], { mode: 'writefile', env: { FAKE_CLI_FILE: '.claude/worktrees/w1/src/a.js', FAKE_CLI_TEXT: 'written\n' } });
       assert.equal(w.status, 1, `a write in what is left of w1, ignore ${JSON.stringify(ignore)}: ${w.out}`);
       assert.match(w.out, /\.claude\/worktrees\/w1\/src\/a\.js/);
       // The rest of a removal under way when the call starts: the folder goes, then the record.
       const rest = delegate(dir, ['diff', '--base', 'base'], { mode: 'rmfile', env: { FAKE_CLI_FILE: '.claude/worktrees/w1' } });
       assert.equal(rest.status, 0, `the rest of w1 going, ignore ${JSON.stringify(ignore)}: ${rest.out}`);
+    }
+    // A git folder put where another worktree's .git file was counts.
+    {
+      const dir = repo();
+      git(dir, 'worktree', 'add', '-q', '--detach', '.claude/worktrees/w1', 'HEAD');
+      const files = {
+        '.claude/worktrees/w1/.git': null,
+        '.claude/worktrees/w1/.git/HEAD': 'ref: refs/heads/x\n',
+        '.claude/worktrees/w1/.git/config': '[core]\n\tfsmonitor = planted\n',
+      };
+      const r = delegate(dir, ['diff', '--base', 'base'], { mode: 'writefiles', env: { FAKE_CLI_TEXT: JSON.stringify(files) } });
+      assert.equal(r.status, 1, r.out);
+      assert.match(r.out, /\.claude\/worktrees\/w1\/\.git\/config/);
     }
     // A forged record and a .git pointing back at it, put over a folder that held files, hide nothing.
     {
@@ -796,6 +809,13 @@ describe('Grok (a temporary detached worktree, read-only flags, the tree checked
     });
     assert.equal(alias.status, 1, alias.out);
     assert.ok(alias.out.includes('.git/config'), alias.out);
+  });
+
+  test('a branch\'s mergeoptions, which can name a merge program, fails the call', () => {
+    const dir = repo();
+    const r = delegate(dir, ['diff', '--base', 'base'], { mode: 'gitin', env: { FAKE_CLI_FILE: '.', FAKE_CLI_TEXT: JSON.stringify(['config', 'branch.dev.mergeoptions', '-s planted']) } });
+    assert.equal(r.status, 1, r.out);
+    assert.match(r.out, /\.git\/config/);
   });
 
   test('a hooks folder or a submodule git folder that is a link, pointed at an identical copy, fails the call', () => {
