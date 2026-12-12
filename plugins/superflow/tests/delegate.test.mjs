@@ -710,6 +710,17 @@ describe('Grok (a temporary detached worktree, read-only flags, the tree checked
       const went = delegate(dir, ['diff', '--base', 'base'], { mode: 'rmfile', env: { FAKE_CLI_FILE: '.claude/worktrees' } });
       assert.equal(went.status, 0, `an empty worktrees folder going: ${went.out}`);
     }
+    // A file deleted from a folder made again under a stale record (its worktree deleted without a
+    // prune) counts: the record and the folder are still there after the call.
+    {
+      const dir = repo();
+      git(dir, 'worktree', 'add', '-q', '--detach', '.claude/worktrees/w4', 'HEAD');
+      fs.rmSync(path.join(dir, '.claude', 'worktrees', 'w4'), { recursive: true });
+      write(dir, '.claude/worktrees/w4/notes.md', 'notes\n');
+      const r = delegate(dir, ['diff', '--base', 'base'], { mode: 'rmfile', env: { FAKE_CLI_FILE: '.claude/worktrees/w4/notes.md' } });
+      assert.equal(r.status, 1, r.out);
+      assert.match(r.out, /\.claude\/worktrees\/w4\/notes\.md/);
+    }
     // A git folder put where another worktree's .git file was counts.
     {
       const dir = repo();
@@ -857,8 +868,12 @@ describe('Grok (a temporary detached worktree, read-only flags, the tree checked
     const dir = repo();
     git(dir, 'worktree', 'add', '-q', '--detach', '.claude/worktrees/w1', 'HEAD');
     git(dir, 'worktree', 'add', '-q', '--detach', '.claude/worktrees/w2', 'HEAD');
+    git(dir, 'worktree', 'add', '-q', '--detach', '.claude/worktrees/w3', 'HEAD');
     fs.rmSync(path.join(dir, '.claude', 'worktrees', 'w2', '.git'));
-    assert.deepEqual(treeState(dir).recorded.sort(), ['.claude/worktrees/w1/', '.claude/worktrees/w2/']);
+    fs.rmSync(path.join(dir, '.claude', 'worktrees', 'w3'), { recursive: true });
+    const state = treeState(dir);
+    assert.deepEqual(state.recorded.sort(), ['.claude/worktrees/w1/', '.claude/worktrees/w2/', '.claude/worktrees/w3/']);
+    assert.deepEqual(state.standing.sort(), ['.claude/worktrees/w1/', '.claude/worktrees/w2/']);
   });
 
   test('a branch\'s mergeoptions, which can name a merge program, fails the call', () => {
