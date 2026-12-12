@@ -17,11 +17,18 @@ export function readHookInput() {
   return text ? JSON.parse(text) : {};
 }
 
-/** True when the module at importMetaUrl is the script node was started with. */
+/** True when the module at importMetaUrl is the script node was started with, also through a link. */
 export function isMain(importMetaUrl) {
   if (!process.argv[1]) return false;
-  const a = path.resolve(process.argv[1]);
-  const b = fileURLToPath(importMetaUrl);
+  const real = (p) => {
+    try {
+      return fs.realpathSync(p);
+    } catch {
+      return path.resolve(p);
+    }
+  };
+  const a = real(process.argv[1]);
+  const b = real(fileURLToPath(importMetaUrl));
   return process.platform === 'win32' ? a.toLowerCase() === b.toLowerCase() : a === b;
 }
 

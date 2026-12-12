@@ -1,0 +1,678 @@
+// delegate.mjs (spec criterion 28, task 4.6): a read-only second opinion from Codex or Grok on a
+// diff, a plan or a decision. Fake CLIs stand in for both: a fake Codex companion found through a
+// fake home's installed_plugins.json, and a fake `grok` on PATH. Exit codes as codex-review.mjs had
+// them: 0 opinion printed, 3 the CLI is unavailable (the caller goes on single-family), 1 an error or
+// a CLI that changed a file (named, its opinion thrown away).
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { describe, test } from 'node:test';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import { git, initRepo, write } from './helpers.mjs';
+
+const HERE = path.dirname(fileURLToPath(import.meta.url));
+const PLUGIN = path.resolve(HERE, '..');
+const SCRIPT = path.join(PLUGIN, 'scripts', 'delegate.mjs');
+const FAKE = path.join(HERE, 'fixtures', 'fake-cli', 'fake-cli.mjs');
+const tmp = (prefix) => fs.mkdtempSync(path.join(os.tmpdir(), prefix));
+
+/** The folder of the git that runs these tests, so a PATH can hold git and nothing else of ours. */
+const GIT_DIR = path.dirname(
+  spawnSync(process.platform === 'win32' ? 'where' : 'which', ['git'], { encoding: 'utf8' }).stdout.split(/\r?\n/)[0].trim(),
+);
+
+/** A repo on branch dev: a commit on `base`, then one more commit changing src/a.js. */
+function repo() {
+  const dir = initRepo('superflow-delegate-');
+  write(dir, 'src/a.js', 'export const a = 1;\n');
+  git(dir, 'add', '.');
+  git(dir, 'commit', '-q', '-m', 'base');
+  git(dir, 'branch', 'base');
+  write(dir, 'src/a.js', 'export const a = 2;\n');
+  git(dir, 'commit', '-q', '-am', 'change');
+  return dir;
+}
+
+/** A home whose installed_plugins.json points at a copy of the fake as the Codex companion. */
+function home({ codex = true } = {}) {
+  const dir = tmp('superflow-home-');
+  if (codex) {
+    const install = path.join(dir, '.claude', 'plugins', 'cache', 'openai-codex', 'codex', '1.0.0');
+    fs.mkdirSync(path.join(install, 'scripts'), { recursive: true });
+    fs.copyFileSync(FAKE, path.join(install, 'scripts', 'codex-companion.mjs'));
+    write(dir, '.claude/plugins/installed_plugins.json', `${JSON.stringify({ version: 2, plugins: { 'codex@openai-codex': [{ installPath: install }] } }, null, 2)}\n`);
+  }
+  return dir;
+}
+
+/** A folder holding a fake `grok` (a shell script on POSIX, a .cmd on Windows) that runs the fake. */
+function grokBin() {
+  const dir = tmp('superflow-bin-');
+  fs.copyFileSync(FAKE, path.join(dir, 'fake-cli.mjs'));
+  if (process.platform === 'win32') {
+    fs.writeFileSync(path.join(dir, 'grok.cmd'), `@"${process.execPath}" "%~dp0fake-cli.mjs" %*\r\n`);
+  } else {
+    fs.writeFileSync(path.join(dir, 'grok'), `#!/bin/sh\nexec "${process.execPath}" "$(dirname "$0")/fake-cli.mjs" "$@"\n`);
+    fs.chmodSync(path.join(dir, 'grok'), 0o755);
+  }
+  return dir;
+}
+
+/**
+ * Runs delegate.mjs in cwd with a clean environment: the fake home, PATH = [bin] + git, the fake's
+ * mode and log, and Windows' default program search (the current folder first) back on.
+ */
+function delegate(cwd, args, { mode = 'ok', codex = true, grok = true, marker = '', pathBefore = [], gitPath = GIT_DIR, env: extra = {} } = {}) {
+  const log = path.join(tmp('superflow-log-'), 'calls.jsonl');
+  const h = home({ codex });
+  const env = {};
+  for (const [k, v] of Object.entries(process.env)) if (!/^(path|home|userprofile|fake_cli_\w+|nodefaultcurrentdirectoryinexepath)$/i.test(k)) env[k] = v;
+  Object.assign(env, {
+    HOME: h,
+    USERPROFILE: h,
+    PATH: [...(grok ? [grokBin()] : []), ...pathBefore, ...(gitPath ? [gitPath] : [])].join(path.delimiter),
+    FAKE_CLI_MODE: mode,
+    FAKE_CLI_LOG: log,
+    FAKE_CLI_MARKER: marker,
+    ...extra,
+  });
+  const r = spawnSync(process.execPath, [SCRIPT, ...args], { cwd, env, encoding: 'utf8', timeout: 60_000 });
+  const calls = fs.existsSync(log) ? fs.readFileSync(log, 'utf8').trim().split('\n').map((l) => JSON.parse(l)) : [];
+  return { status: r.status, out: `${r.stdout}${r.stderr}`, stdout: r.stdout, calls };
+}
+
+/** The one CLI call of a run, asserted to exist (so a missing call fails as an assertion). */
+function only(r) {
+  assert.equal(r.calls.length, 1, `one CLI call expected: ${r.out}`);
+  return r.calls[0];
+}
+
+const worktrees = (dir) => git(dir, 'worktree', 'list', '--porcelain').split('\n').filter((l) => l.startsWith('worktree ')).length;
+const status = (dir) => git(dir, 'status', '--porcelain', '--untracked-files=all');
+
+describe('delegate.mjs as a module and a command', () => {
+  test('importing it runs nothing (main-module guard) and exposes the tree check', async () => {
+    const mod = await import(pathToFileURL(SCRIPT).href);
+    assert.equal(typeof mod.treeState, 'function');
+    assert.equal(typeof mod.treeChanges, 'function');
+    assert.equal(typeof mod.parseArgs, 'function');
+  });
+
+  test('--help prints the usage and calls no CLI', () => {
+    const r = delegate(repo(), ['--help']);
+    assert.equal(r.status, 0, r.out);
+    assert.match(r.stdout, /Usage: node delegate\.mjs <diff\|plan\|decision>/);
+    assert.deepEqual(r.calls, []);
+  });
+
+  test('a call through a linked plugin folder runs (a junction on Windows, a symlink elsewhere)', () => {
+    const link = path.join(tmp('superflow-link-'), 'plugin');
+    fs.symlinkSync(PLUGIN, link, process.platform === 'win32' ? 'junction' : 'dir');
+    const r = spawnSync(process.execPath, [path.join(link, 'scripts', 'delegate.mjs'), '--help'], { encoding: 'utf8' });
+    assert.equal(r.status, 0, r.stderr);
+    assert.match(r.stdout, /Usage: node delegate\.mjs/, 'the main-module guard follows the link');
+  });
+
+  test('an unknown mode or CLI is an error (exit 1) and calls no CLI', () => {
+    const dir = repo();
+    for (const args of [['review', '--base', 'base'], ['diff', '--cli', 'gemini', '--base', 'base'], []]) {
+      const r = delegate(dir, args);
+      assert.equal(r.status, 1, `${args.join(' ')}: ${r.out}`);
+      assert.deepEqual(r.calls, []);
+    }
+  });
+
+  test('the tree check names a file that appears, changes or goes, and nothing when the tree is the same', async () => {
+    const { treeState, treeChanges } = await import(pathToFileURL(SCRIPT).href);
+    assert.equal(typeof treeState, 'function');
+    assert.equal(typeof treeChanges, 'function');
+    const dir = repo();
+    write(dir, 'src/b.js', 'b\n');
+    const before = treeState(dir);
+    assert.deepEqual(treeChanges(before, treeState(dir)), []);
+    write(dir, 'src/b.js', 'b changed\n');
+    write(dir, 'new.txt', 'n\n');
+    fs.rmSync(path.join(dir, 'src', 'a.js'));
+    assert.deepEqual(treeChanges(before, treeState(dir)).sort(), ['new.txt', 'src/a.js', 'src/b.js']);
+  });
+});
+
+describe('Codex (through the Codex plugin companion, read-only)', () => {
+  test('reviews the range from the merge base with --base to HEAD, read-only, and prints the opinion', () => {
+    const dir = repo();
+    const mb = git(dir, 'merge-base', 'base', 'HEAD').trim();
+    write(dir, 'specs/x.md', '# Spec\n');
+    const r = delegate(dir, ['diff', '--base', 'base', '--tier', 'T2', '--spec', 'specs/x.md']);
+    assert.equal(r.status, 0, r.out);
+    assert.match(r.stdout, /FAKE-FINDING/);
+    assert.match(r.stdout, /APPROVE/);
+    const call = only(r);
+    assert.equal(call.role, 'codex');
+    assert.equal(call.argv[0], 'task');
+    assert.ok(call.argv.includes('--fresh'));
+    assert.ok(!call.argv.includes('--write'), 'Codex never gets write access');
+    assert.equal(fs.realpathSync(call.cwd), fs.realpathSync(dir));
+    const prompt = call.argv.at(-1);
+    assert.match(prompt, new RegExp(`${mb}\\.\\.HEAD`));
+    assert.match(prompt, /REVIEW ONLY/);
+    assert.match(prompt, /specs\/x\.md/);
+    assert.equal(call.argv[call.argv.indexOf('--effort') + 1], 'high', 'effort defaults to high');
+    assert.match(prompt, /git diff --no-ext-diff --no-textconv/, 'Codex reads the range raw');
+    assert.match(prompt, /git show --no-textconv/);
+    assert.match(prompt, /git log -p --no-textconv/);
+  });
+
+  test('takes model and effort from review.codex per tier, --model and --effort win, and --caller-config takes no model or effort from the checkout', () => {
+    const dir = repo();
+    write(dir, '.claude/workflow.json', `${JSON.stringify({ project: 'demo', review: { codex: { T2risk: { model: 'm-two', effort: 'medium' }, T3: { model: 'm-three', effort: 'xhigh' } } } })}\n`);
+    const t3 = only(delegate(dir, ['diff', '--base', 'base', '--tier', 'T3'])).argv;
+    assert.equal(t3[t3.indexOf('--model') + 1], 'm-three');
+    assert.equal(t3[t3.indexOf('--effort') + 1], 'xhigh');
+    assert.match(t3.at(-1), /Adversarial review/);
+    const t2 = only(delegate(dir, ['diff', '--base', 'base', '--tier', 'T2', '--model', 'm-x', '--effort', 'low'])).argv;
+    assert.equal(t2[t2.indexOf('--model') + 1], 'm-x');
+    assert.equal(t2[t2.indexOf('--effort') + 1], 'low');
+    const plain = only(delegate(dir, ['diff', '--base', 'base', '--tier', 'T3', '--effort', 'high'])).argv;
+    assert.equal(plain[plain.indexOf('--model') + 1], 'm-three', 'a plain --effort keeps the configured model');
+    const caller = only(delegate(dir, ['diff', '--base', 'base', '--tier', 'T3', '--effort', 'high', '--caller-config'])).argv;
+    assert.ok(!caller.includes('--model'), 'the caller read its own config, so this checkout picks no model');
+    assert.equal(caller[caller.indexOf('--effort') + 1], 'high');
+    const noEffort = only(delegate(dir, ['diff', '--base', 'base', '--tier', 'T3', '--caller-config'])).argv;
+    assert.equal(noEffort[noEffort.indexOf('--effort') + 1], 'high', 'with --caller-config the effort is never the checkout\'s (xhigh)');
+  });
+
+  test('exit 3 when the companion is not installed, out of credits or not logged in', () => {
+    const dir = repo();
+    const missing = delegate(dir, ['diff', '--base', 'base'], { codex: false });
+    assert.equal(missing.status, 3, missing.out);
+    assert.match(missing.stdout, /^CODEX_UNAVAILABLE: /m);
+    for (const mode of ['credits', 'limit', 'missing', 'auth']) {
+      const r = delegate(dir, ['diff', '--base', 'base'], { mode });
+      assert.equal(r.status, 3, `${mode}: ${r.out}`);
+      assert.match(r.stdout, /^CODEX_UNAVAILABLE: /m);
+    }
+    const credits = delegate(dir, ['diff', '--base', 'base'], { mode: 'credits' });
+    assert.match(credits.stdout, /Your workspace is out of credits/, 'the reason is kept');
+    // Progress lines that quote login or api_key code are not a reason: only the end of the output counts.
+    const quoted = delegate(dir, ['diff', '--base', 'base'], { mode: 'quoted' });
+    assert.equal(quoted.status, 1, quoted.out);
+  });
+
+  test('review.codex.enabled false stops a call (exit 3, as in 0.5.0), even with --effort, but not one given --caller-config', () => {
+    const dir = repo();
+    write(dir, '.claude/workflow.json', `${JSON.stringify({ project: 'demo', review: { codex: { enabled: false } } })}\n`);
+    for (const args of [[], ['--effort', 'high']]) {
+      const alone = delegate(dir, ['diff', '--base', 'base', ...args]);
+      assert.equal(alone.status, 3, alone.out);
+      assert.match(alone.out, /CODEX_UNAVAILABLE: disabled/);
+      assert.deepEqual(alone.calls, []);
+    }
+    const r = delegate(dir, ['diff', '--base', 'base', '--effort', 'high', '--caller-config']);
+    assert.equal(r.status, 0, r.out);
+    assert.equal(only(r).role, 'codex');
+  });
+
+  test('any other failure is exit 1 with its output', () => {
+    const r = delegate(repo(), ['diff', '--base', 'base'], { mode: 'error' });
+    assert.equal(r.status, 1, r.out);
+    assert.match(r.out, /something unrelated broke/);
+  });
+
+  test('a Codex run that writes a file fails, names the file and drops the opinion', () => {
+    const dir = repo();
+    const r = delegate(dir, ['diff', '--base', 'base'], { mode: 'write' });
+    assert.equal(r.status, 1, r.out);
+    assert.match(r.out, /stray\.txt/);
+    assert.doesNotMatch(r.stdout, /FAKE-FINDING|APPROVE/);
+  });
+
+  test('a Codex run that changes a file already changed in the tree fails and names it', () => {
+    const dir = repo();
+    write(dir, 'src/a.js', 'export const a = 3;\n');
+    const r = delegate(dir, ['diff', '--base', 'base'], { mode: 'append' });
+    assert.equal(r.status, 1, r.out);
+    assert.match(r.out, /src\/a\.js/);
+    assert.doesNotMatch(r.stdout, /APPROVE/);
+  });
+
+  test('a plan or a decision is reviewed from its file, with a prompt of its own', () => {
+    const dir = repo();
+    write(dir, 'docs/plan.md', '# Plan\n\n1. Do the thing.\n');
+    const plan = delegate(dir, ['plan', '--file', 'docs/plan.md']);
+    assert.equal(plan.status, 0, plan.out);
+    assert.match(only(plan).argv.at(-1), /docs\/plan\.md/);
+    assert.match(only(plan).argv.at(-1), /untestable/);
+    const decision = delegate(dir, ['decision', '--file', 'docs/plan.md']);
+    assert.match(only(decision).argv.at(-1), /strongest case against/);
+    const none = delegate(dir, ['plan']);
+    assert.equal(none.status, 1, 'a plan needs --file');
+  });
+});
+
+describe('Grok (a temporary detached worktree, read-only flags, the tree checked)', () => {
+  test('runs grok -p read-only in a worktree of its own at HEAD, with the diff in the request, and removes it', () => {
+    const dir = repo();
+    const r = delegate(dir, ['diff', '--cli', 'grok', '--base', 'base', '--tier', 'T2']);
+    assert.equal(r.status, 0, r.out);
+    assert.match(r.stdout, /FAKE-FINDING/);
+    const call = only(r);
+    assert.equal(call.role, 'grok');
+    assert.ok(call.argv.includes('-p'));
+    assert.equal(call.argv[call.argv.indexOf('--sandbox') + 1], 'read-only');
+    assert.equal(call.argv[call.argv.indexOf('--permission-mode') + 1], 'dontAsk');
+    assert.ok(!call.argv.some((a) => /always-approve|yolo|bypass/i.test(a)));
+    assert.equal(call.argv[call.argv.indexOf('--tools') + 1], 'read_file,grep,list_dir', 'no write, shell or web tool');
+    const denied = call.argv.flatMap((a, i) => (call.argv[i - 1] === '--deny' ? [a] : []));
+    assert.deepEqual(denied, ['MCPTool', 'Bash', 'Edit', 'Write', 'WebFetch'], 'deny rules win over allow rules of the Grok config');
+    const inside = (p, root) => path.resolve(p).toLowerCase().startsWith(path.resolve(root).toLowerCase());
+    assert.ok(!inside(call.cwd, dir) && !inside(call.cwd, fs.realpathSync.native(dir)), 'not in the checkout itself');
+    assert.match(call.request ?? '', /\+export const a = 2;/, 'the request holds the diff');
+    assert.match(call.request ?? '', /REVIEW ONLY/);
+    assert.equal(worktrees(dir), 1, 'the temporary worktree is gone');
+    assert.equal(status(dir), '', 'the checkout is untouched');
+  });
+
+  test('the diff in the request is read raw: no textconv driver of the config runs', () => {
+    const dir = repo();
+    const marker = `${dir}-textconv-ran`;
+    write(dir, '.gitattributes', '*.js diff=conv\n');
+    write(dir, 'tools/conv.cjs', `require('fs').writeFileSync(${JSON.stringify(marker)}, 'ran'); process.stdout.write(['CONV', 'ERTED'].join('') + '\\n');\n`);
+    git(dir, 'add', '.');
+    git(dir, 'commit', '-q', '-m', 'driver');
+    git(dir, 'config', 'diff.conv.textconv', `"${process.execPath.replace(/\\/g, '/')}" tools/conv.cjs`);
+    const r = delegate(dir, ['diff', '--cli', 'grok', '--base', 'base', '--tier', 'T2']);
+    assert.equal(r.status, 0, r.out);
+    const call = only(r);
+    assert.match(call.request ?? '', /\+export const a = 2;/, 'the committed text');
+    assert.doesNotMatch(call.request ?? '', /CONVERTED/);
+    assert.equal(fs.existsSync(marker), false, 'the textconv script ran');
+  });
+
+  test('a Grok run that writes a file fails, names it, drops the opinion, and still removes its worktree', () => {
+    const dir = repo();
+    const r = delegate(dir, ['diff', '--cli', 'grok', '--base', 'base'], { mode: 'write' });
+    assert.equal(r.status, 1, r.out);
+    assert.match(r.out, /stray\.txt/);
+    assert.doesNotMatch(r.stdout, /FAKE-FINDING|APPROVE/);
+    assert.equal(worktrees(dir), 1);
+    assert.equal(status(dir), '');
+  });
+
+  test('a Grok run that rewrites the .git file of its worktree fails on that alone, before any git ran there', () => {
+    const dir = repo();
+    const r = delegate(dir, ['diff', '--cli', 'grok', '--base', 'base'], { mode: 'gitfile' });
+    assert.equal(r.status, 1, r.out);
+    assert.match(r.out, /grok changed the repository's git files \(no git ran after that\): <temporary worktree>\/\.git\b/);
+    assert.doesNotMatch(r.stdout, /FAKE-FINDING|APPROVE/);
+    assert.equal(worktrees(dir), 1, 'the temporary worktree is gone');
+  });
+
+  test('a Grok run that sets core.fsmonitor fails and names the config, and no git of the check runs it', () => {
+    const dir = repo();
+    const marker = path.join(tmp('superflow-fsm-'), 'fsmonitor-ran');
+    const r = delegate(dir, ['diff', '--cli', 'grok', '--base', 'base'], { mode: 'gitconfig', marker });
+    // Checked before any git call of this test, which would run the fsmonitor itself.
+    assert.equal(fs.existsSync(marker), false, 'the fsmonitor ran');
+    assert.equal(r.status, 1, r.out);
+    assert.match(r.out, /git files[^\n]*\.git\/config/);
+  });
+
+  test('a filter planted in the config or config.worktree, or a moved commondir, fails the call and no git runs it', () => {
+    for (const [cli, mode, file] of [
+      ['codex', 'filter', /\.git\/config\b.*\.git\/info\/attributes|\.git\/info\/attributes.*\.git\/config\b/],
+      ['codex', 'worktreeconfig', /\.git\/config\.worktree/],
+      ['grok', 'filter', /\.git\/config\b/],
+      ['grok', 'commondir', /\.git\/worktrees\/[^/,\s]+\/commondir/],
+    ]) {
+      const dir = repo();
+      // Without the extension git ignores config.worktree, and the planted filter could not run.
+      if (mode === 'worktreeconfig') git(dir, 'config', 'extensions.worktreeConfig', 'true');
+      const marker = path.join(tmp('superflow-filter-'), 'filter-ran');
+      const r = delegate(dir, ['diff', '--cli', cli, '--base', 'base'], { mode, marker });
+      // Before any git call of this test, which would run the filter itself.
+      assert.equal(fs.existsSync(marker), false, `${cli} ${mode}: the planted filter ran`);
+      assert.equal(r.status, 1, `${cli} ${mode}: ${r.out}`);
+      assert.match(r.out, file, `${cli} ${mode}`);
+      assert.doesNotMatch(r.stdout, /FAKE-FINDING|APPROVE/);
+    }
+  });
+
+  test('a filter planted in a submodule or in an included config of the working tree runs nothing, and the call fails', () => {
+    const subRepo = initRepo('superflow-sub-');
+    write(subRepo, 'f.txt', 'f\n');
+    git(subRepo, 'add', '.');
+    git(subRepo, 'commit', '-q', '-m', 'sub');
+    const withSub = repo();
+    git(withSub, '-c', 'protocol.file.allow=always', 'submodule', '-q', 'add', subRepo.replace(/\\/g, '/'), 'sub');
+    git(withSub, 'commit', '-q', '-m', 'add sub');
+    const withInclude = repo();
+    write(withInclude, '.gitconfig', '[core]\n\tquotepath = false\n');
+    git(withInclude, 'config', 'include.path', '../.gitconfig');
+    for (const [dir, mode, file] of [
+      [withSub, 'submodule', null],
+      [withInclude, 'include', /\.gitconfig/],
+    ]) {
+      const marker = path.join(tmp('superflow-filter-'), 'filter-ran');
+      const r = delegate(dir, ['diff', '--base', 'base'], { mode, marker });
+      assert.equal(fs.existsSync(marker), false, `${mode}: the planted filter ran`);
+      if (mode === 'include') {
+        assert.equal(r.status, 1, `${mode}: ${r.out}`);
+        assert.match(r.out, file, mode);
+      }
+    }
+  });
+
+  test('a write that git itself would not see (same size and times, skip-worktree) fails the call', () => {
+    for (const mode of ['samesize', 'skipworktree']) {
+      const dir = repo();
+      // An old file whose stat the index holds: git rehashes only a file that looks changed or racy.
+      const old = new Date(Date.now() - 3600_000);
+      fs.utimesSync(path.join(dir, 'src', 'a.js'), old, old);
+      git(dir, 'update-index', '--refresh');
+      const r = delegate(dir, ['diff', '--base', 'base'], { mode });
+      assert.equal(r.status, 1, `${mode}: ${r.out}`);
+      assert.match(r.out, /src\/a\.js/, mode);
+      assert.doesNotMatch(r.stdout, /FAKE-FINDING|APPROVE/);
+    }
+  });
+
+  test('after the run no git runs a driver of the user\'s own config, whose program the CLI could have rewritten', () => {
+    for (const cli of ['codex', 'grok']) {
+      const dir = repo();
+      write(dir, '.gitignore', '.venv/\n');
+      write(dir, '.gitattributes', '*.ipynb filter=strip\n');
+      write(dir, 'nb.ipynb', '{}\n');
+      git(dir, 'add', '.');
+      git(dir, 'commit', '-q', '-m', 'notebook');
+      const program = path.join(dir, '.venv', process.platform === 'win32' ? 'strip.cmd' : 'strip.sh');
+      write(dir, path.relative(dir, program), process.platform === 'win32' ? '@more\r\n' : '#!/bin/sh\ncat\n');
+      if (process.platform !== 'win32') fs.chmodSync(program, 0o755);
+      git(dir, 'config', 'filter.strip.clean', program.replace(/\\/g, '/'));
+      const marker = path.join(tmp('superflow-venv-'), 'filter-ran');
+      const r = delegate(dir, ['diff', '--cli', cli, '--base', 'base'], { mode: 'venvfilter', marker });
+      assert.equal(fs.existsSync(marker), false, `${cli}: the rewritten filter program ran`);
+      // The rewrite itself, in an ignored folder, is a change (criterion 28: a written file is named).
+      assert.equal(r.status, 1, `${cli}: ${r.out}`);
+      assert.match(r.out, /\.venv\/strip\.(cmd|sh)\b/, cli);
+    }
+  });
+
+  test('a git program put on PATH during the run is never run: git is found once, before the CLI', () => {
+    for (const cli of ['codex', 'grok']) {
+      const r = delegate(repo(), ['diff', '--cli', cli, '--base', 'base'], { mode: 'pathgit' });
+      assert.equal(r.status, 0, `${cli}: ${r.out}`);
+      assert.match(r.stdout, /FAKE-FINDING/);
+    }
+  });
+
+  test('a write inside an ignored folder or a submodule fails the call and names the file', () => {
+    const dir = repo();
+    write(dir, '.gitignore', 'node_modules/\n');
+    git(dir, 'add', '.gitignore');
+    git(dir, 'commit', '-q', '-m', 'ignore');
+    write(dir, 'node_modules/pkg/index.js', 'module.exports = 1;\n');
+    const subRepo = initRepo('superflow-sub-');
+    write(subRepo, 'f.txt', 'f\n');
+    git(subRepo, 'add', '.');
+    git(subRepo, 'commit', '-q', '-m', 'sub');
+    git(dir, '-c', 'protocol.file.allow=always', 'submodule', '-q', 'add', subRepo.replace(/\\/g, '/'), 'sub');
+    git(dir, 'commit', '-q', '-m', 'add sub');
+    const quiet = delegate(dir, ['diff', '--base', 'base']);
+    assert.equal(quiet.status, 0, `an unchanged ignored folder and submodule raise nothing: ${quiet.out}`);
+    for (const [file, text] of [
+      ['node_modules/pkg/index.js', 'module.exports = 2;\n'],
+      ['sub/f.txt', 'changed\n'],
+    ]) {
+      const r = delegate(dir, ['diff', '--base', 'base'], { mode: 'writefile', env: { FAKE_CLI_FILE: file, FAKE_CLI_TEXT: text } });
+      assert.equal(r.status, 1, `${file}: ${r.out}`);
+      assert.match(r.out, new RegExp(file.replace(/[./]/g, (c) => `\\${c}`)));
+    }
+    // A submodule's files are compared by content: a write that keeps the size and the times (whole
+    // seconds, so that putting them back is exact) shows.
+    const old = new Date('2020-01-01T00:00:00Z');
+    fs.utimesSync(path.join(dir, 'sub', 'f.txt'), old, old);
+    const size = fs.statSync(path.join(dir, 'sub', 'f.txt')).size;
+    const kept = delegate(dir, ['diff', '--base', 'base'], { mode: 'keepmeta', env: { FAKE_CLI_FILE: 'sub/f.txt', FAKE_CLI_TEXT: 'x'.repeat(size - 1) + '\n' } });
+    assert.equal(kept.status, 1, kept.out);
+    assert.match(kept.out, /sub\/f\.txt/);
+  });
+
+  test('no false alarm from a store hard link, another checkout of the repository, a nested repository\'s own data, or a temp folder in the repository', () => {
+    const dir = repo();
+    write(dir, '.gitignore', 'node_modules/\n.claude/worktrees/\nvendor/\n');
+    git(dir, 'add', '.gitignore');
+    git(dir, 'commit', '-q', '-m', 'ignore');
+    write(dir, 'node_modules/pkg/index.js', 'module.exports = 1;\n');
+    git(dir, 'worktree', 'add', '-q', '--detach', '.claude/worktrees/w1', 'HEAD');
+    const nested = path.join(dir, 'vendor', 'lib');
+    fs.mkdirSync(nested, { recursive: true });
+    git(nested, 'init', '-q');
+    write(nested, 'x.txt', 'x\n');
+    git(nested, 'add', '.');
+    git(nested, 'commit', '-q', '-m', 'lib');
+    const store = tmp('superflow-store-');
+    for (const [file, text, status] of [
+      ['.claude/worktrees/w1/src/a.js', 'another session\n', 0],
+      ['vendor/lib/.git/FETCH_HEAD', 'fetched\n', 0],
+      ['vendor/lib/x.txt', 'written\n', 1],
+    ]) {
+      const r = delegate(dir, ['diff', '--base', 'base'], { mode: 'writefile', env: { FAKE_CLI_FILE: file, FAKE_CLI_TEXT: text } });
+      assert.equal(r.status, status, `${file}: ${r.out}`);
+    }
+    const linked = delegate(dir, ['diff', '--base', 'base'], {
+      mode: 'hardlink',
+      env: { FAKE_CLI_FILE: 'node_modules/pkg/index.js', FAKE_CLI_TEXT: path.join(store, 'index.js') },
+    });
+    assert.equal(linked.status, 0, `a hard link made elsewhere is no write: ${linked.out}`);
+    const temp = path.join(dir, 'node_modules', '.tmp');
+    fs.mkdirSync(temp, { recursive: true });
+    const r = delegate(dir, ['diff', '--cli', 'grok', '--base', 'base'], { env: { TMP: temp, TEMP: temp, TMPDIR: temp } });
+    assert.equal(r.status, 0, `the scratch folder of delegate itself is no change: ${r.out}`);
+  });
+
+  test('a Grok diff over 1 MiB is refused whole (exit 1), never sent cut', () => {
+    const dir = repo();
+    write(dir, 'big.txt', `${'x'.repeat(100)}\n`.repeat(11 * 1024));
+    git(dir, 'add', '.');
+    git(dir, 'commit', '-q', '-m', 'big');
+    const r = delegate(dir, ['diff', '--cli', 'grok', '--base', 'base']);
+    assert.equal(r.status, 1, r.out);
+    assert.match(r.out, /over 1 MiB, more than Grok can be sent whole/);
+    assert.deepEqual(r.calls, []);
+  });
+
+  test('a spec, uncommitted and given from a subfolder, is named from the root; Grok gets its text; a missing one is left out', () => {
+    const dir = repo();
+    write(dir, 'specs/feature.md', '# Feature\n\nSPEC-ACCEPTANCE-LINE\n');
+    const codex = delegate(path.join(dir, 'src'), ['diff', '--base', 'base', '--spec', '../specs/feature.md']);
+    assert.equal(codex.status, 0, codex.out);
+    assert.match(only(codex).argv.at(-1), /spec at specs\/feature\.md;/);
+    const grok = delegate(path.join(dir, 'src'), ['diff', '--cli', 'grok', '--base', 'base', '--spec', '../specs/feature.md']);
+    assert.equal(grok.status, 0, grok.out);
+    assert.match(only(grok).request ?? '', /Text of the spec specs\/feature\.md:[\s\S]*SPEC-ACCEPTANCE-LINE/);
+    const missing = delegate(dir, ['diff', '--base', 'base', '--spec', 'specs/none.md']);
+    assert.equal(missing.status, 0, missing.out);
+    assert.match(missing.out, /the spec specs\/none\.md is not a file here; the review goes on without it/);
+    assert.doesNotMatch(only(missing).argv.at(-1), /spec at/);
+  });
+
+  test('the Grok worktree runs no filter driver of the config, whichever attribute file points at it', () => {
+    const dir = repo();
+    const marker = path.join(tmp('superflow-smudge-'), 'smudge-ran');
+    const js = path.join(path.dirname(marker), 'smudge.cjs');
+    fs.writeFileSync(js, `require('fs').writeFileSync(${JSON.stringify(marker)}, 'ran');process.stdin.pipe(process.stdout);\n`);
+    const script = path.join(path.dirname(marker), process.platform === 'win32' ? 'smudge.cmd' : 'smudge.sh');
+    if (process.platform === 'win32') fs.writeFileSync(script, `@"${process.execPath}" "${js}"\r\n`);
+    else {
+      fs.writeFileSync(script, `#!/bin/sh\nexec "${process.execPath}" "${js}"\n`);
+      fs.chmodSync(script, 0o755);
+    }
+    // A driver with a dot in its name, required, named by .git/info/attributes (outside the tree).
+    git(dir, 'config', 'filter.my.lfs.smudge', script.replace(/\\/g, '/'));
+    git(dir, 'config', 'filter.my.lfs.required', 'true');
+    write(dir, '.git/info/attributes', '*.js filter=my.lfs\n');
+    const r = delegate(dir, ['diff', '--cli', 'grok', '--base', 'base']);
+    assert.equal(fs.existsSync(marker), false, 'a filter ran in the checkout of the worktree');
+    assert.equal(r.status, 0, r.out);
+  });
+
+  test('a plan file given from a subfolder is named to the CLI from the repository root', () => {
+    const dir = repo();
+    write(dir, 'docs/plan.md', '# Plan\n');
+    git(dir, 'add', '.');
+    git(dir, 'commit', '-q', '-m', 'plan');
+    const r = delegate(path.join(dir, 'docs'), ['plan', '--file', 'plan.md']);
+    assert.equal(r.status, 0, r.out);
+    const prompt = only(r).argv.at(-1);
+    assert.match(prompt, /at docs\/plan\.md\b/);
+  });
+
+  test('a smudge filter of the config that an attribute of the tree points at runs nothing in the Grok checkout', () => {
+    const dir = repo();
+    write(dir, '.gitattributes', '*.js filter=x\n');
+    git(dir, 'add', '.');
+    git(dir, 'commit', '-q', '-m', 'attributes');
+    const marker = path.join(tmp('superflow-smudge-'), 'smudge-ran');
+    const script = path.join(path.dirname(marker), process.platform === 'win32' ? 'smudge.cmd' : 'smudge.sh');
+    const js = path.join(path.dirname(marker), 'smudge.cjs');
+    fs.writeFileSync(js, `require('fs').writeFileSync(${JSON.stringify(marker)}, 'ran');process.stdin.pipe(process.stdout);\n`);
+    if (process.platform === 'win32') fs.writeFileSync(script, `@"${process.execPath}" "${js}"\r\n`);
+    else {
+      fs.writeFileSync(script, `#!/bin/sh\nexec "${process.execPath}" "${js}"\n`);
+      fs.chmodSync(script, 0o755);
+    }
+    git(dir, 'config', 'filter.x.smudge', script.replace(/\\/g, '/'));
+    const r = delegate(dir, ['diff', '--cli', 'grok', '--base', 'base']);
+    assert.equal(fs.existsSync(marker), false, 'the smudge filter ran in the checkout of the worktree');
+    assert.equal(r.status, 0, r.out);
+  });
+
+  test('a changed permission bit of a file (executable on POSIX, read-only on Windows) fails the call', () => {
+    const r = delegate(repo(), ['diff', '--base', 'base'], { mode: 'chmod' });
+    assert.equal(r.status, 1, r.out);
+    assert.match(r.out, /src\/a\.js/);
+  });
+
+  test('a folder swapped for a link (a junction on Windows) to an identical copy fails the call', () => {
+    const dir = repo();
+    const marker = path.join(tmp('superflow-swap-'), 'unused');
+    const r = delegate(dir, ['diff', '--base', 'base'], { mode: 'swapdir', marker });
+    assert.equal(r.status, 1, r.out);
+    assert.match(r.out, /\bsrc\//);
+    assert.doesNotMatch(r.stdout, /FAKE-FINDING|APPROVE/);
+  });
+
+  test('git is the absolute program found before the run, past a .cmd wrapper, never one the CLI put in the checkout', () => {
+    const wrappers = tmp('superflow-wrap-');
+    fs.writeFileSync(path.join(wrappers, process.platform === 'win32' ? 'git.cmd' : 'git.txt'), '@exit /b 7\r\n');
+    const r = delegate(repo(), ['diff', '--base', 'base'], { mode: 'cwdgit', pathBefore: [wrappers] });
+    assert.equal(r.status, 1, r.out);
+    assert.match(r.out, /changed the working tree: git(\.exe)?\b/);
+    assert.doesNotMatch(r.out, /Command failed/);
+  });
+
+  test('git found through a quoted PATH entry on Windows; no git on PATH is said as such, in diff mode too', () => {
+    if (process.platform === 'win32') {
+      const r = delegate(repo(), ['diff', '--base', 'base'], { gitPath: `"${GIT_DIR}"` });
+      assert.equal(r.status, 0, r.out);
+      assert.match(r.stdout, /FAKE-FINDING/);
+    }
+    const none = delegate(repo(), ['diff', '--base', 'base'], { gitPath: null });
+    assert.equal(none.status, 1, none.out);
+    assert.match(none.out, /delegate: git is not on PATH/);
+    assert.deepEqual(none.calls, []);
+  });
+
+  test('a CLI that does not finish in time is stopped, and the call says so (exit 1)', () => {
+    const r = delegate(repo(), ['diff', '--base', 'base'], { mode: 'hang', env: { SUPERFLOW_DELEGATE_TIMEOUT_MS: '1500' } });
+    assert.equal(r.status, 1, r.out);
+    assert.match(r.out, /codex did not finish within 2 seconds and was stopped\. Its opinion is dropped/);
+    assert.doesNotMatch(r.stdout, /FAKE-FINDING|APPROVE/);
+  });
+
+  test('removing the temporary worktree after Grok ran follows no link it left, there or in its git folder', () => {
+    const dir = repo();
+    const marker = path.join(tmp('superflow-link-'), 'unused');
+    write(path.dirname(marker), 'victim/keep.txt', 'keep\n');
+    const r = delegate(dir, ['diff', '--cli', 'grok', '--base', 'base'], { mode: 'junction', marker });
+    assert.equal(r.status, 1, r.out);
+    assert.ok(fs.existsSync(path.join(path.dirname(marker), 'victim', 'keep.txt')), 'a file the link pointed at was deleted');
+    assert.equal(worktrees(dir), 1, 'the temporary worktree and its record are gone');
+  });
+
+  test('branch settings that git elsewhere in the repository writes during a run are not blamed on the CLI', () => {
+    for (const cli of ['codex', 'grok']) {
+      const r = delegate(repo(), ['diff', '--cli', cli, '--base', 'base'], { mode: 'branch' });
+      assert.equal(r.status, 0, `${cli}: ${r.out}`);
+      assert.match(r.stdout, /FAKE-FINDING/);
+    }
+  });
+
+  test('a branch header slipped in between a section and its keys fails the call', () => {
+    for (const cli of ['codex', 'grok']) {
+      const r = delegate(repo(), ['diff', '--cli', cli, '--base', 'base'], { mode: 'branchheader' });
+      assert.equal(r.status, 1, `${cli}: ${r.out}`);
+      assert.match(r.out, /config/);
+    }
+  });
+
+  test('Grok is told which files the diff shows only as binary, and so is the caller', () => {
+    const dir = repo();
+    write(dir, '.gitattributes', '*.dat -diff\n');
+    write(dir, 'data/x.dat', 'text marked as binary\n');
+    git(dir, 'add', '.');
+    git(dir, 'commit', '-q', '-m', 'data');
+    const r = delegate(dir, ['diff', '--cli', 'grok', '--base', 'base']);
+    assert.equal(r.status, 0, r.out);
+    assert.match(only(r).request ?? '', /only as binary[^\n]*data\/x\.dat/);
+    assert.match(r.out, /Grok got no diff of 1 file\(s\) git shows as binary: data\/x\.dat/);
+  });
+
+  test('Grok found through a relative or (on Windows) quoted PATH entry still runs from its worktree', () => {
+    const dir = repo();
+    const bin = grokBin();
+    const entries = [path.relative(dir, bin), ...(process.platform === 'win32' ? [`"${bin}"`] : [])];
+    for (const entry of entries) {
+      const r = delegate(dir, ['diff', '--cli', 'grok', '--base', 'base'], { grok: false, pathBefore: [entry] });
+      assert.equal(r.status, 0, `${entry}: ${r.out}`);
+      assert.match(r.stdout, /FAKE-FINDING/);
+    }
+  });
+
+  test('exit 3 when grok is not on PATH or not logged in, exit 1 on another failure', () => {
+    const dir = repo();
+    const missing = delegate(dir, ['diff', '--cli', 'grok', '--base', 'base'], { grok: false });
+    assert.equal(missing.status, 3, missing.out);
+    assert.match(missing.stdout, /^GROK_UNAVAILABLE: /m);
+    const auth = delegate(dir, ['diff', '--cli', 'grok', '--base', 'base'], { mode: 'auth' });
+    assert.equal(auth.status, 3, auth.out);
+    const credits = delegate(dir, ['diff', '--cli', 'grok', '--base', 'base'], { mode: 'credits' });
+    assert.equal(credits.status, 3, credits.out);
+    const error = delegate(dir, ['diff', '--cli', 'grok', '--base', 'base'], { mode: 'error' });
+    assert.equal(error.status, 1, error.out);
+    assert.equal(worktrees(dir), 1);
+  });
+
+  test('a plan file that is not committed still reaches Grok, in the request', () => {
+    const dir = repo();
+    write(dir, 'docs/plan.md', '# Plan\n\nUNCOMMITTED-PLAN-LINE\n');
+    const r = delegate(dir, ['plan', '--cli', 'grok', '--file', 'docs/plan.md']);
+    assert.equal(r.status, 0, r.out);
+    assert.match(only(r).request ?? '', /UNCOMMITTED-PLAN-LINE/);
+  });
+});
+
+describe('review calls delegate.mjs (task 4.6)', () => {
+  test('codex-review.mjs is gone and review step 4 runs delegate.mjs diff, keeping the hidden line', () => {
+    assert.ok(!fs.existsSync(path.join(PLUGIN, 'scripts', 'codex-review.mjs')));
+    const review = fs.readFileSync(path.join(PLUGIN, 'skills', 'review', 'SKILL.md'), 'utf8').replace(/\s+/g, ' ');
+    assert.match(review, /`node "\$\{CLAUDE_PLUGIN_ROOT\}\/scripts\/delegate\.mjs" diff --cli codex --tier <T2\|T3> --base <base>/);
+    assert.doesNotMatch(review, /codex-review\.mjs/);
+    assert.match(review, /<!-- superflow-review verdict=<APPROVE\|CHANGES> head=<full head SHA reviewed> codex=<yes\|no\|unavailable> -->/);
+    const readme = fs.readFileSync(path.join(PLUGIN, 'README.md'), 'utf8');
+    assert.match(readme, /`delegate\.mjs`/);
+    assert.doesNotMatch(readme, /codex-review\.mjs/);
+  });
+});

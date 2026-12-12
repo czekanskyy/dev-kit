@@ -9,7 +9,7 @@ deep-merged over `defaults.json` and validated against `schema/workflow.schema.j
 | `agents/` | `explorer`, `quick-fixer`, `implementer`, `planner`, `reviewer`, `dep-researcher` |
 | `skills/` | `triage`, `tweak`, `build`, `review`, `align`, `specify`, `fix`, `upgrade`, `guide`, `queue`, `night`, `report` |
 | `hooks/` | bash guard, file guard, stop check, notifications (with a night branch) |
-| `scripts/` | `config.mjs`, `init.mjs`, `risk.mjs`, `gate.mjs`, `notify.mjs`, `deps.mjs`, `codex-review.mjs`, `queue.mjs`, `night-lock.mjs` |
+| `scripts/` | `config.mjs`, `init.mjs`, `risk.mjs`, `gate.mjs`, `notify.mjs`, `deps.mjs`, `delegate.mjs`, `queue.mjs`, `night-lock.mjs` |
 | `schema/` | JSON Schema for `.claude/workflow.json` |
 
 Install:
