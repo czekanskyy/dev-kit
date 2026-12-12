@@ -367,7 +367,7 @@ function filesBelow(dir, key, state, seen = new Set()) {
   // The folder itself: a link as the link (hooks/ pointed at a copy shows), else when empty, missing
   // or not to be listed.
   const own = linkOf(dir);
-  if (own) state.set(key(dir), own);
+  if (own) state.set(key(dir), unlisted ? `${own} ${unlisted}` : own);
   else if (!names.length) state.set(key(dir), unlisted || hashOf(dir));
   for (const n of names) {
     const abs = path.join(dir, n);

@@ -959,6 +959,22 @@ describe('Grok (a temporary detached worktree, read-only flags, the tree checked
         allow(hooks);
       }
     }
+    // A hooks folder linked (a junction on Windows) to an empty folder that the CLI writes to and denies.
+    {
+      const dir = repo();
+      const hooks = path.join(path.resolve(dir, git(dir, 'rev-parse', '--git-common-dir').trim()), 'hooks');
+      const target = path.join(tmp('superflow-hooks-'), 'hooks');
+      fs.mkdirSync(target);
+      fs.rmSync(hooks, { recursive: true, force: true });
+      fs.symlinkSync(target, hooks, process.platform === 'win32' ? 'junction' : 'dir');
+      try {
+        const r = delegate(dir, ['diff', '--base', 'base'], { mode: 'deny', env: { FAKE_CLI_FILE: target, FAKE_CLI_TEXT: JSON.stringify({ [path.join(target, 'pre-commit')]: '#!/bin/sh\necho planted\n' }) } });
+        assert.equal(r.status, 1, r.out);
+        assert.match(r.out, /\.git\/hooks/);
+      } finally {
+        allow(target);
+      }
+    }
   });
 
   test('another session\'s worktree whose record differs from a live one in case alone, where folders tell case apart, is its own', (t) => {
