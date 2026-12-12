@@ -36,14 +36,19 @@ Fill this in once, then keep it current (the values below are placeholders):
 2. The commit to deploy, `<sha>`, is the tip of the environment's branch on the remote (`git fetch`,
    then `git rev-parse <remote>/<branch>`), and it is tested: the gate status
    (`gate.statusContext` in `.claude/workflow.json`, `local-gate` by default) is `success` on
-   `<sha>` itself, or on the head of the pull request merged as `<sha>` when both have the same tree
-   (`git rev-parse <sha>^{tree}` and `<head>^{tree}`; the merge rule takes only a head that holds
-   the target branch, so a squash merge keeps its tree). Read them with
-   `gh api repos/{owner}/{repo}/commits/<sha>/status` and `gh api repos/{owner}/{repo}/commits/<sha>/pulls`
-   (`gh` fills in `{owner}` and `{repo}`). Neither: stop and say the gate is owed on `<sha>`: the
-   developer runs superflow's `gate.mjs --tier T3 --post-status` on a checkout of it. Never run it here.
-3. The deployed commit is known: the `commit` of the newest `finished` entry in
-   `GET $COOLIFY_URL/api/v1/deployments/applications/<uuid>` (`read`). It is the rollback target.
+   `<sha>` itself, or on the head of the pull request merged as `<sha>` (the entry of
+   `gh api repos/{owner}/{repo}/commits/<sha>/pulls` whose `merge_commit_sha` is `<sha>`) when both
+   have the same tree (`git rev-parse <sha>^{tree}` and `<head>^{tree}`): a squash merge of a head
+   that held the target branch keeps its tree. Read the status with
+   `gh api repos/{owner}/{repo}/commits/<sha>/status` (`gh` fills in `{owner}` and `{repo}`); any
+   tier's `success` counts, and the report names the tier from its description. Neither: stop and
+   say the gate is owed on `<sha>`: the developer runs superflow's `gate.mjs --tier T3 --post-status`
+   on a checkout of it. A protected branch's tip usually needs this, since the head merged into it is
+   itself a squash commit with no status of its own. Never run the gate here.
+3. The deployed commit is known: the `commit` of the newest entry with `status` `finished` and
+   `pull_request_id` 0 (previews of pull requests are left out) in
+   `GET $COOLIFY_URL/api/v1/deployments/applications/<uuid>?take=50` (`read`; newest first, page
+   with `skip`). It is the rollback target and the base of step 1.4.
 4. Migrations in this release: list them (`git diff --name-only <deployed>..<sha>` under the
    migrations folder). A destructive one (drop, rename, type change, new required column on a table
    with rows) needs its expand step deployed first; otherwise stop and say so.
@@ -57,7 +62,8 @@ Fill this in once, then keep it current (the values below are placeholders):
    `commit` is a full SHA, compare it with `<sha>`: Coolify builds the branch tip it resolves
    itself, so a branch that moved since step 1 gives another commit. Another commit: cancel it
    (`POST $COOLIFY_URL/api/v1/deployments/<deployment_uuid>/cancel`, `deploy`), report both SHAs and
-   stop; if it already finished, roll back (step 4).
+   stop; if it already finished, roll back (step 4). A commit that never becomes a full SHA counts
+   as another commit.
 3. `queued` and `in_progress` go on; `finished` ends it; `failed`, `cancelled-by-user` and
    `skipped` are failures (step 4). Wait at most the time the last deploy took plus 10 minutes (30
    minutes with no earlier deploy); past that, stop and report the last status, with no cancel and
@@ -76,15 +82,17 @@ Record each check with its command and output in the report.
 
 ## 4. On failure: roll back
 
-A failed deployment, health check or smoke test: roll back to the deployed commit of step 1.3.
+A failed deployment, commit check, health check or smoke test: roll back to the deployed commit of
+step 1.3.
 `GET $COOLIFY_URL/api/v1/applications/<uuid>/rollback-images` (`read`) lists what Coolify kept;
 `POST $COOLIFY_URL/api/v1/applications/<uuid>/rollback` (`deploy`) with the body
-`{"commit": "<a tag from that list, or the commit of a successful deployment>"}` queues it. Poll the
-new deployment as in step 2, then run step 3 against the rollback commit. No kept image and no
-earlier successful deployment: stop and ask the user to roll back in the Coolify UI or to merge a
-revert and deploy its tip; never change the application's settings to pin an old commit. A rollback
-never reverts a migration, which is why migrations are expand and contract, and a failed release is
-never retried in a loop.
+`{"commit": "<a tag from that list, or the commit of a successful deployment>"}` queues it and
+answers `deployment_uuid` at the top level (none, only a `message`: stop and report it). Poll that
+deployment as in step 2 with the rollback commit in place of `<sha>`, then run step 3 against it.
+No kept image and no earlier successful deployment: stop and ask the user to roll back in the
+Coolify UI or to merge a revert and deploy its tip; never change the application's settings to
+pin an old commit. A rollback never reverts a migration, which is why migrations are expand and
+contract, and a failed release is never retried in a loop.
 
 ## 5. Report
 

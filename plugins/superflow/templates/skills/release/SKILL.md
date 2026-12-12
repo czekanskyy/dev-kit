@@ -35,13 +35,18 @@ signing secret, and never builds a bundle by hand.
 ## 3. Tag the tested tip
 
 1. `git fetch`, then `<tip>` = `git rev-parse <remote>/<release branch>`. The three files at `<tip>`
-   hold the version (`git show <tip>:src-tauri/tauri.conf.json` and the others).
+   hold the version (`git show <tip>:src-tauri/tauri.conf.json` and the others); otherwise stop: the
+   bump has not reached the release branch yet.
 2. `<tip>` is tested: the gate status (`gate.statusContext` in `.claude/workflow.json`, `local-gate`
-   by default) is `success` on `<tip>` itself, or on the head of the pull request merged as `<tip>`
-   when both have the same tree (`git rev-parse <tip>^{tree}` and `<head>^{tree}`). Read them with
-   `gh api repos/{owner}/{repo}/commits/<tip>/status` and `gh api repos/{owner}/{repo}/commits/<tip>/pulls`
-   (`gh` fills in `{owner}` and `{repo}`). Neither: stop and say the gate is owed on `<tip>`: the
-   developer runs superflow's `gate.mjs --tier T3 --post-status` on a checkout of it. Never run it here.
+   by default) is `success` on `<tip>` itself, or on the head of the pull request merged as
+   `<tip>` (the entry of `gh api repos/{owner}/{repo}/commits/<tip>/pulls` whose `merge_commit_sha` is
+   `<tip>`) when both have the same tree (`git rev-parse <tip>^{tree}` and `<head>^{tree}`): a
+   squash merge of a head that held the target branch keeps its tree. Read the status with
+   `gh api repos/{owner}/{repo}/commits/<tip>/status` (`gh` fills in `{owner}` and `{repo}`); any
+   tier's `success` counts, and the report names the tier from its description. Neither: stop and
+   say the gate is owed on `<tip>`: the developer runs superflow's `gate.mjs --tier T3 --post-status`
+   on a checkout of it. A protected branch's tip usually needs this, since the head merged into it is
+   itself a squash commit with no status of its own. Never run the gate here.
 3. `git tag app-v<version> <tip>`, then `git push <remote> app-v<version>`: the push starts the
    workflow, which builds that tag into a draft release.
 
