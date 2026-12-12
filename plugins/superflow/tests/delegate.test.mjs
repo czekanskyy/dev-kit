@@ -1,0 +1,315 @@
+// delegate.mjs (spec criterion 28, task 4.6): a read-only second opinion from Codex or Grok on a
+// diff, a plan or a decision. Fake CLIs stand in for both: a fake Codex companion found through a
+// fake home's installed_plugins.json, and a fake `grok` on PATH. Exit codes as codex-review.mjs had
+// them: 0 opinion printed, 3 the CLI is unavailable (the caller goes on single-family), 1 an error or
+// a CLI that changed a file (named, its opinion thrown away).
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { describe, test } from 'node:test';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import { git, initRepo, write } from './helpers.mjs';
+
+const HERE = path.dirname(fileURLToPath(import.meta.url));
+const PLUGIN = path.resolve(HERE, '..');
+const SCRIPT = path.join(PLUGIN, 'scripts', 'delegate.mjs');
+const FAKE = path.join(HERE, 'fixtures', 'fake-cli', 'fake-cli.mjs');
+const tmp = (prefix) => fs.mkdtempSync(path.join(os.tmpdir(), prefix));
+
+/** The folder of the git that runs these tests, so a PATH can hold git and nothing else of ours. */
+const GIT_DIR = path.dirname(
+  spawnSync(process.platform === 'win32' ? 'where' : 'which', ['git'], { encoding: 'utf8' }).stdout.split(/\r?\n/)[0].trim(),
+);
+
+/** A repo on branch dev: a commit on `base`, then one more commit changing src/a.js. */
+function repo() {
+  const dir = initRepo('superflow-delegate-');
+  write(dir, 'src/a.js', 'export const a = 1;\n');
+  git(dir, 'add', '.');
+  git(dir, 'commit', '-q', '-m', 'base');
+  git(dir, 'branch', 'base');
+  write(dir, 'src/a.js', 'export const a = 2;\n');
+  git(dir, 'commit', '-q', '-am', 'change');
+  return dir;
+}
+
+/** A home whose installed_plugins.json points at a copy of the fake as the Codex companion. */
+function home({ codex = true } = {}) {
+  const dir = tmp('superflow-home-');
+  if (codex) {
+    const install = path.join(dir, '.claude', 'plugins', 'cache', 'openai-codex', 'codex', '1.0.0');
+    fs.mkdirSync(path.join(install, 'scripts'), { recursive: true });
+    fs.copyFileSync(FAKE, path.join(install, 'scripts', 'codex-companion.mjs'));
+    write(dir, '.claude/plugins/installed_plugins.json', `${JSON.stringify({ version: 2, plugins: { 'codex@openai-codex': [{ installPath: install }] } }, null, 2)}\n`);
+  }
+  return dir;
+}
+
+/** A folder holding a fake `grok` (a shell script on POSIX, a .cmd on Windows) that runs the fake. */
+function grokBin() {
+  const dir = tmp('superflow-bin-');
+  fs.copyFileSync(FAKE, path.join(dir, 'fake-cli.mjs'));
+  if (process.platform === 'win32') {
+    fs.writeFileSync(path.join(dir, 'grok.cmd'), `@"${process.execPath}" "%~dp0fake-cli.mjs" %*\r\n`);
+  } else {
+    fs.writeFileSync(path.join(dir, 'grok'), `#!/bin/sh\nexec "${process.execPath}" "$(dirname "$0")/fake-cli.mjs" "$@"\n`);
+    fs.chmodSync(path.join(dir, 'grok'), 0o755);
+  }
+  return dir;
+}
+
+/** Runs delegate.mjs in cwd with a clean environment: the fake home, PATH = [bin] + git, the fake's mode and log. */
+function delegate(cwd, args, { mode = 'ok', codex = true, grok = true } = {}) {
+  const log = path.join(tmp('superflow-log-'), 'calls.jsonl');
+  const h = home({ codex });
+  const env = {};
+  for (const [k, v] of Object.entries(process.env)) if (!/^(path|home|userprofile|fake_cli_\w+)$/i.test(k)) env[k] = v;
+  Object.assign(env, {
+    HOME: h,
+    USERPROFILE: h,
+    PATH: [...(grok ? [grokBin()] : []), GIT_DIR].join(path.delimiter),
+    FAKE_CLI_MODE: mode,
+    FAKE_CLI_LOG: log,
+  });
+  const r = spawnSync(process.execPath, [SCRIPT, ...args], { cwd, env, encoding: 'utf8', timeout: 60_000 });
+  const calls = fs.existsSync(log) ? fs.readFileSync(log, 'utf8').trim().split('\n').map((l) => JSON.parse(l)) : [];
+  return { status: r.status, out: `${r.stdout}${r.stderr}`, stdout: r.stdout, calls };
+}
+
+/** The one CLI call of a run, asserted to exist (so a missing call fails as an assertion). */
+function only(r) {
+  assert.equal(r.calls.length, 1, `one CLI call expected: ${r.out}`);
+  return r.calls[0];
+}
+
+const worktrees = (dir) => git(dir, 'worktree', 'list', '--porcelain').split('\n').filter((l) => l.startsWith('worktree ')).length;
+const status = (dir) => git(dir, 'status', '--porcelain', '--untracked-files=all');
+
+describe('delegate.mjs as a module and a command', () => {
+  test('importing it runs nothing (main-module guard) and exposes the tree check', async () => {
+    const mod = await import(pathToFileURL(SCRIPT).href);
+    assert.equal(typeof mod.treeState, 'function');
+    assert.equal(typeof mod.treeChanges, 'function');
+    assert.equal(typeof mod.parseArgs, 'function');
+  });
+
+  test('--help prints the usage and calls no CLI', () => {
+    const r = delegate(repo(), ['--help']);
+    assert.equal(r.status, 0, r.out);
+    assert.match(r.stdout, /Usage: node delegate\.mjs <diff\|plan\|decision>/);
+    assert.deepEqual(r.calls, []);
+  });
+
+  test('an unknown mode or CLI is an error (exit 1) and calls no CLI', () => {
+    const dir = repo();
+    for (const args of [['review', '--base', 'base'], ['diff', '--cli', 'gemini', '--base', 'base'], []]) {
+      const r = delegate(dir, args);
+      assert.equal(r.status, 1, `${args.join(' ')}: ${r.out}`);
+      assert.deepEqual(r.calls, []);
+    }
+  });
+
+  test('the tree check names a file that appears, changes or goes, and nothing when the tree is the same', async () => {
+    const { treeState, treeChanges } = await import(pathToFileURL(SCRIPT).href);
+    assert.equal(typeof treeState, 'function');
+    assert.equal(typeof treeChanges, 'function');
+    const dir = repo();
+    write(dir, 'src/b.js', 'b\n');
+    const before = treeState(dir);
+    assert.deepEqual(treeChanges(before, treeState(dir)), []);
+    write(dir, 'src/b.js', 'b changed\n');
+    write(dir, 'new.txt', 'n\n');
+    fs.rmSync(path.join(dir, 'src', 'a.js'));
+    assert.deepEqual(treeChanges(before, treeState(dir)).sort(), ['new.txt', 'src/a.js', 'src/b.js']);
+  });
+});
+
+describe('Codex (through the Codex plugin companion, read-only)', () => {
+  test('reviews the range from the merge base with --base to HEAD, read-only, and prints the opinion', () => {
+    const dir = repo();
+    const mb = git(dir, 'merge-base', 'base', 'HEAD').trim();
+    const r = delegate(dir, ['diff', '--base', 'base', '--tier', 'T2', '--spec', 'specs/x.md']);
+    assert.equal(r.status, 0, r.out);
+    assert.match(r.stdout, /FAKE-FINDING/);
+    assert.match(r.stdout, /APPROVE/);
+    const call = only(r);
+    assert.equal(call.role, 'codex');
+    assert.equal(call.argv[0], 'task');
+    assert.ok(call.argv.includes('--fresh'));
+    assert.ok(!call.argv.includes('--write'), 'Codex never gets write access');
+    assert.equal(fs.realpathSync(call.cwd), fs.realpathSync(dir));
+    const prompt = call.argv.at(-1);
+    assert.match(prompt, new RegExp(`${mb}\\.\\.HEAD`));
+    assert.match(prompt, /REVIEW ONLY/);
+    assert.match(prompt, /specs\/x\.md/);
+    assert.equal(call.argv[call.argv.indexOf('--effort') + 1], 'high', 'effort defaults to high');
+    assert.match(prompt, /git diff --no-ext-diff --no-textconv/, 'Codex reads the range raw');
+    assert.match(prompt, /git show --no-textconv/);
+    assert.match(prompt, /git log -p --no-textconv/);
+  });
+
+  test('takes model and effort from review.codex per tier, --model and --effort win, and --caller-config takes no model or effort from the checkout', () => {
+    const dir = repo();
+    write(dir, '.claude/workflow.json', `${JSON.stringify({ project: 'demo', review: { codex: { T2risk: { model: 'm-two', effort: 'medium' }, T3: { model: 'm-three', effort: 'xhigh' } } } })}\n`);
+    const t3 = only(delegate(dir, ['diff', '--base', 'base', '--tier', 'T3'])).argv;
+    assert.equal(t3[t3.indexOf('--model') + 1], 'm-three');
+    assert.equal(t3[t3.indexOf('--effort') + 1], 'xhigh');
+    assert.match(t3.at(-1), /Adversarial review/);
+    const t2 = only(delegate(dir, ['diff', '--base', 'base', '--tier', 'T2', '--model', 'm-x', '--effort', 'low'])).argv;
+    assert.equal(t2[t2.indexOf('--model') + 1], 'm-x');
+    assert.equal(t2[t2.indexOf('--effort') + 1], 'low');
+    const plain = only(delegate(dir, ['diff', '--base', 'base', '--tier', 'T3', '--effort', 'high'])).argv;
+    assert.equal(plain[plain.indexOf('--model') + 1], 'm-three', 'a plain --effort keeps the configured model');
+    const caller = only(delegate(dir, ['diff', '--base', 'base', '--tier', 'T3', '--effort', 'high', '--caller-config'])).argv;
+    assert.ok(!caller.includes('--model'), 'the caller read its own config, so this checkout picks no model');
+    assert.equal(caller[caller.indexOf('--effort') + 1], 'high');
+    const noEffort = only(delegate(dir, ['diff', '--base', 'base', '--tier', 'T3', '--caller-config'])).argv;
+    assert.equal(noEffort[noEffort.indexOf('--effort') + 1], 'high', 'with --caller-config the effort is never the checkout\'s (xhigh)');
+  });
+
+  test('exit 3 when the companion is not installed, out of credits or not logged in', () => {
+    const dir = repo();
+    const missing = delegate(dir, ['diff', '--base', 'base'], { codex: false });
+    assert.equal(missing.status, 3, missing.out);
+    assert.match(missing.stdout, /^CODEX_UNAVAILABLE: /m);
+    for (const mode of ['credits', 'auth']) {
+      const r = delegate(dir, ['diff', '--base', 'base'], { mode });
+      assert.equal(r.status, 3, `${mode}: ${r.out}`);
+      assert.match(r.stdout, /^CODEX_UNAVAILABLE: /m);
+    }
+  });
+
+  test('review.codex.enabled false stops a call (exit 3, as in 0.5.0), even with --effort, but not one given --caller-config', () => {
+    const dir = repo();
+    write(dir, '.claude/workflow.json', `${JSON.stringify({ project: 'demo', review: { codex: { enabled: false } } })}\n`);
+    for (const args of [[], ['--effort', 'high']]) {
+      const alone = delegate(dir, ['diff', '--base', 'base', ...args]);
+      assert.equal(alone.status, 3, alone.out);
+      assert.match(alone.out, /CODEX_UNAVAILABLE: disabled/);
+      assert.deepEqual(alone.calls, []);
+    }
+    const r = delegate(dir, ['diff', '--base', 'base', '--effort', 'high', '--caller-config']);
+    assert.equal(r.status, 0, r.out);
+    assert.equal(only(r).role, 'codex');
+  });
+
+  test('any other failure is exit 1 with its output', () => {
+    const r = delegate(repo(), ['diff', '--base', 'base'], { mode: 'error' });
+    assert.equal(r.status, 1, r.out);
+    assert.match(r.out, /something unrelated broke/);
+  });
+
+  test('a Codex run that writes a file fails, names the file and drops the opinion', () => {
+    const dir = repo();
+    const r = delegate(dir, ['diff', '--base', 'base'], { mode: 'write' });
+    assert.equal(r.status, 1, r.out);
+    assert.match(r.out, /stray\.txt/);
+    assert.doesNotMatch(r.stdout, /FAKE-FINDING|APPROVE/);
+  });
+
+  test('a Codex run that changes a file already changed in the tree fails and names it', () => {
+    const dir = repo();
+    write(dir, 'src/a.js', 'export const a = 3;\n');
+    const r = delegate(dir, ['diff', '--base', 'base'], { mode: 'append' });
+    assert.equal(r.status, 1, r.out);
+    assert.match(r.out, /src\/a\.js/);
+    assert.doesNotMatch(r.stdout, /APPROVE/);
+  });
+
+  test('a plan or a decision is reviewed from its file, with a prompt of its own', () => {
+    const dir = repo();
+    write(dir, 'docs/plan.md', '# Plan\n\n1. Do the thing.\n');
+    const plan = delegate(dir, ['plan', '--file', 'docs/plan.md']);
+    assert.equal(plan.status, 0, plan.out);
+    assert.match(only(plan).argv.at(-1), /docs\/plan\.md/);
+    assert.match(only(plan).argv.at(-1), /untestable/);
+    const decision = delegate(dir, ['decision', '--file', 'docs/plan.md']);
+    assert.match(only(decision).argv.at(-1), /strongest case against/);
+    const none = delegate(dir, ['plan']);
+    assert.equal(none.status, 1, 'a plan needs --file');
+  });
+});
+
+describe('Grok (a temporary detached worktree, read-only flags, the tree checked)', () => {
+  test('runs grok -p read-only in a worktree of its own at HEAD, with the diff in the request, and removes it', () => {
+    const dir = repo();
+    const r = delegate(dir, ['diff', '--cli', 'grok', '--base', 'base', '--tier', 'T2']);
+    assert.equal(r.status, 0, r.out);
+    assert.match(r.stdout, /FAKE-FINDING/);
+    const call = only(r);
+    assert.equal(call.role, 'grok');
+    assert.ok(call.argv.includes('-p'));
+    assert.equal(call.argv[call.argv.indexOf('--sandbox') + 1], 'read-only');
+    assert.equal(call.argv[call.argv.indexOf('--permission-mode') + 1], 'dontAsk');
+    assert.ok(!call.argv.some((a) => /always-approve|yolo|bypass/i.test(a)));
+    const inside = (p, root) => path.resolve(p).toLowerCase().startsWith(path.resolve(root).toLowerCase());
+    assert.ok(!inside(call.cwd, dir) && !inside(call.cwd, fs.realpathSync.native(dir)), 'not in the checkout itself');
+    assert.match(call.request ?? '', /\+export const a = 2;/, 'the request holds the diff');
+    assert.match(call.request ?? '', /REVIEW ONLY/);
+    assert.equal(worktrees(dir), 1, 'the temporary worktree is gone');
+    assert.equal(status(dir), '', 'the checkout is untouched');
+  });
+
+  test('the diff in the request is read raw: no textconv driver of the config runs', () => {
+    const dir = repo();
+    const marker = `${dir}-textconv-ran`;
+    write(dir, '.gitattributes', '*.js diff=conv\n');
+    write(dir, 'tools/conv.cjs', `require('fs').writeFileSync(${JSON.stringify(marker)}, 'ran'); process.stdout.write('CONVERTED\\n');\n`);
+    git(dir, 'add', '.');
+    git(dir, 'commit', '-q', '-m', 'driver');
+    git(dir, 'config', 'diff.conv.textconv', `"${process.execPath.replace(/\\/g, '/')}" tools/conv.cjs`);
+    const r = delegate(dir, ['diff', '--cli', 'grok', '--base', 'base', '--tier', 'T2']);
+    assert.equal(r.status, 0, r.out);
+    const call = only(r);
+    assert.match(call.request ?? '', /\+export const a = 2;/, 'the committed text');
+    assert.doesNotMatch(call.request ?? '', /CONVERTED/);
+    assert.equal(fs.existsSync(marker), false, 'the textconv script ran');
+  });
+
+  test('a Grok run that writes a file fails, names it, drops the opinion, and still removes its worktree', () => {
+    const dir = repo();
+    const r = delegate(dir, ['diff', '--cli', 'grok', '--base', 'base'], { mode: 'write' });
+    assert.equal(r.status, 1, r.out);
+    assert.match(r.out, /stray\.txt/);
+    assert.doesNotMatch(r.stdout, /FAKE-FINDING|APPROVE/);
+    assert.equal(worktrees(dir), 1);
+    assert.equal(status(dir), '');
+  });
+
+  test('exit 3 when grok is not on PATH or not logged in, exit 1 on another failure', () => {
+    const dir = repo();
+    const missing = delegate(dir, ['diff', '--cli', 'grok', '--base', 'base'], { grok: false });
+    assert.equal(missing.status, 3, missing.out);
+    assert.match(missing.stdout, /^GROK_UNAVAILABLE: /m);
+    const auth = delegate(dir, ['diff', '--cli', 'grok', '--base', 'base'], { mode: 'auth' });
+    assert.equal(auth.status, 3, auth.out);
+    const credits = delegate(dir, ['diff', '--cli', 'grok', '--base', 'base'], { mode: 'credits' });
+    assert.equal(credits.status, 3, credits.out);
+    const error = delegate(dir, ['diff', '--cli', 'grok', '--base', 'base'], { mode: 'error' });
+    assert.equal(error.status, 1, error.out);
+    assert.equal(worktrees(dir), 1);
+  });
+
+  test('a plan file that is not committed still reaches Grok, in the request', () => {
+    const dir = repo();
+    write(dir, 'docs/plan.md', '# Plan\n\nUNCOMMITTED-PLAN-LINE\n');
+    const r = delegate(dir, ['plan', '--cli', 'grok', '--file', 'docs/plan.md']);
+    assert.equal(r.status, 0, r.out);
+    assert.match(only(r).request ?? '', /UNCOMMITTED-PLAN-LINE/);
+  });
+});
+
+describe('review calls delegate.mjs (task 4.6)', () => {
+  test('codex-review.mjs is gone and review step 4 runs delegate.mjs diff, keeping the hidden line', () => {
+    assert.ok(!fs.existsSync(path.join(PLUGIN, 'scripts', 'codex-review.mjs')));
+    const review = fs.readFileSync(path.join(PLUGIN, 'skills', 'review', 'SKILL.md'), 'utf8').replace(/\s+/g, ' ');
+    assert.match(review, /`node "\$\{CLAUDE_PLUGIN_ROOT\}\/scripts\/delegate\.mjs" diff --cli codex --tier <T2\|T3> --base <base>/);
+    assert.doesNotMatch(review, /codex-review\.mjs/);
+    assert.match(review, /<!-- superflow-review verdict=<APPROVE\|CHANGES> head=<full head SHA reviewed> codex=<yes\|no\|unavailable> -->/);
+    const readme = fs.readFileSync(path.join(PLUGIN, 'README.md'), 'utf8');
+    assert.match(readme, /`delegate\.mjs`/);
+    assert.doesNotMatch(readme, /codex-review\.mjs/);
+  });
+});

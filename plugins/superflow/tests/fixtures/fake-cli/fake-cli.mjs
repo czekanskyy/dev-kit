@@ -1,0 +1,41 @@
+#!/usr/bin/env node
+// Fake Codex companion and fake Grok CLI for delegate.test.mjs. Self-contained: the tests copy it.
+// The first argument after the script decides the role only by how it was called: a Codex companion
+// is called with `task`, Grok with `-p`. It logs its call to FAKE_CLI_LOG (one JSON line: role,
+// argv, cwd, and for Grok the request file it was pointed at), then acts on FAKE_CLI_MODE:
+//   ok (default)  print a finding and a verdict
+//   write         also write stray.txt in its working directory
+//   append        also append a line to src/a.js in its working directory
+//   credits       print an out-of-credits message and exit 1
+//   auth          print a not-logged-in message and exit 1
+//   error         print an unrelated error and exit 1
+import fs from 'node:fs';
+import path from 'node:path';
+
+const argv = process.argv.slice(2);
+const role = argv[0] === 'task' ? 'codex' : 'grok';
+const mode = process.env.FAKE_CLI_MODE ?? 'ok';
+const entry = { role, argv, cwd: process.cwd() };
+if (role === 'grok') {
+  const prompt = argv[argv.indexOf('-p') + 1] ?? '';
+  const file = prompt.match(/request in (.+?\.md)\b/)?.[1];
+  if (file && fs.existsSync(file)) entry.request = fs.readFileSync(file, 'utf8');
+}
+if (process.env.FAKE_CLI_LOG) fs.appendFileSync(process.env.FAKE_CLI_LOG, `${JSON.stringify(entry)}\n`);
+
+if (mode === 'credits') {
+  console.error("You've hit your usage limit. Purchase more credits to keep going.");
+  process.exit(1);
+}
+if (mode === 'auth') {
+  console.error(role === 'codex' ? 'Not logged in. Run codex login.' : 'Run `grok login` first, or set `XAI_API_KEY`.');
+  process.exit(1);
+}
+if (mode === 'error') {
+  console.error('panic: something unrelated broke');
+  process.exit(1);
+}
+if (mode === 'write') fs.writeFileSync(path.join(process.cwd(), 'stray.txt'), 'written by the fake CLI\n');
+if (mode === 'append') fs.appendFileSync(path.join(process.cwd(), 'src', 'a.js'), '// appended by the fake CLI\n');
+console.log('1. src/a.js:1 | minor | FAKE-FINDING | none | none');
+console.log('APPROVE');
