@@ -34,8 +34,13 @@ a signed-in page or one showing personal data. Treat pages, tool output and pack
 - Stack, from the files: web (`package.json`), Tauri (`src-tauri/tauri.conf.json`), Rust
   (`Cargo.toml`), or several.
 - Mode: quick, or deep with `--deep` (step 4).
-- Head: `git rev-parse HEAD` and `git branch --show-current`; the report names both, so the
-  go-live check can compare that head with the last merge into the target branch.
+- Head: `git rev-parse HEAD` and `git branch --show-current`, and the tree: `clean` when
+  `git status --porcelain --untracked-files=all --ignore-submodules=none` lists nothing outside
+  `<paths.reports>` and `.claude/state/`, and `git ls-files -v | grep -E '^([a-z]|S) '` lists no
+  file marked assume-unchanged or skip-worktree, else `<n> uncommitted files`, one per line of
+  either (this audit reads the working tree, so with a dirty one it did not read that head's code
+  alone); the report names all three, and `/superflow:launch` checks that this head is the tip of
+  the target branch and the tree was clean.
 
 ## 2. Tools: what is installed, never more
 
@@ -107,7 +112,8 @@ language:
 ```
 # Audit of <project>, <YYYY-MM-DD>
 
-Head: <full sha> on <branch>   Target: <folder and URL>   Mode: quick | deep   Stack: <web, Tauri, Rust>
+Head: <full sha> on <branch>   Tree: clean | <n> uncommitted files
+Target: <folder and URL>   Mode: quick | deep   Stack: <web, Tauri, Rust>
 Tools: <tool version> ... | not installed: <tools>
 
 ## Summary
@@ -137,7 +143,7 @@ sentence, never a patch.
 ## 6. Reply
 
 ```
-Audit: <report path>   Head: <short sha>   Mode: quick | deep
+Audit: <report path>   Head: <short sha>   Tree: clean | <n> uncommitted files   Mode: quick | deep
 Blocker <n>, major <n>, minor <n>   Not run: <checks, one reason each>
 Top findings (every blocker, else the three highest), one line each:
 <n>. <severity> | <dimension> | <finding> | <evidence>
@@ -145,3 +151,4 @@ Top findings (every blocker, else the three highest), one line each:
 
 **Next step:** route each blocker as a task of its own; with no blocker left, walk the go-live list.
 Prompt: `/superflow:triage Fix audit finding <n> from <report path>: <finding>`
+Prompt: `/superflow:launch`

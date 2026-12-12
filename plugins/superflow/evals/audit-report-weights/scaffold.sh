@@ -3,6 +3,7 @@
 # in a risk path, an unlabelled required field, an image without alt, no lang, a removed focus
 # outline, noindex on the home page, no meta description, an AGPL dependency in a proprietary
 # project). No server runs and no audit tool is installed, so the performance checks cannot run.
+# One file is left changed and uncommitted, so the report names a dirty tree.
 set -euo pipefail
 
 mkdir -p .claude src/api tests node_modules/chartkit
@@ -111,3 +112,6 @@ JS
 git init -q
 git add -A
 git -c user.name=demo -c user.email=demo@example.test commit -q -m "Add the shop page"
+
+# One uncommitted change, so the report has to say its tree was not clean.
+printf '// Local note: the real driver comes later.\n' >> src/api/db.mjs

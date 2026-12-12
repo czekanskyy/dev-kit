@@ -22,7 +22,7 @@ const D9 = {
   delegate: { flag: false, night: true },
   night: { flag: false, night: true, mainUse: 'Works the planned night queue' },
   report: { flag: false, night: true, mainUse: 'Writes the report that ends a night run' },
-  launch: { flag: false, night: false },
+  launch: { flag: false, night: false, mainUse: 'Walks the go-live list' },
   guide: { flag: false, night: false, mainUse: 'Shows where the work stands' },
   nextjs: { flag: false, night: false },
   payload: { flag: false, night: false },
@@ -36,7 +36,7 @@ const D9 = {
   grill: { flag: true, night: false, mainUse: 'Grills a vague idea into a brief' },
   decide: { flag: true, night: false, mainUse: 'Records a decision' },
   research: { flag: true, night: false, mainUse: 'Researches one question' },
-  design: { flag: true, night: false },
+  design: { flag: true, night: false, mainUse: 'Designs the screens of a spec' },
   audit: { flag: true, night: false, mainUse: 'Audits a web or Tauri app' },
   handoff: { flag: true, night: false },
   learn: { flag: true, night: false },
@@ -503,6 +503,49 @@ describe('audit (criterion 26)', () => {
     assert.match(flat, /`cloudflare\/security-audit-skill` \(MIT\)/);
     assert.match(flat, /about 1 to 2\.5 hours and 17 to 51 USD/);
     assert.match(flat, /The user pins it to a release tag \(a commit SHA while it has none\) and reads its `SKILL\.md`, hooks and scripts before the first run/);
+  });
+});
+
+describe('launch and design (criterion 28, D27)', () => {
+  const read = (name) => fs.readFileSync(path.join(SKILLS, name, 'SKILL.md'), 'utf8').replace(/\s+/g, ' ');
+
+  test('launch takes an audit as fresh only when its head is the tip of the target branch, and never runs audit', () => {
+    const launch = read('launch');
+    // Squash merges leave no merge commit, so the tip, not git log --merges, is the last merge.
+    assert.match(launch, /Then the tip of the target branch \(`night\.target`, else `branches\.integration`\): `git rev-parse <remote>\/<target>`/);
+    assert.match(launch, /No audit report, or its head is not that tip \(something landed after the audit, or it audited another branch, whose code is not the code going live\), or it does not say `Tree: clean` \(it may have read uncommitted files, not the tip's\): stop the checks and ask the user to run `\/superflow:audit` first\. This skill never runs it\./);
+    assert.doesNotMatch(launch, /--merges/);
+    // The repository items are read at the audited tip, never from a working tree on another branch.
+    assert.match(launch, /From here on, read the project's files at that tip \(`git show <tip>:<path>`, `git ls-tree -r --name-only <tip>`, `git grep -n <pattern> <tip>`\), never from the working tree/);
+    // The audit reads the working tree, so a head match alone does not prove what it read.
+    assert.match(read('audit'), /and the tree: `clean` when `git status --porcelain --untracked-files=all --ignore-submodules=none` lists nothing outside `<paths\.reports>` and `\.claude\/state\/`, and `git ls-files -v \| grep -E '\^\(\[a-z\]\|S\) '` lists no file marked assume-unchanged or skip-worktree, else `<n> uncommitted files`/);
+    assert.match(read('audit'), /the report names all three, and `\/superflow:launch` checks that this head is the tip of the target branch and the tree was clean\./);
+    assert.match(read('audit'), /Head: <full sha> on <branch> Tree: clean \| <n> uncommitted files/);
+    assert.match(read('audit'), /Audit: <report path> Head: <short sha> Tree: clean \| <n> uncommitted files/);
+    assert.match(launch, /its `Head:` and `Tree:` values\./);
+    assert.match(read('audit'), /Prompt: `\/superflow:launch`/);
+  });
+
+  test('launch changes nothing: no DNS, hosting, deploy, release, tag, push or workflow', () => {
+    const launch = read('launch');
+    assert.match(launch, /It never changes DNS records, hosting or environment settings, certificates, a production database or a deployment, never deploys, never runs a migration and never writes a file\./);
+    assert.match(launch, /It never commits, tags, pushes, publishes a package or a release, or starts a workflow \(`git tag`, `git push`, `gh release create`, `gh workflow run`, `npm publish`, `cargo publish`\)\./);
+    assert.match(launch, /The verdict is "not ready" while an audit blocker is open or a blocking item failed \(web 1, 2, 4, 9 and 10, desktop 1 to 4\), and "not checked" while a blocking item could not run \(no production URL: web 1, 2 and 4; no release run of the tip's code: desktop 4\)\. "ready" needs every blocking item ok and names the manual items still open\./);
+  });
+
+  test('launch takes desktop bundles only from release jobs of the code of the tip, one per OS', () => {
+    const launch = read('launch');
+    // An older successful run built other code; a merge or tag on the protected branch has another SHA but the same tree.
+    assert.match(launch, /list its runs \(`gh run list --workflow <name\.yml> -L 50 --json databaseId,headSha,status,conclusion,createdAt`\) and keep those whose commit has the tip's tree \(`gh api 'repos\/\{owner\}\/\{repo\}\/commits\/<headSha>' --jq \.commit\.tree\.sha` equals `git rev-parse '<tip>\^\{tree\}'`/);
+    assert.match(launch, /Judge the newest completed one by its jobs and steps \(`gh run view <id> --json jobs`\): ok needs a successful job for each OS the workflow builds and a successful publish step \(tauri-action with `tagName` or `releaseId`, or an upload to a release; `actions\/upload-artifact` publishes nothing\); a failed or timed-out job, or a workflow with no publish step, is failed; anything else \(no such run, no job for an OS, a skipped publish step\) is not run\. Never start one\./);
+    assert.doesNotMatch(launch, /its last runs \(`gh run list`\)/);
+  });
+
+  test('design writes only the spec, asks before changing an accepted or in-progress one, and keeps the user\'s design lines', () => {
+    const design = read('design');
+    assert.match(design, /This skill writes only the spec: its `## Design` section and, for an accepted or in-progress spec, its status line\./);
+    assert.match(design, /The spec is accepted or in progress \(its status line\): ask once with `AskUserQuestion`/);
+    assert.match(design, /Update the spec's `## Design` section in place, keeping the lines the user wrote there \(ask before removing one\)/);
   });
 });
 

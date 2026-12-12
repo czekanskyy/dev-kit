@@ -72,10 +72,12 @@ When the question is which skill fits, pick from the whole set:
 | `/superflow:research` | one question answered in a sourced note with a recommendation (starts only when you type it) |
 | `/superflow:decide` | a decision recorded as an ADR or in the project's decisions file (starts only when you type it) |
 | `/superflow:specify` | the spec of a T2 or T3 feature (starts only when you type it) |
+| `/superflow:design` | the screens, states, direction and tokens of a spec, written into it (starts only when you type it) |
 | `/superflow:align` | docs and agent setup out of step with the code (starts only when you type it) |
 | `/superflow:upgrade` | the periodic dependency review (starts only when you type it) |
 | `/superflow:queue` | planning a night run (starts only when you type it) |
 | `/superflow:init` | setting Superflow up in a project from a preset; lists every conflict and never overwrites without asking (starts only when you type it) |
+| `/superflow:launch` | the go-live check before a release: read-only, reads the latest audit, never changes DNS or production |
 | `/superflow:audit` | an app audit (lab Web Vitals, WCAG 2.2 AA, SEO, dependencies, security, licences) as a report; never fixes (starts only when you type it) |
 | `/superflow:night` | the night run itself, typed by you |
 | `/superflow:report` | the report that ends a night run, or the morning digest |
