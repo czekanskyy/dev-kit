@@ -118,8 +118,8 @@ implementer. Run the docs check (`docs.check`) if configured. Commit and push.
 
 **The gate status is pinned to one commit.** After every new commit on the branch (docs, review
 fixes, rebase) rerun the gate with `--post-status` on the final head before merging, or the merge
-guard refuses. For T2 and T3 run `prove` again on that head too (with the PR number): its rows hold
-only for the head they ran on.
+guard refuses. Once the PR is open, for T2 and T3 run `prove` again on that head too (with the PR
+number): its rows hold only for the head they ran on.
 
 ## 7. Prove (T2 and T3)
 

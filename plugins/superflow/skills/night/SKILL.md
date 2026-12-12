@@ -205,7 +205,8 @@ A refusal (exit 1) names what failed. Act once, then run `merge` again; refused 
 - The gate: run it again with `--post-status` on the PR head.
 - The review: post the review comment for the current head (`/superflow:review <pr>`).
 - The night head: merge `<remote>/<night>` into the task branch (a merge commit, never a rebase;
-  a conflict: abort and defer), push, gate, review the new head.
+  a conflict: abort and defer), push, gate, review the new head and, for T2 and T3, prove it again
+  with the PR number.
 - `gh pr merge returned, but ... not merged` (a merge queue or a rule): the task stays `running`.
   Check `gh pr view <pr> --json state` every few minutes and run `merge` again once it says MERGED
   (that records it); still not merged when `<nb> window` exits 1: defer with the PR link.
