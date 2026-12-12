@@ -456,6 +456,14 @@ describe('audit (criterion 26)', () => {
     assert.match(flat, /never runs a fixing command \(`npm audit fix`, `cargo update`, a formatter, `--fix` of a linter\), never installs a tool or package, and never commits, pushes or deploys/);
     assert.match(flat, /Never install one, and never `npx` a package that is not installed/);
     assert.match(checks().replace(/\s+/g, ' '), /Never `audit fix`, never an update, never a lockfile change/);
+    // It never builds or starts the app, never sends data in a measured interaction, and keeps cargo
+    // off the lockfile and the network.
+    const refFlat = checks().replace(/\s+/g, ' ');
+    assert.match(refFlat, /Never build or start the app here \(a build rewrites its output and runs the project's scripts\): with no server running, the performance checks are not run/);
+    assert.match(refFlat, /`cargo metadata --format-version 1 --frozen` or `cargo deny --frozen check licenses`/);
+    assert.match(refFlat, /`cargo audit` and `cargo deny --frozen check` when installed, only on a committed `Cargo\.lock`/);
+    assert.doesNotMatch(refFlat, /`commands\.build` then/);
+    assert.match(flat, /the page's main one only when it changes no data \(open a menu, switch a tab, type without sending\); never submit, buy, save or delete; none such: INP not run/);
   });
 
   test('covers the six dimensions with lab Core Web Vitals bands and one severity per finding', () => {

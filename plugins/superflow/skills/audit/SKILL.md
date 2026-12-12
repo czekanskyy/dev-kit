@@ -52,9 +52,10 @@ Read `${CLAUDE_PLUGIN_ROOT}/skills/audit/references/checks.md` for the checks of
 the Tauri checklist and the tool commands. Run them in this order:
 
 1. Performance, lab only: LCP, INP and CLS per key page with the browser driver or Lighthouse. INP
-   needs an interaction (measure the page's main one); Lighthouse's TBT is not INP, report it as
-   TBT. Field data (CrUX, analytics) only when the user gives it, in its own table, never mixed
-   with lab numbers.
+   needs an interaction: the page's main one only when it changes no data (open a menu, switch a
+   tab, type without sending); never submit, buy, save or delete; none such: INP not run.
+   Lighthouse's TBT is not INP, report it as TBT. Field data (CrUX, analytics) only when the user
+   gives it, in its own table, never mixed with lab numbers.
 2. Accessibility against WCAG 2.2 AA: the automated tools, each automated finding checked in the
    browser where a driver exists, then the manual list. A check not done (keyboard, 200% zoom,
    reduced motion, a screen reader) is listed as not run, never as passed.

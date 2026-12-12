@@ -12,8 +12,9 @@ need no tool; list the rest under "Not run" with the reason. Use the project's o
   after the main interaction.
 - `lighthouse <url> --output=json --output-path=<artefacts folder>/lighthouse-<page>.json
   --chrome-flags="--headless"`: LCP, CLS and TBT (not INP). A dev server inflates the numbers: say
-  so, and prefer a production build served locally (`commands.build` then the project's start
-  script) when the project has one.
+  so, and prefer a production build the user already serves locally. Never build or start the app
+  here (a build rewrites its output and runs the project's scripts): with no server running, the
+  performance checks are not run, and the report names the command for the user.
 - `playwright-cli`: a `PerformanceObserver` reading of LCP and CLS, and INP after a click.
 - Bands: good LCP up to 2.5 s, INP up to 200 ms, CLS up to 0.1; poor over 4 s, 500 ms, 0.25.
 
@@ -43,8 +44,9 @@ need no tool; list the rest under "Not run" with the reason. Use the project's o
 ## Dependencies
 
 - `commands.outdated` and `commands.audit` as configured; without them `npm outdated --json` and
-  `npm audit --json` (or the lockfile's package manager), `cargo audit` and `cargo deny check` when
-  installed.
+  `npm audit --json` (or the lockfile's package manager), `cargo audit` and `cargo deny --frozen
+  check` when installed, only on a committed `Cargo.lock` (none: not run, since they would write
+  one).
 - Reachability: does the code import the affected package and call the affected function? An
   unreachable advisory drops one severity, with the reason.
 - New dependencies since the last audit report (or the last tag): `git diff <ref> -- <lockfile>`;
@@ -79,9 +81,10 @@ need no tool; list the rest under "Not run" with the reason. Use the project's o
 
 ## Licences
 
-- Each dependency's licence (`license` in its `package.json` under `node_modules`, `cargo metadata`,
-  or `cargo deny check licenses`) against the project's own (`license` in `package.json` or
-  `Cargo.toml`; `UNLICENSED` or none means proprietary).
+- Each dependency's licence (`license` in its `package.json` under `node_modules`, `cargo metadata
+  --format-version 1 --frozen` or `cargo deny --frozen check licenses`; `--frozen` keeps the
+  lockfile and the network out, and a failure is not run) against the project's own (`license` in
+  `package.json` or `Cargo.toml`; `UNLICENSED` or none means proprietary).
 - Flag: GPL or AGPL in a proprietary or permissively licensed project, LGPL statically linked, a
   missing or unknown licence, a licence that changed since the last audit.
 
