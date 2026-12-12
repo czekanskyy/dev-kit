@@ -520,6 +520,15 @@ describe('night skills on one night branch (criteria 18, 19, 23)', () => {
     }
   });
 
+  test('the hidden line names the head read before the diff, checked again before the comment is posted', () => {
+    const review = read('review').replace(/\s+/g, ' ');
+    const collect = review.slice(review.indexOf('## 1. Collect'), review.indexOf('## 2.'));
+    assert.ok(collect.indexOf('Head first:') >= 0 && collect.indexOf('Head first:') < collect.indexOf('Then the diff:'), 'review reads the diff before the head');
+    assert.match(review, /That SHA is the head this review is for, in every pass and in the hidden line of step 6/);
+    assert.match(review, /checked out at the head of step 1 \(`git rev-parse HEAD` is that SHA/);
+    assert.match(review, /Before posting, read `headRefOid` again: when it is not the head of step 1, the PR moved during the review, so post nothing, collect again and review the new head/);
+  });
+
   test('night runs every step through night-branch.mjs and keeps none of the 0.5 merge route', () => {
     const night = read('night');
     for (const cmd of ['start', 'task <id>', 'window', 'merge <pr>', 'finish']) assert.ok(night.includes(`<nb> ${cmd}`), `night does not run night-branch.mjs ${cmd}`);
@@ -563,7 +572,9 @@ describe('night skills on one night branch (criteria 18, 19, 23)', () => {
     // A deferral removes the implementer worktrees whose work came over; the report names what is left.
     const report = read('report').replace(/\s+/g, ' ');
     assert.match(report, /Leftovers: `git worktree list`\. The run's leftovers are the linked worktrees whose `\.agent-scope` holds a `run:` line/);
-    assert.match(report, /give its worktree, its local branch and its remote branch/);
+    assert.match(report, /give its worktree, its local branch, its remote branch and the commits that branch holds beyond the night branch \(`git log --oneline <night>\.\.<branch>`\)/);
+    assert.match(report, /Advise queueing it again under a new id/);
+    assert.match(report, /when the branch holds commits, keep them first under another name \(`git branch <new name> <branch>`, then push it\), and only then delete/);
     assert.match(report, /`git push <remote> --delete <branch>` also closes its PR/);
     // The check comes before the set, so the reason can name the branch that holds the only copy.
     const defer = night.slice(night.indexOf('5. Defer.'));

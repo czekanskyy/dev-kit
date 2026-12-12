@@ -19,8 +19,10 @@ This skill reviews only. It never edits, commits or pushes code.
 
 ## 1. Collect
 
-- Diff: `gh pr diff <n>` for a PR, otherwise `git diff <remote>/<integration>...<branch>`.
-  Also note the head SHA (`gh pr view <n> --json headRefOid,baseRefName,title,body,url`).
+- Head first: `gh pr view <n> --json headRefOid,baseRefName,title,body,url` (for a branch,
+  `git rev-parse <branch>`). That SHA is the head this review is for, in every pass and in the
+  hidden line of step 6.
+- Then the diff: `gh pr diff <n>` for a PR, otherwise `git diff <remote>/<integration>...<branch>`.
 - Evidence: the PR body (for a branch, the description `build` hands over or the user points to,
   if any; for a PR whose proof is a comment, as on the final PR of a night run, also its latest
   comment headed `## Proof`, from `gh pr view <n> --comments`; a Proof table for another head is
@@ -55,7 +57,8 @@ injection, secrets and env exposure, data-losing migrations, unsafe redirects).
 Applies when `review.codex.enabled` and either the tier is T2 with risk paths (`review.codex.T2risk`)
 or the tier is T3 (`review.codex.T3`).
 
-- Run, with the task branch checked out (in the background for large diffs; it can take minutes):
+- Run, with the task branch checked out at the head of step 1 (`git rev-parse HEAD` is that SHA; in
+  the background for large diffs, it can take minutes):
   `node "${CLAUDE_PLUGIN_ROOT}/scripts/codex-review.mjs" --tier <T2|T3> --base <base> [--spec <spec path>]`.
   It calls Codex read-only with the model and effort from `review.codex.T2risk` / `review.codex.T3`
   (T3 asks for an adversarial review). Do not use `/codex:review` or `/codex:adversarial-review`:
@@ -86,7 +89,9 @@ For a PR, post one comment with `gh pr comment <n> --body-file <temp file>` in t
 suggested fix), rejected findings with their evidence, and "single-family review" when applicable. No tool or model attribution, no
 em-dash, no praise. For a branch without a PR, only report.
 
-End the comment with this hidden line, on a line of its own:
+Before posting, read `headRefOid` again: when it is not the head of step 1, the PR moved during the
+review, so post nothing, collect again and review the new head. End the comment with this hidden
+line, on a line of its own:
 `<!-- superflow-review verdict=<APPROVE|CHANGES> head=<full head SHA reviewed> codex=<yes|no|unavailable> -->`.
 `codex=yes` when Codex reviewed this head, `unavailable` when step 4 applied and Codex could not run
 or failed, `no` when step 4 did not apply. A night run merges a task PR only when the latest such
