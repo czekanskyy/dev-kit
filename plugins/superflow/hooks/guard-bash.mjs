@@ -1665,15 +1665,21 @@ function nightArgs(argv, powershell) {
   let noTarget = false;
   let parents = false;
   let unknownLong = false;
+  let backup = false;
+  let itemName = null;
+  const newItem = ['new-item', 'ni'].includes(baseName(argv[0] ?? ''));
   const shortValues = baseName(argv[0] ?? '') === 'install' ? GNU_INSTALL_SHORT : GNU_VALUE_SHORT;
   let afterDashes = false;
-  const list = (v) => (powershell ? String(v).split(',').filter(Boolean) : [v]);
+  // In PowerShell a path may name its provider (FileSystem::queue/night.md); a comma list is several paths.
+  const list = (v) => (powershell ? String(v).split(',').filter(Boolean).map((p) => p.replace(/^(?:microsoft\.powershell\.core\\)?filesystem::/i, '')) : [v]);
   const role = (name) => {
     const n = name.toLowerCase();
     if (['path', 'literalpath', 'lp', 'pspath', 'filepath'].includes(n)) return 'path';
     if (n === 't' || n === 'target-directory') return 'target';
-    if (n.length >= 4 && 'destination'.startsWith(n)) return 'dest';
+    // -De is ambiguous with -Debug, so PowerShell takes -Des as the shortest -Destination.
+    if (n.length >= 3 && 'destination'.startsWith(n)) return 'dest';
     if (n === 'newname') return 'name';
+    if (newItem && n === 'name') return 'item';
     return null;
   };
   const put = (r, v) => {
@@ -1681,6 +1687,7 @@ function nightArgs(argv, powershell) {
     else if (r === 'target') target = v;
     else if (r === 'dest') dest = v;
     else if (r === 'name') newName = v;
+    else if (r === 'item') itemName = list(v)[0];
   };
   for (let i = 1; i < argv.length; i++) {
     const a = argv[i];
@@ -1698,6 +1705,7 @@ function nightArgs(argv, powershell) {
       if (name === 'link' || name === 'symbolic-link' || name === 'symbolic') links = true;
       if (name === 'no-target-directory') noTarget = true;
       if (name === 'parents') parents = true;
+      if (name === 'backup' || name === 'suffix') backup = true;
       if (value !== undefined) put(role(name), value);
       else if (GNU_VALUE_LONG.has(name) && i + 1 < argv.length) put(role(name), argv[++i]);
       continue;
@@ -1707,6 +1715,7 @@ function nightArgs(argv, powershell) {
       for (let j = 1; j < a.length; j++) {
         if (a[j] === 'l' || a[j] === 's') links = true;
         if (a[j] === 'T') noTarget = true;
+        if (a[j] === 'b' || a[j] === 'S') backup = true;
         if (!shortValues.has(a[j])) continue;
         const v = j + 1 < a.length ? a.slice(j + 1) : argv[++i];
         if (a[j] === 't' && v !== undefined) target = v;
@@ -1720,10 +1729,13 @@ function nightArgs(argv, powershell) {
       put(role(bound[1]), bound[2]);
       continue;
     }
+    // PowerShell takes a unique prefix of a parameter name, which depends on the cmdlet (-NewN, -Na).
+    // A name the guard does not know, spelled out, is read as unknown.
     const r = role(a.slice(1));
+    if (!r && /^-[a-z]/i.test(a) && !PS_FILE_PARAMS.has(a.slice(1).toLowerCase())) unknownLong = true;
     if (r && i + 1 < argv.length) put(r, argv[++i]);
   }
-  return { pos, target, dest, newName, links, noTarget, parents, unknownLong };
+  return { pos, target, dest, newName, links, noTarget, parents, unknownLong, backup, itemName };
 }
 
 const trimSlash = (p) => normalizePath(p).replace(/(.)\/+$/, '$1');
@@ -1748,12 +1760,18 @@ function nightTargets(cmd, cwd) {
   const file = (p) => out.push({ path: p, tree: false });
   const tree = (p) => out.push({ path: p, tree: true });
   const powershell = cmd.dialect === 'powershell';
-  const { pos, target, dest, newName, links, noTarget, parents, unknownLong } = nightArgs(cmd.argv, powershell);
+  const { pos, target, dest, newName, links, noTarget, parents, unknownLong, backup, itemName } = nightArgs(cmd.argv, powershell);
+  // A backup (-b, --backup, -S, --suffix) writes a file named from the destination and a suffix.
+  if (backup && !powershell && (NIGHT_MOVERS.has(b) || NIGHT_COPIERS.has(b))) out.backup = true;
   // A long option the guard does not know may take a value or change the mode (rm --rec, cp --o), and
   // a PowerShell parameter bound with a colon under a name it does not know hides its value (-Pat:x).
   const checked = [NIGHT_REMOVERS, NIGHT_MOVERS, NIGHT_COPIERS, NIGHT_RENAMERS, ...(powershell ? [NIGHT_WRITERS] : [])];
   if (unknownLong && checked.some((set) => set.has(b))) out.unknownOption = true;
-  if (NIGHT_WRITERS.has(b)) pos.forEach(file);
+  if (NIGHT_WRITERS.has(b)) {
+    pos.forEach(file);
+    // New-Item -Path dir -Name file creates dir/file.
+    if (itemName) (pos.length ? pos : ['.']).forEach((d) => file(path.posix.join(normalizePath(d), itemName)));
+  }
   else if (NIGHT_REMOVERS.has(b)) {
     // GNU rm without -r removes no directory; the others (rmdir, rd /s, Remove-Item) may.
     const recursive = powershell || b !== 'rm' || cmd.argv.some((a) => /^-[a-zA-Z]*[rR]/.test(a) || a === '--recursive');
@@ -1984,6 +2002,10 @@ function evalNightFiles(cmd, ctx, state, out) {
   }
   const dirs = [state.cwd, ...(state.nightCwds ?? [])];
   const targets = nightTargets(cmd, state.cwd);
+  if (targets.backup) {
+    out.push({ decision: 'deny', reason: `Night mode: ${cmd.label ?? b} with a backup option (-b, --backup, -S, --suffix) is refused at night: the guard cannot tell which file the backup writes.` });
+    return;
+  }
   if (targets.unknownOption) {
     out.push({ decision: 'deny', reason: `Night mode: ${cmd.label ?? b} with an abbreviated or unknown long option or parameter is refused at night: the guard cannot tell which paths it writes. Spell the option out in full.` });
     return;
@@ -2158,6 +2180,9 @@ export function evaluateBash(command, ctxOpts = {}) {
         evalNightNode(cmd, out);
         evalNightFiles(cmd, ctx, state, out);
         evalNightGitConfig(cmd, out);
+        if (['new-psdrive', 'ndr', 'subst'].includes(b)) {
+          out.push({ decision: 'deny', reason: `Night mode: ${cmd.argv[0]} maps a drive the guard cannot follow, so it is refused at night.` });
+        }
         // env with an option (-C, -S, a cluster such as -vC, an abbreviation such as --ch=) can run a
         // command in a directory or a string the guard cannot follow; env NAME=value cmd stays allowed.
         if (cmd.chdir !== undefined || cmd.envSplit || cmd.envOptions) {

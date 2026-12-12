@@ -344,14 +344,30 @@ function globRegex(glob) {
 }
 
 /**
+ * The glob with its leading directories (those before the first part with a glob character) resolved
+ * as the file system resolves them, so a symlink or a junction to the queue folder is seen through.
+ */
+function canonicalGlob(glob) {
+  const parts = normalizePath(glob).split('/');
+  const i = parts.findIndex((p) => /[*?[]/.test(p));
+  if (i <= 0) return normalizePath(glob);
+  try {
+    return `${normalizePath(fs.realpathSync.native(parts.slice(0, i).join('/') || '/')).replace(/\/$/, '')}/${parts.slice(i).join('/')}`;
+  } catch {
+    return normalizePath(glob);
+  }
+}
+
+/**
  * True when the absolute shell glob names file, or with tree one of the directories file lies in
- * (`rm -r q*` removes queue/night.md). Matched lexically and against the canonical path.
+ * (`rm -r q*` removes queue/night.md). Matched lexically and against the canonical path, with the
+ * glob's leading directories read as written and resolved.
  */
 export function globNamesPath(glob, file, { tree = false } = {}) {
-  const re = globRegex(glob);
+  const res = [...new Set([normalizePath(glob), canonicalGlob(glob)])].map(globRegex);
   for (const form of new Set([normalizePath(path.resolve(file)), canonicalPath(file)])) {
     for (let f = form; ; ) {
-      if (re.test(f)) return true;
+      if (res.some((re) => re.test(f))) return true;
       const up = path.posix.dirname(f);
       if (!tree || up === f) break;
       f = up;

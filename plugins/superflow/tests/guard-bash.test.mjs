@@ -570,6 +570,25 @@ describe('night rules (criterion 22, safety)', () => {
     ['night: an abbreviated PowerShell parameter bound with a colon', 'Set-Content -Pat:queue/night.md -Value x', { night: NIGHT, dialect: 'powershell' }, 'deny'],
     ['night: Remove-Item -LiteralPa:', 'Remove-Item -LiteralPa:queue/night-state.json', { night: NIGHT, dialect: 'powershell' }, 'deny'],
     ['night: PowerShell parameters spelled out and bound with a colon stay allowed', 'Set-Content -Path:notes.txt -Value:x -Encoding:utf8', { night: NIGHT, dialect: 'powershell' }, 'allow'],
+    ['night: Move-Item with an abbreviated -Destination stays allowed', 'Move-Item draft.md -Dest:archive/draft.md', { night: NIGHT, dialect: 'powershell' }, 'allow'],
+    ['night: tee with a long option stays allowed', 'printf x | tee --append notes.txt', { night: NIGHT }, 'allow'],
+    ['night: Set-Location -Path then a write stays allowed', 'Set-Location -Path src; Set-Content -Path notes.txt -Value x', { night: NIGHT, dialect: 'powershell' }, 'allow'],
+    ['night: cd -P with no directory goes home', 'cd -P; printf x > notes.txt', { night: NIGHT }, 'allow'],
+    ['night: a FileSystem:: provider path', 'Set-Content -Path FileSystem::queue/night.md -Value x', { night: NIGHT, dialect: 'powershell' }, 'deny'],
+    ['night: a full provider path', 'Remove-Item Microsoft.PowerShell.Core\\FileSystem::queue/night.md', { night: NIGHT, dialect: 'powershell' }, 'deny'],
+    ['night: cp --backup with a suffix', 'cp --backup=simple --suffix=.json x queue/night-state', { night: NIGHT }, 'deny'],
+    ['night: mv -b', 'mv -b x queue/night-state', { night: NIGHT }, 'deny'],
+    ['night: cp -S', 'cp -S .json x queue/night-state', { night: NIGHT }, 'deny'],
+    ['night: cp without a backup stays allowed', 'cp -rv src build/', { night: NIGHT }, 'allow'],
+    ['night: New-Item -Path and -Name', 'New-Item -Path .git/superflow -Name night.json -Force', { night: NIGHT, dialect: 'powershell' }, 'deny'],
+    ['night: New-Item -Name: bound', 'New-Item -Path:queue -Name:night.md -ItemType File', { night: NIGHT, dialect: 'powershell' }, 'deny'],
+    ['night: New-Item -Name in the working directory', 'Set-Location queue; New-Item -Name night.md', { night: NIGHT, dialect: 'powershell' }, 'deny'],
+    ['night: New-Item of another file stays allowed', 'New-Item -Path notes -Name a.txt -ItemType File', { night: NIGHT, dialect: 'powershell' }, 'allow'],
+    ['night: Copy-Item -Des', 'Copy-Item -Des .git/superflow/night.json x', { night: NIGHT, dialect: 'powershell' }, 'deny'],
+    ['night: Rename-Item with an abbreviated -NewName', 'Rename-Item -NewN night-state.json -Path queue/x', { night: NIGHT, dialect: 'powershell' }, 'deny'],
+    ['night: Remove-Item with abbreviated switches', 'Remove-Item -r -fo build', { night: NIGHT, dialect: 'powershell' }, 'deny'],
+    ['night: Remove-Item with switches spelled out stays allowed', 'Remove-Item -Recurse -Force build', { night: NIGHT, dialect: 'powershell' }, 'allow'],
+    ['night: New-PSDrive', 'New-PSDrive -Name Q -PSProvider FileSystem -Root queue', { night: NIGHT, dialect: 'powershell' }, 'deny'],
     ['night: git merge with --abort as its message', 'git merge -m --abort e1/a', { night: NIGHT, branch: 'night/2026-12-11' }, 'deny'],
     ['night: git merge --abort on the night branch stays allowed', 'git merge --abort', { night: NIGHT, branch: 'night/2026-12-11' }, 'allow'],
     ['night: git pull with --abort as a strategy option', 'git pull -X --abort origin e1/a', { night: NIGHT, branch: 'night/2026-12-11' }, 'deny'],
@@ -667,6 +686,18 @@ describe('night rules (criterion 22, safety)', () => {
     assert.doesNotMatch(day('cd -; git commit -m x')?.reason ?? '', /unknown-directory/);
     // src* is read literally, inside the repository, so the commit is allowed as in 0.5.
     assert.equal(day('cd src*; git commit -m x'), null);
+  });
+  test('night: a glob through a junction to the queue folder', () => {
+    const link = path.join(root, 'queue-link');
+    fs.symlinkSync(path.join(root, 'queue'), link, 'junction');
+    try {
+      const run = (cmd) => evaluateBash(cmd, { cwd: root, config, exec: mockExec(), branch: 'feature/x', tmpDir: FAKE_TMP, env: {}, night: NIGHT })?.decision ?? 'allow';
+      assert.equal(run('rm queue-link/*.json'), 'deny');
+      assert.equal(run('rm queue-link/*.md'), 'deny');
+      assert.equal(run('rm queue-link/*.txt'), 'allow');
+    } finally {
+      fs.rmSync(link, { force: true, recursive: false });
+    }
   });
   test('night: git merge and git pull on a branch the guard cannot read are refused; the day is as in 0.5', () => {
     // No branch override: the mock fails the branch lookup, so the branch is unknown.
