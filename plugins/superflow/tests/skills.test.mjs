@@ -324,7 +324,10 @@ describe('night skills on one night branch (criteria 18, 19, 23)', () => {
     assert.match(night, /run the routed skill's return checks \(commits, test first\) on its own commits/);
     // A deferral removes the implementer worktrees too; the report names what is left.
     assert.match(night, /Remove the task's implementer worktrees as step 7 says/);
-    assert.match(read('report').replace(/\s+/g, ' '), /Leftovers: `git worktree list`/);
+    const report = read('report').replace(/\s+/g, ' ');
+    assert.match(report, /Leftovers: `git worktree list`\. Name every linked worktree other than the main checkout/);
+    assert.match(report, /its local branch, its remote branch and its worktree/);
+    assert.match(night, /only one whose last commit is on the task branch \(`git merge-base --is-ancestor <its last commit> <branch>`\)/);
   });
 
   test('report links the final pull request from the shared body and never releases the marker itself', () => {

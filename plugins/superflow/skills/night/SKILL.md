@@ -185,8 +185,10 @@ into the night branch ("depends on <id>"), and turned a stale `running` task int
      routed skill says: the report carries it.
 5. Defer: `<q> set <id> deferred --category <guard|gate|review|blocked|question|dependency> --reason "<one line: the exact action the developer must take>" [--pr <url>] --session ...`.
    Its PR stays open and its branch stays; tasks that depend on it are deferred with it. Remove the
-   task's implementer worktrees as step 7 says (their commits are on the task branch, or on their own
-   branches, which stay); the task worktree stays. Then the next task at once (step 5).
+   task's implementer worktrees as step 7 says, but only one whose last commit is on the task branch
+   (`git merge-base --is-ancestor <its last commit> <branch>`); keep any other and name its branch in
+   the `--reason`, since it holds the only copy of that work. The task worktree stays. Then the next
+   task at once (step 5).
 
 ## 7. Merge into the night branch
 
@@ -241,7 +243,7 @@ Run: <runId>   Night branch: <night> into <target>   Final PR: <url | none, noth
 Tasks: merged <n>, deferred <n>, interrupted <n>, not started <n>
 Usage at end: window <pct>, weekly <pct>   Ended by: <no task left | window | end time | stop | pause | unreadable | start refused>
 Report: <path>
-Left for the developer: <worktrees still under worktree.root (git worktree list) | none>
+Left for the developer: <linked worktrees other than the main checkout (git worktree list) | none>
 ```
 
 **Next step:** read the final pull request, do its manual checks and merge it yourself.
