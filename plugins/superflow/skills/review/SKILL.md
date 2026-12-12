@@ -111,9 +111,9 @@ suggested fix), rejected findings with their evidence, and "single-family review
 No tool or model attribution, no em-dash, no praise. For a branch without a PR, post nothing; the
 clean-up below still applies.
 
-Before posting, read `headRefOid` again: when it is not the head of step 1, the PR moved during the
-review, so post nothing, collect again and review the new head. End the comment with this hidden
-line, on a line of its own:
+Before posting, read `headRefOid` and `baseRefName` again: when either differs from step 1, the PR
+moved or was retargeted during the review, so post nothing, collect again and review it anew. End
+the comment with this hidden line, on a line of its own:
 `<!-- superflow-review verdict=<APPROVE|CHANGES> head=<full head SHA reviewed> codex=<yes|no|unavailable> -->`.
 `codex=yes` when Codex reviewed this head, `unavailable` when step 4 applied and Codex could not run
 or failed, `no` when step 4 did not apply. A night run merges a task PR only when the latest such

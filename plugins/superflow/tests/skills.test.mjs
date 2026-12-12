@@ -549,7 +549,7 @@ describe('night skills on one night branch (criteria 18, 19, 23)', () => {
     assert.match(review, /That SHA is the head this review is for, in every pass and in the hidden line of step 6/);
     assert.match(review, /Run in the worktree of step 1 \(in the background for large diffs/);
     assert.match(review, /either invoke the built-in `\/security-review` in the worktree of step 1, or spawn a second `superflow:reviewer`/);
-    assert.match(review, /Before posting, read `headRefOid` again: when it is not the head of step 1, the PR moved during the review, so post nothing, collect again and review the new head/);
+    assert.match(review, /Before posting, read `headRefOid` and `baseRefName` again: when either differs from step 1, the PR moved or was retargeted during the review, so post nothing, collect again and review it anew/);
   });
 
   test('night runs every step through night-branch.mjs and keeps none of the 0.5 merge route', () => {
@@ -595,7 +595,7 @@ describe('night skills on one night branch (criteria 18, 19, 23)', () => {
     // A deferral removes the implementer worktrees whose work came over; the report names what is left.
     const report = read('report').replace(/\s+/g, ' ');
     assert.match(report, /Leftovers: `git worktree list`\. The run's leftovers are the linked worktrees whose `\.agent-scope` holds a `run:` line/);
-    assert.match(report, /give its worktree, its local branch, its remote branch and the commits each tip holds beyond the night branch: `git log --oneline <remote>\/<night>\.\.<branch>` and `<remote>\/<night>\.\.<remote>\/<branch>` after `git fetch <remote> \+<night>:refs\/remotes\/<remote>\/<night> \+<branch>:refs\/remotes\/<remote>\/<branch>` \(the `<night>` part alone when `git ls-remote --exit-code --heads <remote> <branch>` exits 2: no remote tip\), where any other failure stops the clean-up and a range git cannot read counts as holding commits/);
+    assert.match(report, /give its worktree, its local branch, its remote branch and the commits each tip holds beyond the night branch: `git log --oneline <remote>\/<night>\.\.<branch>` and `<remote>\/<night>\.\.<remote>\/<branch>` after `git fetch <remote> \+<night>:refs\/remotes\/<remote>\/<night> \+<branch>:refs\/remotes\/<remote>\/<branch>` \(the `<night>` part alone when `git ls-remote --exit-code <remote> refs\/heads\/<branch>` exits 2: no remote tip\), where any other failure stops the clean-up and a range git cannot read counts as holding commits/);
     assert.match(report, /Advise queueing it again under a new id/);
     assert.match(report, /keep first each tip that holds commits, the local one as `<new name>` and the remote one, when it differs, as `<new name>-remote` \(`git branch`, then `git push <remote> <name>:<name>` for each\); a tip that cannot be read or kept stops the clean-up\. Only then delete the worktree \(what `git -C <worktree> status --porcelain --ignored` lists past `\.agent-scope`, root `\.env\*` and `guard\.removableDirs` goes to the user first; never `--force`\), then the local and the remote branch/);
     assert.match(report, /`git push <remote> --delete <branch>` also closes its PR/);
