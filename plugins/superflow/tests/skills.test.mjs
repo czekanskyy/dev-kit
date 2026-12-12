@@ -322,12 +322,16 @@ describe('night skills on one night branch (criteria 18, 19, 23)', () => {
     assert.match(night, /A refused removal is never a deferral/);
     // The return checks run on the implementer's own commits, so a send-back can still rewrite them.
     assert.match(night, /run the routed skill's return checks \(commits, test first\) on its own commits/);
-    // A deferral removes the implementer worktrees too; the report names what is left.
-    assert.match(night, /Remove the task's implementer worktrees as step 7 says/);
+    // A deferral removes the implementer worktrees whose work came over; the report names what is left.
     const report = read('report').replace(/\s+/g, ' ');
-    assert.match(report, /Leftovers: `git worktree list`\. Name every linked worktree other than the main checkout/);
-    assert.match(report, /its local branch, its remote branch and its worktree/);
-    assert.match(night, /only one whose last commit is on the task branch \(`git merge-base --is-ancestor <its last commit> <branch>`\)/);
+    assert.match(report, /Leftovers: `git worktree list`\. The run's leftovers are the linked worktrees whose `\.agent-scope` reads `run: <runId>`/);
+    assert.match(report, /give its worktree, its local branch and its remote branch/);
+    assert.match(report, /`git push <remote> --delete <branch>` also closes its PR/);
+    // The check comes before the set, so the reason can name the branch that holds the only copy.
+    const defer = night.slice(night.indexOf('5. Defer.'));
+    assert.ok(defer.indexOf('git merge-base --is-ancestor <its last commit> <branch>') < defer.indexOf('<q> set <id> deferred'), 'the ancestor check comes after the set');
+    assert.match(defer, /holds the only copy of its work, so name its branch in the reason/);
+    assert.match(defer, /Remove only those implementer worktrees whose last commit is on the task branch/);
   });
 
   test('report links the final pull request from the shared body and never releases the marker itself', () => {

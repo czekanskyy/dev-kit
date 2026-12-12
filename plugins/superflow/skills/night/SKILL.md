@@ -162,7 +162,7 @@ into the night branch ("depends on <id>"), and turned a stale `running` task int
      (the docs step, a merge of the night branch); its `.agent-scope` stays, and the guard refuses a
      second write. A new implementer (the escalation model) does the whole start. Its commits come
      over the same way. Keep its worktree until the task ends: step 7 removes it, and so does a
-     deferral (step 6.5).
+     deferral when its last commit is on the task branch (step 6.5).
    - Push the task branch with its destination spelled out, `git push -u <remote> <branch>:<branch>`
      (a push without one may be refused while a night is live). The PR base is `<night>`:
      `gh pr create --base <night>`. Never a PR into the target, the integration branch or a
@@ -183,12 +183,13 @@ into the night branch ("depends on <id>"), and turned a stale `running` task int
      twice (the escalation retry red too), three failed fixes, and a refusal with a `Night mode:`
      reason (do not retry it or route around it). A deferral sends no `high` push, whatever the
      routed skill says: the report carries it.
-5. Defer: `<q> set <id> deferred --category <guard|gate|review|blocked|question|dependency> --reason "<one line: the exact action the developer must take>" [--pr <url>] --session ...`.
-   Its PR stays open and its branch stays; tasks that depend on it are deferred with it. Remove the
-   task's implementer worktrees as step 7 says, but only one whose last commit is on the task branch
-   (`git merge-base --is-ancestor <its last commit> <branch>`); keep any other and name its branch in
-   the `--reason`, since it holds the only copy of that work. The task worktree stays. Then the next
-   task at once (step 5).
+5. Defer. First, for each implementer worktree of the task, run
+   `git merge-base --is-ancestor <its last commit> <branch>`: one that fails it holds the only copy
+   of its work, so name its branch in the reason. Then
+   `<q> set <id> deferred --category <guard|gate|review|blocked|question|dependency> --reason "<one line: the exact action the developer must take>" [--pr <url>] --session ...`.
+   Its PR stays open and its branch stays; tasks that depend on it are deferred with it. Remove only
+   those implementer worktrees whose last commit is on the task branch, as step 7 says; keep the
+   others. The task worktree stays. Then the next task at once (step 5).
 
 ## 7. Merge into the night branch
 
@@ -243,7 +244,7 @@ Run: <runId>   Night branch: <night> into <target>   Final PR: <url | none, noth
 Tasks: merged <n>, deferred <n>, interrupted <n>, not started <n>
 Usage at end: window <pct>, weekly <pct>   Ended by: <no task left | window | end time | stop | pause | unreadable | start refused>
 Report: <path>
-Left for the developer: <linked worktrees other than the main checkout (git worktree list) | none>
+Left for the developer: <linked worktrees whose .agent-scope reads run: <runId> (git worktree list) | none>
 ```
 
 **Next step:** read the final pull request, do its manual checks and merge it yourself.
