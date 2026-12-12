@@ -15,8 +15,8 @@ import {
   relativeTo,
   toAbsolute,
 } from '../scripts/lib/config.mjs';
-import { combineVerdicts, emitPreToolUse, isMain, readHookInput } from '../scripts/lib/hook.mjs';
-import { isNightSession, markerPath, samePath } from '../scripts/lib/night.mjs';
+import { combineVerdicts, emitPreToolUse, isMain, nightErrorVerdict, readHookInput } from '../scripts/lib/hook.mjs';
+import { globNamesPath, isNightSession, nightFiles, pathWithin, sameFile, samePath } from '../scripts/lib/night.mjs';
 
 const READ_TOOLS = new Set(['Read', 'Grep', 'Glob']);
 const EDIT_TOOLS = new Set(['Edit', 'Write', 'MultiEdit', 'NotebookEdit']);
@@ -108,20 +108,33 @@ export function namesOwnAgentScope(arg, cwd, scopeRoot) {
 export const SCOPE_DENY_REASON =
   'Night mode: .agent-scope ties this worktree to the night run and is not edited, deleted or overwritten by a run. Leave it as it is and note the task in the run report.';
 
-/** Night mode: a night session may not write the queue or the marker. Returns a deny verdict or null. */
+/**
+ * Which night file abs names ('the night marker', 'the night queue', 'the night state'), or null.
+ * tree: abs also names what lies under it (a removed or moved directory). glob: abs is a shell glob.
+ */
+export function nightFileKind(abs, files, { tree = false, glob = false } = {}) {
+  // A hard link to a night file (made before the night, or by a form the guard does not read) is the same file.
+  const hit = (f) => Boolean(f) && (glob ? globNamesPath(abs, f, { tree }) : samePath(abs, f) || sameFile(abs, f) || (tree && pathWithin(f, abs)));
+  if (hit(files.marker) || hit(files.markerLock)) return 'the night marker';
+  if (files.queues.some(hit)) return 'the night queue';
+  if (files.states.some(hit)) return 'the night state';
+  if ((files.gitConfigs ?? []).some(hit)) return 'a git config file';
+  return null;
+}
+
+/** Why a night run leaves its files alone; used by both guards. */
+export const NIGHT_FILES_WAY =
+  'a night run never writes it by hand: queue.mjs and night-branch.mjs keep the night state and the marker, and the queue changes only in the day';
+
+/** Night mode: a night session may not write the queue, the night state or the marker. Returns a deny verdict or null. */
 function nightWriteDeny(input, abs, target, { config, root, now }) {
   const nightOpts = now === undefined ? {} : { now };
-  const marker = markerPath(input.cwd || process.cwd());
-  const queueRel = config.paths?.queue || 'queue/night.md';
-  const roots = new Set([root]);
-  if (marker) roots.add(normalizePath(path.dirname(path.dirname(path.dirname(marker)))));
-  const isMarker = Boolean(marker) && samePath(abs, marker);
-  const isQueue = [...roots].some((r) => samePath(abs, toAbsolute(queueRel, r)));
-  if (!isMarker && !isQueue) return null;
+  const kind = nightFileKind(abs, nightFiles(input.cwd || process.cwd(), { ...config, repoRoot: root }));
+  if (!kind) return null;
   if (!isNightSession(input, nightOpts)) return null;
   return {
     decision: 'deny',
-    reason: `Night mode: "${target}" is ${isMarker ? 'the night marker' : 'the night queue'}, which a run never writes. Defer the task and note it in the run report.`,
+    reason: `Night mode: "${target}" is ${kind}; ${NIGHT_FILES_WAY}. Defer the task and note it in the run report.`,
   };
 }
 
@@ -191,21 +204,39 @@ export function evaluateFileTool(input, opts = {}) {
     const remote = br.remote || 'origin';
     const refs = [br.integration, ...(br.protected ?? [])].filter(Boolean).map((b) => `${remote}/${b}`);
     const rel = relativeTo(abs, root);
+    // The lookups stay inside the 30 s hook timeout, which blocks the call (onFailure "block"). A ref
+    // left unchecked gives no verdict, as a timed-out 0.5 hook did.
+    const deadline = Date.now() + 20000;
+    let unsure = false;
     for (const ref of refs) {
+      const left = deadline - Date.now();
+      if (left <= 0) {
+        unsure = true;
+        break;
+      }
       let exists = false;
       try {
-        exec('git', ['cat-file', '-e', `${ref}:${rel}`], { cwd: root, timeout: 10000 });
+        exec('git', ['cat-file', '-e', `${ref}:${rel}`], { cwd: root, timeout: Math.min(10000, left) });
         exists = true;
-      } catch {
+      } catch (err) {
         exists = false;
+        // Only git's own exit code says the file is not there; a timeout, a kill or a spawn error
+        // (ENOENT, EACCES) says nothing.
+        if (typeof err?.status !== 'number') unsure = true;
       }
       if (exists) {
         out.push({
           decision: 'deny',
           reason: `"${rel}" is already merged on ${ref} and must not change. Add a new migration instead.`,
         });
+        unsure = false;
         break;
       }
+    }
+    // A lookup that did not finish: at night that is a refusal (D12); in the day it allows, as in 0.5.
+    if (unsure) {
+      const v = nightErrorVerdict(input, new Error(`the lookup of "${rel}" on the merged branches did not finish`), { now: opts.now });
+      if (v) out.push(v);
     }
   }
 
@@ -216,8 +247,10 @@ export function evaluateFileTool(input, opts = {}) {
   try {
     const night = nightWriteDeny(input, abs, target, { config, root, now: opts.now });
     if (night) out.push(night);
-  } catch {
-    // A failing night helper must not discard the other verdicts.
+  } catch (err) {
+    // A failing night helper must not discard the other verdicts; for a night session it denies (D12).
+    const v = nightErrorVerdict(input, err, { now: opts.now });
+    if (v) out.push(v);
   }
 
   const pluginRoot = opts.pluginRoot ?? env.CLAUDE_PLUGIN_ROOT;
@@ -234,13 +267,26 @@ export function evaluateFileTool(input, opts = {}) {
   return combineVerdicts(out);
 }
 
+/**
+ * The verdict of the hook for one input. An internal error denies for a night session (D12) and
+ * allows in the day, as in 0.5. deps: { evaluate, now } for tests.
+ */
+export function fileHookVerdict(input, deps = {}) {
+  const evaluate = deps.evaluate ?? evaluateFileTool;
+  try {
+    return evaluate(input, deps.now === undefined ? {} : { now: deps.now });
+  } catch (err) {
+    return nightErrorVerdict(input, err, { now: deps.now });
+  }
+}
+
 if (isMain(import.meta.url)) {
   try {
     const input = readHookInput();
-    const v = evaluateFileTool(input);
+    const v = fileHookVerdict(input);
     if (v) emitPreToolUse(v.decision, v.reason, input);
   } catch {
-    // Never block on an internal error.
+    // Unreadable input or a failing write: there is no session to refuse for.
   }
   process.exit(0);
 }

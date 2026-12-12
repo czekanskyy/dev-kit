@@ -3,6 +3,7 @@
 // An expired or malformed marker means "no night". Night mode only ever makes the guard stricter.
 
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { findRepoRoot, normalizePath } from './config.mjs';
 import { LEGACY_MARKER_DIR, envValue } from './legacy.mjs';
@@ -298,6 +299,20 @@ function canonicalPath(p) {
   return win || process.platform === 'darwin' ? x.toLowerCase() : x;
 }
 
+/**
+ * True when a and b are one existing file under two names: a hard link has its own path but the
+ * device and file index (NTFS too) of the file it links to.
+ */
+export function sameFile(a, b) {
+  try {
+    const sa = fs.statSync(a, { bigint: true });
+    const sb = fs.statSync(b, { bigint: true });
+    return sa.isFile() && sa.ino !== 0n && sa.dev === sb.dev && sa.ino === sb.ino;
+  } catch {
+    return false;
+  }
+}
+
 /** Same path, ignoring slash style, trailing dots/spaces and streams (win32), symlinked parents, and case (win32, darwin). */
 export function samePath(a, b) {
   const ca = canonicalPath(a);
@@ -310,4 +325,96 @@ export function samePath(a, b) {
     if (unc(ca) !== unc(cb) && path.posix.basename(ca) === path.posix.basename(cb)) return true;
   }
   return false;
+}
+
+/** True when inner is outer or lies under it; both are compared as samePath compares them. */
+export function pathWithin(inner, outer) {
+  const ci = canonicalPath(inner);
+  const co = canonicalPath(outer);
+  return ci === co || ci.startsWith(co.endsWith('/') ? co : `${co}/`);
+}
+
+/** A shell glob (`*`, `?` and `[...]` inside one path component) as a regex over normalized paths. */
+function globRegex(glob) {
+  const g = normalizePath(glob);
+  let re = '';
+  for (let i = 0; i < g.length; i++) {
+    const c = g[i];
+    // ** (globstar) may cross directories; read it so, which is the safe side.
+    if (c === '*' && g[i + 1] === '*') {
+      re += '.*';
+      while (g[i + 1] === '*') i++;
+    } else if (c === '*') re += '[^/]*';
+    else if (c === '?') re += '[^/]';
+    else if (c === '[' && g.indexOf(']', i + 2) !== -1) {
+      const end = g.indexOf(']', i + 2);
+      let cls = g.slice(i + 1, end);
+      if (cls[0] === '!' || cls[0] === '^') cls = `^${cls.slice(1)}`;
+      re += `[${cls.replace(/[\\\]]/g, '\\$&')}]`;
+      i = end;
+    } else re += c.replace(/[.+^${}()|[\]\\]/g, '\\$&');
+  }
+  return new RegExp(`^${re}$`, process.platform === 'win32' || process.platform === 'darwin' ? 'i' : '');
+}
+
+/**
+ * The glob with its leading directories (those before the first part with a glob character) resolved
+ * as the file system resolves them, so a symlink or a junction to the queue folder is seen through.
+ */
+function canonicalGlob(glob) {
+  const parts = normalizePath(glob).split('/');
+  const i = parts.findIndex((p) => /[*?[]/.test(p));
+  if (i <= 0) return normalizePath(glob);
+  try {
+    return `${normalizePath(fs.realpathSync.native(parts.slice(0, i).join('/') || '/')).replace(/\/$/, '')}/${parts.slice(i).join('/')}`;
+  } catch {
+    return normalizePath(glob);
+  }
+}
+
+/**
+ * True when the absolute shell glob names file, or with tree one of the directories file lies in
+ * (`rm -r q*` removes queue/night.md). Matched lexically and against the canonical path, with the
+ * glob's leading directories read as written and resolved.
+ */
+export function globNamesPath(glob, file, { tree = false } = {}) {
+  const res = [...new Set([normalizePath(glob), canonicalGlob(glob)])].map(globRegex);
+  for (const form of new Set([normalizePath(path.resolve(file)), canonicalPath(file)])) {
+    for (let f = form; ; ) {
+      if (res.some((re) => re.test(f))) return true;
+      const up = path.posix.dirname(f);
+      if (!tree || up === f) break;
+      f = up;
+    }
+  }
+  return false;
+}
+
+/** The night state next to the queue (queue.mjs STATE_FILE) and the lock queue.mjs takes for it. */
+export const NIGHT_STATE_FILES = ['night-state.json', 'night-state.lock'];
+
+/**
+ * Files a night run never writes by hand (criterion 22): the queue (`paths.queue`, in this checkout
+ * and in the main checkout), the night state and its lock next to each, the marker, and the git
+ * config files (the repository's, the user's and the XDG one).
+ */
+export function nightFiles(cwd, config = {}) {
+  const queueRel = config.paths?.queue ?? 'queue/night.md';
+  const roots = new Set();
+  const here = config.repoRoot ?? findRepoRoot(path.resolve(cwd || process.cwd()));
+  if (here) roots.add(path.resolve(here));
+  const main = mainCheckout(cwd);
+  if (main) roots.add(path.resolve(main));
+  const queues = [...roots].map((r) => path.resolve(r, queueRel));
+  const states = queues.flatMap((q) => NIGHT_STATE_FILES.map((n) => path.join(path.dirname(q), n)));
+  // The git config files: a hand edit could add a push refspec, a mirror or an alias.
+  const common = commonGitDir(cwd);
+  const home = os.homedir();
+  const gitConfigs = [
+    ...(common ? [path.join(common, 'config'), path.join(common, 'config.worktree')] : []),
+    path.join(home, '.gitconfig'),
+    path.join(process.env.XDG_CONFIG_HOME || path.join(home, '.config'), 'git', 'config'),
+  ];
+  // The marker's lock (withLock): removing it while held lets two writers overwrite each other.
+  return { queues, states, marker: markerPath(cwd), markerLock: `${markerPath(cwd)}.lock`, gitConfigs };
 }

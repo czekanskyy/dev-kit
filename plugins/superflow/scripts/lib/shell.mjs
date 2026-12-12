@@ -430,7 +430,9 @@ function takeAssignments(words, env) {
 }
 
 // Returns the number of leading words that make up the wrapper, or 0 when words[0] is not a wrapper.
-function wrapperLength(words, env) {
+// flags records what env -C (a directory) and env -S (a command in one string) hide from the caller,
+// and whether env was given any option at all (GNU env takes clusters and abbreviations too).
+function wrapperLength(words, env, flags = {}) {
   const name = baseName(words[0].value);
   const v = (k) => words[k]?.value ?? '';
   let k = 1;
@@ -451,6 +453,11 @@ function wrapperLength(words, env) {
           k++;
           break;
         }
+        if (o.startsWith('-')) flags.options = true;
+        if (o === '-C' || o === '--chdir') flags.chdir = v(k + 1);
+        else if (o.startsWith('--chdir=')) flags.chdir = o.slice('--chdir='.length);
+        else if (/^-C./.test(o)) flags.chdir = o.slice(2);
+        if (o === '-S' || o === '--split-string' || o.startsWith('--split-string=') || /^-S./.test(o)) flags.split = true;
         if (['-u', '-C', '-S', '--unset', '--chdir', '--split-string'].includes(o)) {
           k += 2;
           continue;
@@ -487,6 +494,11 @@ function wrapperLength(words, env) {
       while (k < words.length && v(k).startsWith('-')) {
         const o = v(k);
         k++;
+        // GNU time -o FILE writes its report to FILE. A cluster (-ao) or an abbreviation (--o=) is not read.
+        if (!/^(-[pavqfo]|--(portability|append|verbose|quiet|format|output|help|version))$/.test(o) && !/^(-[fo].|--(format|output)=)/.test(o)) flags.timeOptions = true;
+        if (o === '-o' || o === '--output') (flags.outputs ??= []).push(v(k));
+        else if (o.startsWith('--output=')) (flags.outputs ??= []).push(o.slice('--output='.length));
+        else if (/^-o./.test(o)) (flags.outputs ??= []).push(o.slice(2));
         if (o === '-f' || o === '-o' || o === '--format' || o === '--output') k++;
       }
       break;
@@ -528,12 +540,13 @@ function finalize(rc, state) {
   const words = rc.words.slice();
   const envAssignments = {};
   const wrappers = [];
+  const flags = {};
   for (let guard = 0; guard < 20 && words.length; guard++) {
     const before = words.length;
     takeAssignments(words, envAssignments);
     while (words.length && !words[0].quoted && KEYWORDS.has(words[0].value)) words.shift();
     if (words.length) {
-      const n = wrapperLength(words, envAssignments);
+      const n = wrapperLength(words, envAssignments, flags);
       if (n > 0) {
         wrappers.push(baseName(words[0].value));
         words.splice(0, n);
@@ -557,6 +570,11 @@ function finalize(rc, state) {
     depth: rc.depth,
     dialect: rc.ps ? 'powershell' : 'bash',
   };
+  if (flags.chdir !== undefined) cmd.chdir = flags.chdir;
+  if (flags.split) cmd.envSplit = true;
+  if (flags.options) cmd.envOptions = true;
+  if (flags.outputs?.length) cmd.wrapperOutputs = flags.outputs.filter((o) => o !== undefined);
+  if (flags.timeOptions) cmd.timeOptions = true;
   const result = [cmd];
   const depth = rc.depth + 1;
   if (depth > MAX_DEPTH || argv.length === 0) return result;
