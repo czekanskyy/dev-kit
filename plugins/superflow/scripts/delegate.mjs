@@ -18,7 +18,8 @@
 // Before and after the call: the git files (the repository's config, config.worktree, hooks and info,
 // the worktree links, every global, system and included config) are read from disk before any git
 // runs; then the working trees, from git's lists (index, untracked, ignored) and each file's content
-// on disk, with no status or diff, so no driver of a config runs. git is found on PATH once, before
+// on disk (inside an ignored folder, an untracked repository or a submodule, each file's size and
+// times), links as links, with no status or diff, so no driver of a config runs. git is found on PATH once, before
 // the CLI, and every call has fsmonitor, hooks and replace refs off. A CLI that changed one fails the
 // call, the files are named and the opinion dropped. Once Grok ran, its worktree goes without git.
 // Exit codes: 0 opinion printed, 3 the CLI is unavailable (a `<CLI>_UNAVAILABLE: <why>` line; the
@@ -242,10 +243,11 @@ const GIT_FILES = "the repository's git files (no git ran after that)";
  * What a working tree holds, from git's lists alone and no status or diff, so no filter or other
  * driver of any config runs (its program could be a file the CLI rewrote): each index entry (mode,
  * object, stage) with the content of its file read from disk, each untracked file and each ignored
- * path (an ignored folder as one entry) with its content hash, and HEAD. A listed path, or a folder
- * above one, that is a link (a junction on Windows) is recorded as the link, so a folder swapped for
- * a link to a copy shows. Not seen: writes inside an ignored folder, an untracked repository or a
- * submodule. Run it after a CLI only once gitFiles is unchanged.
+ * path with its content hash, and HEAD. A listed path, or a folder above one, that is a link (a
+ * junction on Windows) is recorded as the link, so a folder swapped for a link to a copy shows. Each
+ * file inside a listed folder (an ignored folder, an untracked repository, a submodule) is recorded
+ * by its size and times, not its content: such a folder can be large. Run it after a CLI only once
+ * gitFiles is unchanged.
  */
 export function treeState(root) {
   let head = '';
@@ -272,7 +274,30 @@ export function treeState(root) {
     const link = linkOf(path.join(root, dir));
     if (link) entries.set(`${dir}/`, link);
   }
+  for (const [rel, value] of [...entries]) if (value.endsWith(' dir')) walk(root, rel.endsWith('/') ? rel : `${rel}/`, entries);
   return { head, entries };
+}
+
+/** Records each file below the folder rel (ending in /) by its size and times, a link as a link, following none. */
+function walk(root, rel, entries) {
+  let names;
+  try {
+    names = fs.readdirSync(path.join(root, rel));
+  } catch {
+    return;
+  }
+  for (const name of names) {
+    const r = `${rel}${name}`;
+    const abs = path.join(root, r);
+    try {
+      const st = fs.lstatSync(abs, { bigint: true });
+      if (st.isSymbolicLink()) entries.set(r, linkOf(abs) ?? 'link');
+      else if (st.isDirectory()) walk(root, `${r}/`, entries);
+      else entries.set(r, `file ${st.size} ${st.mtimeNs} ${st.ctimeNs}`);
+    } catch {
+      entries.set(r, 'missing');
+    }
+  }
 }
 
 /** `link <target>` when the path is a symbolic link or a junction, else null. */
@@ -510,12 +535,17 @@ export function delegate(opts, cwd = process.cwd()) {
     range = `${mb}..HEAD`;
     if (opts.cli === 'grok') {
       const diff = git(root, ['diff', '--no-ext-diff', '--no-textconv', range]);
-      text = diff.length > MAX_DIFF ? `${diff.slice(0, MAX_DIFF)}\n[diff cut at ${MAX_DIFF} bytes]\n` : diff;
-      text = `Diff of ${range}:\n\n${text}`;
+      // Grok reads the diff from the request alone (it has no git), so a cut diff would be reviewed in part.
+      if (Buffer.byteLength(diff) > MAX_DIFF) {
+        throw new DelegateError(`the diff of ${range} is over ${MAX_DIFF / 1024 / 1024} MiB, more than Grok can be sent whole: review it in parts, or with Codex`);
+      }
+      text = `Diff of ${range}:\n\n${diff}`;
     }
   } else {
     const abs = path.resolve(cwd, opts.file);
     if (!fs.existsSync(abs)) throw new DelegateError(`${opts.file} does not exist`);
+    // The CLI runs from the repository root: name the file from there (or in full, outside it).
+    opts = { ...opts, file: (inside(root, abs) ? path.relative(root, abs) : abs).replace(/\\/g, '/') };
     if (opts.cli === 'grok') text = `Text of ${opts.file}:\n\n${fs.readFileSync(abs, 'utf8')}`;
   }
   return opts.cli === 'codex' ? runCodex(opts, root, config, range) : runGrok(opts, root, range, text);

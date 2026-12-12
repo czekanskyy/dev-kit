@@ -390,7 +390,9 @@ describe('Grok (a temporary detached worktree, read-only flags, the tree checked
       const marker = path.join(tmp('superflow-venv-'), 'filter-ran');
       const r = delegate(dir, ['diff', '--cli', cli, '--base', 'base'], { mode: 'venvfilter', marker });
       assert.equal(fs.existsSync(marker), false, `${cli}: the rewritten filter program ran`);
-      assert.equal(r.status, 0, `${cli}: ${r.out}`);
+      // The rewrite itself, in an ignored folder, is a change (criterion 28: a written file is named).
+      assert.equal(r.status, 1, `${cli}: ${r.out}`);
+      assert.match(r.out, /\.venv\/strip\.(cmd|sh)\b/, cli);
     }
   });
 
@@ -400,6 +402,52 @@ describe('Grok (a temporary detached worktree, read-only flags, the tree checked
       assert.equal(r.status, 0, `${cli}: ${r.out}`);
       assert.match(r.stdout, /FAKE-FINDING/);
     }
+  });
+
+  test('a write inside an ignored folder or a submodule fails the call and names the file', () => {
+    const dir = repo();
+    write(dir, '.gitignore', 'node_modules/\n');
+    git(dir, 'add', '.gitignore');
+    git(dir, 'commit', '-q', '-m', 'ignore');
+    write(dir, 'node_modules/pkg/index.js', 'module.exports = 1;\n');
+    const subRepo = initRepo('superflow-sub-');
+    write(subRepo, 'f.txt', 'f\n');
+    git(subRepo, 'add', '.');
+    git(subRepo, 'commit', '-q', '-m', 'sub');
+    git(dir, '-c', 'protocol.file.allow=always', 'submodule', '-q', 'add', subRepo.replace(/\\/g, '/'), 'sub');
+    git(dir, 'commit', '-q', '-m', 'add sub');
+    const quiet = delegate(dir, ['diff', '--base', 'base']);
+    assert.equal(quiet.status, 0, `an unchanged ignored folder and submodule raise nothing: ${quiet.out}`);
+    for (const [file, text] of [
+      ['node_modules/pkg/index.js', 'module.exports = 2;\n'],
+      ['sub/f.txt', 'changed\n'],
+    ]) {
+      const r = delegate(dir, ['diff', '--base', 'base'], { mode: 'writefile', env: { FAKE_CLI_FILE: file, FAKE_CLI_TEXT: text } });
+      assert.equal(r.status, 1, `${file}: ${r.out}`);
+      assert.match(r.out, new RegExp(file.replace(/[./]/g, (c) => `\\${c}`)));
+    }
+  });
+
+  test('a Grok diff over 1 MiB is refused whole (exit 1), never sent cut', () => {
+    const dir = repo();
+    write(dir, 'big.txt', `${'x'.repeat(100)}\n`.repeat(11 * 1024));
+    git(dir, 'add', '.');
+    git(dir, 'commit', '-q', '-m', 'big');
+    const r = delegate(dir, ['diff', '--cli', 'grok', '--base', 'base']);
+    assert.equal(r.status, 1, r.out);
+    assert.match(r.out, /over 1 MiB, more than Grok can be sent whole/);
+    assert.deepEqual(r.calls, []);
+  });
+
+  test('a plan file given from a subfolder is named to the CLI from the repository root', () => {
+    const dir = repo();
+    write(dir, 'docs/plan.md', '# Plan\n');
+    git(dir, 'add', '.');
+    git(dir, 'commit', '-q', '-m', 'plan');
+    const r = delegate(path.join(dir, 'docs'), ['plan', '--file', 'plan.md']);
+    assert.equal(r.status, 0, r.out);
+    const prompt = only(r).argv.at(-1);
+    assert.match(prompt, /at docs\/plan\.md\b/);
   });
 
   test('a folder swapped for a link (a junction on Windows) to an identical copy fails the call', () => {
