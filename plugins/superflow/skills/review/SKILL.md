@@ -24,14 +24,17 @@ This skill reviews only. It never edits, commits or pushes code.
   hidden line of step 6.
 - Then a review worktree of its own at that SHA, for the diff, the risk and every pass, so nothing
   committed or edited elsewhere meanwhile reaches them: for a PR, `git fetch <remote> pull/<n>/head`
-  first (git still lacks the SHA: the PR moved, start again); then `git worktree add --detach <path>
-  <SHA>` under `worktree.root` (`.claude/worktrees` of the main checkout when it is unset, as a
-  night run does), with `.agent-scope` there holding `review: <SHA>` (untracked; add `/.agent-scope`
-  to `git rev-parse --git-path info/exclude` when that file lacks it, so no pass counts it). Run
-  each command there as `git -C <path>` or `(cd <path> && ...)`, never a bare `cd`: the session and
-  its guard stay in the checkout of step 0. `<base>` is the SHA of `<remote>/<baseRefName>` for a
-  PR, else of `<remote>/<integration>`, read once with `git rev-parse` after `git fetch <remote>
-  +<base branch>:refs/remotes/<remote>/<base branch>` and used in every pass.
+  first (git still lacks the SHA: the PR moved, start again); then
+  `git worktree add --no-checkout --detach <path> <SHA>` under `worktree.root` (`.claude/worktrees`
+  of the main checkout when it is unset, as a night run does), filled with
+  `git -C <path> read-tree -u --reset HEAD` (a checkout would run the head's own hooks when
+  `core.hooksPath` is relative), with `.agent-scope` there holding `review: <SHA>`. Add `/.agent-scope`, and `/<root>/` when that root lies inside the main
+  checkout and `git check-ignore -q <root>` fails, to `git rev-parse --git-path info/exclude` when
+  that file lacks them, so no pass and no status of the main checkout counts them. Run each command
+  there as `git -C <path>` or `(cd <path> && ...)`, never a bare `cd`: the session and its guard
+  stay in the checkout of step 0. `<base>` is the SHA of `<remote>/<baseRefName>` for a PR, else of
+  `<remote>/<integration>`, read once with `git rev-parse` after `git fetch <remote> +<base
+  branch>:refs/remotes/<remote>/<base branch>` and used in every pass.
 - The diff, of that SHA and never of the moving PR (`gh pr diff` can show a later push):
   `git diff <base>...<SHA>`.
 - Evidence: the PR body (for a branch, the description `build` hands over or the user points to,
