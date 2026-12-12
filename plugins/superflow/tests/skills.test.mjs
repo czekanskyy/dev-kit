@@ -534,6 +534,7 @@ describe('night skills on one night branch (criteria 18, 19, 23)', () => {
     assert.match(collect, /`<base>` is the SHA of `<remote>\/<baseRefName>` for a PR, else of `<remote>\/<integration>`, read once with `git rev-parse` after `git fetch <remote> <base branch>` and used in every pass/);
     assert.match(collect, /Risk, in that worktree: `node "\$\{CLAUDE_PLUGIN_ROOT\}\/scripts\/risk\.mjs" --base <base> --json`/);
     assert.doesNotMatch(collect, /risk\.mjs" --pr/);
+    assert.match(collect, /A worktree without `\.claude\/workflow\.json` \(the config is not committed\) would classify with the defaults: take `touchesRisk` as true instead, and say so/);
     assert.match(review, /That SHA is the head this review is for, in every pass and in the hidden line of step 6/);
     assert.match(review, /Run in the worktree of step 1 \(in the background for large diffs/);
     assert.match(review, /either invoke the built-in `\/security-review` in the worktree of step 1, or spawn a second `superflow:reviewer`/);
@@ -583,9 +584,9 @@ describe('night skills on one night branch (criteria 18, 19, 23)', () => {
     // A deferral removes the implementer worktrees whose work came over; the report names what is left.
     const report = read('report').replace(/\s+/g, ' ');
     assert.match(report, /Leftovers: `git worktree list`\. The run's leftovers are the linked worktrees whose `\.agent-scope` holds a `run:` line/);
-    assert.match(report, /give its worktree, its local branch, its remote branch and the commits that branch holds beyond the night branch \(`git fetch <remote> <night>`, then `git log --oneline <remote>\/<night>\.\.<branch>`; a range git cannot read counts as holding commits\)/);
+    assert.match(report, /give its worktree, its local branch, its remote branch and the commits each tip holds beyond the night branch \(`git fetch <remote> <night> <branch>`, then `git log --oneline <remote>\/<night>\.\.<branch>` and `<remote>\/<night>\.\.<remote>\/<branch>`; a range git cannot read counts as holding commits\)/);
     assert.match(report, /Advise queueing it again under a new id/);
-    assert.match(report, /when the branch holds commits, keep them first under another name\. Fetch it \(`git fetch <remote> <branch>`\) and keep each tip that exists, the local one as `<new name>` and, when it differs, `<remote>\/<branch>` as `<new name>-remote` \(`git branch`, then `git push <remote> <name>:<name>` for each\); a tip that cannot be read or kept stops the clean-up\. Only then delete the worktree \(uncommitted changes in `git -C <worktree> status --porcelain` go to the user first; never `--force`\)/);
+    assert.match(report, /keep first each tip that holds commits, the local one as `<new name>` and the remote one, when it differs, as `<new name>-remote` \(`git branch`, then `git push <remote> <name>:<name>` for each\); a tip that cannot be read or kept stops the clean-up\. Only then delete the worktree \(uncommitted changes in `git -C <worktree> status --porcelain` go to the user first; never `--force`\)/);
     assert.match(report, /`git push <remote> --delete <branch>` also closes its PR/);
     // The check comes before the set, so the reason can name the branch that holds the only copy.
     const defer = night.slice(night.indexOf('5. Defer.'));

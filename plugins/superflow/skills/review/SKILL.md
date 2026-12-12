@@ -37,7 +37,9 @@ This skill reviews only. It never edits, commits or pushes code.
   The reviewer needs them for the red-to-green check.
 - Spec: the path given, or the one linked in the PR body, or the task brief. None: review against the
   PR description and say so.
-- Risk, in that worktree: `node "${CLAUDE_PLUGIN_ROOT}/scripts/risk.mjs" --base <base> --json`.
+- Risk, in that worktree: `node "${CLAUDE_PLUGIN_ROOT}/scripts/risk.mjs" --base <base> --json`. A
+  worktree without `.claude/workflow.json` (the config is not committed) would classify with the
+  defaults: take `touchesRisk` as true instead, and say so.
 - Tier: given, or from the PR body, or classify with the triage rules (risk means at least T2).
 - Project rules: paths of `CLAUDE.md`, `AGENTS.md`, `docs.done`, conventions docs, and the
   `guard.generated` and `guard.immutableOnceMerged` globs.
