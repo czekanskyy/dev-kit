@@ -27,6 +27,7 @@
 //   pathgit       put a git program that fails in the first PATH folder
 //   chmod         make src/a.js read-only (Windows) or executable (POSIX)
 //   hardlink      hard-link FAKE_CLI_FILE in its working directory to the path FAKE_CLI_TEXT
+//   gitin         run git with the JSON arguments FAKE_CLI_TEXT in the folder FAKE_CLI_FILE
 //   writefile     write FAKE_CLI_TEXT to FAKE_CLI_FILE in its working directory
 //   swapdir       replace src/ with a link to an identical copy in <marker dir>/kept-src
 //   cwdgit        copy node into its working directory as git(.exe)
@@ -177,6 +178,10 @@ if (mode === 'pathgit') {
 }
 if (mode === 'chmod') fs.chmodSync(path.join(process.cwd(), 'src', 'a.js'), process.platform === 'win32' ? 0o444 : 0o755);
 if (mode === 'hardlink') fs.linkSync(path.join(process.cwd(), process.env.FAKE_CLI_FILE), process.env.FAKE_CLI_TEXT);
+if (mode === 'gitin') {
+  // git elsewhere in the repository meanwhile: the arguments FAKE_CLI_TEXT (JSON) in the folder FAKE_CLI_FILE.
+  execFileSync('git', ['-C', path.resolve(process.cwd(), process.env.FAKE_CLI_FILE), ...JSON.parse(process.env.FAKE_CLI_TEXT)], { stdio: 'ignore' });
+}
 if (mode === 'writefile') {
   // Opened r+ and cut: Git for Windows marks a .git file hidden, which a plain write refuses.
   const file = path.resolve(process.cwd(), process.env.FAKE_CLI_FILE);

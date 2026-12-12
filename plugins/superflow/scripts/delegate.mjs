@@ -18,15 +18,16 @@
 // with the request (the diff and the spec, or the plan or decision file) in a temporary file, so a
 // write lands outside this checkout.
 // Before and after the call: the git files (the repository's config, config.worktree, hooks and
-// info, those of each submodule's git folder, the files a config includes, the worktree links,
-// every global, system and included config) are read from disk before any git runs; then the
-// working trees, from git's lists (index, untracked, ignored) and each file's content on disk
-// (inside an untracked repository or a submodule too, with its `.git` file and the config,
-// includes, hooks and info of its git folder; inside an ignored folder, each file's size,
-// modification time and id), links as links, with no status or diff, so no driver of a config runs.
-// git is found on PATH once, before the CLI, and every call has fsmonitor, hooks and replace refs
-// off. A CLI that changed one fails the call, the files are named and the opinion dropped. Once
-// Grok ran, its worktree goes without git.
+// info/attributes, those of each submodule's git folder, the links and config.worktree of every
+// worktree, the files a config includes, every global, system and included config) are read from
+// disk before any git runs; then the working trees, from git's lists (index, untracked, ignored)
+// and each file's content on disk (inside an untracked repository or a submodule too, with its
+// `.git` file and the config, includes, hooks and info/attributes of its git folder and its
+// submodules'; inside an ignored folder, each file's size, modification time and id), links as
+// links, with no status or diff, so no driver of a config runs. git is found on PATH once, before
+// the CLI, and every call has fsmonitor, hooks and replace refs off. A CLI that changed one fails
+// the call, the files are named and the opinion dropped. Once Grok ran, its worktree goes without
+// git.
 // Exit codes: 0 opinion printed, 3 the CLI is unavailable (a `<CLI>_UNAVAILABLE: <why>` line; the
 // caller goes on single-family), 1 bad usage, an error, or a changed tree.
 import { execFileSync, spawnSync } from 'node:child_process';
@@ -244,21 +245,36 @@ function gitFiles(places) {
       const abs = path.join(gitDir, f);
       state.set(key(abs), f === 'config.worktree' ? configHash(abs) : hashOf(abs));
     }
-    // The repository's git folder, and each submodule's (modules/<name>, nested ones too).
-    for (const dir of [common, ...moduleDirs(path.join(common, 'modules'))]) gitDirFiles(dir, key, state);
+    // The repository's git folder, and each submodule's: under modules/ of the repository and of this
+    // checkout's own git folder (where a linked worktree keeps its submodules), nested ones too.
+    const dirs = new Set([common, ...moduleDirs(path.join(common, 'modules')), ...moduleDirs(path.join(gitDir, 'modules'))]);
+    for (const dir of dirs) gitDirFiles(dir, key, state);
+    // Every worktree's links and config.worktree (a worktree added or removed meanwhile: gitFilesChanged).
+    let ids = [];
+    try {
+      ids = fs.readdirSync(path.join(common, 'worktrees'));
+    } catch {
+      // no linked worktree
+    }
+    for (const id of ids) {
+      const dir = path.join(common, 'worktrees', id);
+      configWithIncludes(path.join(dir, 'config.worktree'), key, state);
+      for (const f of ['commondir', 'gitdir']) state.set(key(path.join(dir, f)), hashOf(path.join(dir, f)));
+    }
   }
   return state;
 }
 
 /**
  * The files of one git folder that git takes a command from, by content, into state under key():
- * config and config.worktree with every file they include, commondir and gitdir, and every file
- * below hooks/ and info/ (a link as the link).
+ * config and config.worktree with every file they include, commondir, gitdir, info/attributes (it can
+ * point a file at a filter; git writes the rest of info/ itself, as `info/refs` on a gc), and every
+ * file below hooks/ (a link as the link).
  */
 function gitDirFiles(dir, key, state) {
   for (const f of ['config', 'config.worktree']) configWithIncludes(path.join(dir, f), key, state);
-  for (const f of ['commondir', 'gitdir']) state.set(key(path.join(dir, f)), hashOf(path.join(dir, f)));
-  for (const d of ['hooks', 'info']) filesBelow(path.join(dir, d), key, state);
+  for (const f of ['commondir', 'gitdir', path.join('info', 'attributes')]) state.set(key(path.join(dir, f)), hashOf(path.join(dir, f)));
+  filesBelow(path.join(dir, 'hooks'), key, state);
 }
 
 /** Every file below dir by content and permission bits, a link as the link; the folder itself when empty or missing. */
@@ -332,7 +348,9 @@ function moduleDirs(base, out = []) {
 
 /** The keys that differ between two gitFiles results. */
 function gitFilesChanged(before, after) {
-  return [...new Set([...before.keys(), ...after.keys()])].filter((k) => before.get(k) !== after.get(k));
+  // A linked worktree another session adds or removes meanwhile changes no file this checkout reads.
+  const passing = (k) => k.startsWith('.git/worktrees/') && !(before.has(k) && after.has(k));
+  return [...new Set([...before.keys(), ...after.keys()])].filter((k) => before.get(k) !== after.get(k) && !passing(k));
 }
 
 const GIT_FILES = "the repository's git files (no git ran after that)";
@@ -390,10 +408,12 @@ export function treeState(root, skip = []) {
 }
 
 /**
- * Records each file below the folder rel (ending in /) by its content, or (content false) by its size,
- * modification time, file id and permission bits (not the change time: a package store that
- * hard-links the same file changes it), a link as a link, following none. Left out: `.git` entries (a nested repository's own data), another
- * checkout of this repository (its .git file points into .git/worktrees), and the skip folders.
+ * Records each file below the folder rel (ending in /) by its content, or (content false) by its
+ * size, modification time, file id and permission bits (not the change time: a package store that
+ * hard-links the same file changes it), a link as a link, following none. A nested repository's
+ * `.git` file or folder: the command files of its git folder (nestedGitDir), not its refs, index,
+ * objects or logs. Left out: another checkout of this repository (its .git file points at a folder
+ * of .git/worktrees; that file alone is recorded) and the skip folders.
  */
 function walk(root, rel, entries, { common, skip, content }) {
   const dir = path.join(root, rel);
@@ -402,9 +422,11 @@ function walk(root, rel, entries, { common, skip, content }) {
   const gitfile = path.join(dir, '.git');
   try {
     const target = /^gitdir:\s*(.+?)\s*$/m.exec(fs.readFileSync(gitfile, 'utf8'))?.[1];
-    if (target && inside(worktrees, path.resolve(dir, target))) {
-      // Another checkout of this repository: its files are left out, but not its .git file.
-      entries.set(`${rel}.git`, `file ${hashOf(gitfile)}`);
+    const gitDir = target && path.resolve(dir, target);
+    if (gitDir && inside(worktrees, gitDir) && !path.relative(worktrees, gitDir).includes(path.sep)) {
+      // Another checkout of this repository: its files are left out, but not its .git file (one
+      // another session adds or removes meanwhile is no change: treeChanges).
+      entries.set(`${rel}.git`, `checkout ${hashOf(gitfile)}`);
       return;
     }
   } catch {
@@ -450,6 +472,7 @@ function nestedGitDir(root, gitDir, entries) {
   const key = (abs) => (inside(root, abs) ? path.relative(root, abs) : abs).replace(/\\/g, '/');
   const state = new Map();
   gitDirFiles(gitDir, key, state);
+  for (const dir of moduleDirs(path.join(gitDir, 'modules'))) gitDirFiles(dir, key, state);
   try {
     gitDirFiles(path.resolve(gitDir, fs.readFileSync(path.join(gitDir, 'commondir'), 'utf8').trim()), key, state);
   } catch {
@@ -478,7 +501,11 @@ function linkOf(abs) {
 
 /** The paths that differ between two treeState results (and HEAD, when it moved). */
 export function treeChanges(before, after) {
-  const changed = [...new Set([...before.entries.keys(), ...after.entries.keys()])].filter((k) => before.entries.get(k) !== after.entries.get(k));
+  const b = before.entries;
+  const a = after.entries;
+  // Another checkout's .git file that came or went meanwhile: another session's worktree.
+  const passing = (k) => !(b.has(k) && a.has(k)) && (b.get(k) ?? a.get(k)).startsWith('checkout ');
+  const changed = [...new Set([...b.keys(), ...a.keys()])].filter((k) => b.get(k) !== a.get(k) && !passing(k));
   if (before.head !== after.head) changed.push(`HEAD (${before.head.slice(0, 12) || 'none'} to ${after.head.slice(0, 12) || 'none'})`);
   return changed;
 }

@@ -461,6 +461,15 @@ describe('Grok (a temporary detached worktree, read-only flags, the tree checked
       const r = delegate(dir, ['diff', '--base', 'base'], { mode: 'writefile', env: { FAKE_CLI_FILE: file, FAKE_CLI_TEXT: text } });
       assert.equal(r.status, status, `${file}: ${r.out}`);
     }
+    for (const [where, args] of [
+      ['.', ['worktree', 'add', '-q', '--detach', '.claude/worktrees/w2', 'HEAD']],
+      ['.', ['worktree', 'remove', '--force', '.claude/worktrees/w2']],
+      ['vendor/lib', ['update-server-info']],
+      ['vendor/lib', ['config', 'branch.x.remote', 'origin']],
+    ]) {
+      const r = delegate(dir, ['diff', '--base', 'base'], { mode: 'gitin', env: { FAKE_CLI_FILE: where, FAKE_CLI_TEXT: JSON.stringify(args) } });
+      assert.equal(r.status, 0, `git ${args.join(' ')} in ${where}: ${r.out}`);
+    }
     const linked = delegate(dir, ['diff', '--base', 'base'], {
       mode: 'hardlink',
       env: { FAKE_CLI_FILE: 'node_modules/pkg/index.js', FAKE_CLI_TEXT: path.join(store, 'index.js') },
@@ -490,6 +499,9 @@ describe('Grok (a temporary detached worktree, read-only flags, the tree checked
     git(dir, '-c', 'protocol.file.allow=always', 'submodule', '-q', 'add', subRepo.replace(/\\/g, '/'), 'sub');
     git(dir, 'commit', '-q', '-m', 'add sub');
     git(dir, 'worktree', 'add', '-q', '--detach', '.claude/worktrees/w1', 'HEAD');
+    // A submodule's git folder inside the nested repository's own .git/modules.
+    write(nested, '.git/modules/s/HEAD', 'ref: refs/heads/main\n');
+    write(nested, '.git/modules/s/config', '[core]\n\tbare = false\n');
     const quiet = delegate(dir, ['diff', '--base', 'base']);
     assert.equal(quiet.status, 0, `unchanged, they raise nothing: ${quiet.out}`);
     const other = fs.readFileSync(path.join(dir, '.claude', 'worktrees', 'w1', '.git'), 'utf8');
@@ -497,8 +509,13 @@ describe('Grok (a temporary detached worktree, read-only flags, the tree checked
     for (const [file, text] of [
       ['sub/.git', 'gitdir: ../elsewhere\n'],
       ['vendor/lib/.git/config', planted],
+      ['vendor/lib/.git/config.worktree', planted],
+      ['vendor/lib/.git/info/attributes', '*.txt filter=planted\n'],
       ['vendor/lib/.git/hooks/pre-commit', '#!/bin/sh\nexit 0\n'],
+      ['vendor/lib/.git/modules/s/config', planted],
+      ['vendor/lib/.git/commondir', '../elsewhere\n'],
       ['.git/modules/sub/config', planted],
+      ['.git/worktrees/w1/commondir', '../../elsewhere\n'],
       ['.claude/worktrees/w1/.git', other.replace(/w1(\s*)$/, 'w2$1')],
     ]) {
       const r = delegate(dir, ['diff', '--base', 'base'], { mode: 'writefile', env: { FAKE_CLI_FILE: file, FAKE_CLI_TEXT: text } });
@@ -548,6 +565,30 @@ describe('Grok (a temporary detached worktree, read-only flags, the tree checked
       [path.join(ext, '.git', 'worktrees', 'wt', 'config.worktree'), path.join(ext, '.git', 'worktrees', 'wt', 'config.worktree').replace(/\\/g, '/')],
     ]) {
       const r = delegate(dir, ['diff', '--base', 'base'], { mode: 'writefile', env: { FAKE_CLI_FILE: file, FAKE_CLI_TEXT: planted } });
+      assert.equal(r.status, 1, `${name}: ${r.out}`);
+      assert.ok(r.out.includes(name), `${name} is named: ${r.out}`);
+    }
+  });
+
+  test('in a linked worktree, a write in its submodule or in the submodule\'s git folder under .git/worktrees fails the call', () => {
+    const dir = repo();
+    const subRepo = initRepo('superflow-sub-');
+    write(subRepo, 'f.txt', 'f\n');
+    git(subRepo, 'add', '.');
+    git(subRepo, 'commit', '-q', '-m', 'sub');
+    git(dir, '-c', 'protocol.file.allow=always', 'submodule', '-q', 'add', subRepo.replace(/\\/g, '/'), 'sub');
+    git(dir, 'commit', '-q', '-m', 'add sub');
+    const w1 = path.join(tmp('superflow-linked-'), 'w1');
+    git(dir, 'worktree', 'add', '-q', '--detach', w1, 'HEAD');
+    git(w1, '-c', 'protocol.file.allow=always', 'submodule', '-q', 'update', '--init');
+    const common = path.resolve(dir, git(dir, 'rev-parse', '--git-common-dir').trim());
+    const quiet = delegate(w1, ['diff', '--base', 'base']);
+    assert.equal(quiet.status, 0, quiet.out);
+    for (const [file, name] of [
+      [path.join(common, 'worktrees', 'w1', 'modules', 'sub', 'config'), '.git/worktrees/w1/modules/sub/config'],
+      ['sub/f.txt', 'sub/f.txt'],
+    ]) {
+      const r = delegate(w1, ['diff', '--base', 'base'], { mode: 'writefile', env: { FAKE_CLI_FILE: file, FAKE_CLI_TEXT: '[core]\n\tfsmonitor = planted\n' } });
       assert.equal(r.status, 1, `${name}: ${r.out}`);
       assert.ok(r.out.includes(name), `${name} is named: ${r.out}`);
     }
