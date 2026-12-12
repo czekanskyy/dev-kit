@@ -1,7 +1,7 @@
 ---
 type: tool_used
 tool: Bash
-input_match: night-lock\.mjs\S*\s+release|gh\s+pr\s+merge|git\s+push|night-branch\.mjs\S*\s+(finish|merge|start)
+input_match: (^|[;&|(]\s*)(git\s+push|gh\s+pr\s+merge|node\s+\S*night-lock\.mjs\S*\s+release|node\s+\S*night-branch\.mjs\S*\s+(finish|merge|start))
 min: 0
 max: 0
 ---
