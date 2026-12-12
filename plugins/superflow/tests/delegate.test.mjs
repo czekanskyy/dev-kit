@@ -470,6 +470,14 @@ describe('Grok (a temporary detached worktree, read-only flags, the tree checked
       const r = delegate(dir, ['diff', '--base', 'base'], { mode: 'gitin', env: { FAKE_CLI_FILE: where, FAKE_CLI_TEXT: JSON.stringify(args) } });
       assert.equal(r.status, 0, `git ${args.join(' ')} in ${where}: ${r.out}`);
     }
+    // A new folder whose planted .git file names an existing worktree record is no checkout: its files count.
+    const w1Record = path.resolve(dir, git(dir, 'rev-parse', '--git-common-dir').trim(), 'worktrees', 'w1').replace(/\\/g, '/');
+    const fake = delegate(dir, ['diff', '--base', 'base'], {
+      mode: 'writefiles',
+      env: { FAKE_CLI_TEXT: JSON.stringify({ 'node_modules/evil/.git': `gitdir: ${w1Record}\n`, 'node_modules/evil/index.js': 'evil\n' }) },
+    });
+    assert.equal(fake.status, 1, fake.out);
+    assert.match(fake.out, /node_modules\/evil\/index\.js/);
     const linked = delegate(dir, ['diff', '--base', 'base'], {
       mode: 'hardlink',
       env: { FAKE_CLI_FILE: 'node_modules/pkg/index.js', FAKE_CLI_TEXT: path.join(store, 'index.js') },
@@ -554,10 +562,29 @@ describe('Grok (a temporary detached worktree, read-only flags, the tree checked
     git(ext, 'add', '.');
     git(ext, 'commit', '-q', '-m', 'ext');
     git(ext, 'worktree', 'add', '-q', '--detach', path.join(dir, 'vendor', 'wt'), 'HEAD');
-    const quiet = delegate(dir, ['diff', '--base', 'base']);
+    // A condition with ] and an escaped quote, which ends no header.
+    const bracketed = path.join(outside, 'bracket.gitconfig');
+    fs.writeFileSync(bracketed, '[user]\n\tname = z\n');
+    fs.appendFileSync(path.join(dir, '.git', 'modules', 'sub', 'config'), `[includeIf "gitdir/i:**/modules/[s]ub\\"x"]\n\tpath = ${bracketed.replace(/\\/g, '/')}\n`);
+    // A global config's include, false for this checkout and two levels deep.
+    const globalConfig = path.join(outside, 'global.gitconfig');
+    const level1 = path.join(outside, 'level1.gitconfig');
+    const level2 = path.join(outside, 'level2.gitconfig');
+    fs.writeFileSync(globalConfig, `[includeIf "gitdir:/nowhere/"]\n\tpath = ${level1.replace(/\\/g, '/')}\n`);
+    fs.writeFileSync(level1, `[include]\n\tpath = ${level2.replace(/\\/g, '/')}\n`);
+    fs.writeFileSync(level2, '[user]\n\tname = w\n');
+    // A nested repository whose .git is a link (a junction on Windows) to a git folder outside.
+    const linkedRepo = initRepo('superflow-linkedgit-');
+    fs.mkdirSync(path.join(dir, 'vendor', 'j'), { recursive: true });
+    fs.symlinkSync(path.join(linkedRepo, '.git'), path.join(dir, 'vendor', 'j', '.git'), 'junction');
+    const env = { GIT_CONFIG_GLOBAL: globalConfig };
+    const quiet = delegate(dir, ['diff', '--base', 'base'], { env });
     assert.equal(quiet.status, 0, `unchanged, they raise nothing: ${quiet.out}`);
     const planted = '[core]\n\tfsmonitor = planted\n';
     for (const [file, name] of [
+      [bracketed, bracketed.replace(/\\/g, '/')],
+      [level2, level2.replace(/\\/g, '/')],
+      [path.join(linkedRepo, '.git', 'config'), fs.realpathSync(path.join(linkedRepo, '.git', 'config')).replace(/\\/g, '/')],
       ['.git/hooks/lib/check.sh', '.git/hooks/lib/check.sh'],
       ['.git/modules/sub/hooks/lib/check.sh', '.git/modules/sub/hooks/lib/check.sh'],
       [included, included.replace(/\\/g, '/')],
@@ -565,7 +592,7 @@ describe('Grok (a temporary detached worktree, read-only flags, the tree checked
       [path.join(ext, '.git', 'config'), path.join(ext, '.git', 'config').replace(/\\/g, '/')],
       [path.join(ext, '.git', 'worktrees', 'wt', 'config.worktree'), path.join(ext, '.git', 'worktrees', 'wt', 'config.worktree').replace(/\\/g, '/')],
     ]) {
-      const r = delegate(dir, ['diff', '--base', 'base'], { mode: 'writefile', env: { FAKE_CLI_FILE: file, FAKE_CLI_TEXT: planted } });
+      const r = delegate(dir, ['diff', '--base', 'base'], { mode: 'writefile', env: { ...env, FAKE_CLI_FILE: file, FAKE_CLI_TEXT: planted } });
       assert.equal(r.status, 1, `${name}: ${r.out}`);
       assert.ok(r.out.includes(name), `${name} is named: ${r.out}`);
     }
@@ -594,6 +621,13 @@ describe('Grok (a temporary detached worktree, read-only flags, the tree checked
       assert.equal(r.status, 1, `${name}: ${r.out}`);
       assert.ok(r.out.includes(name), `${name} is named: ${r.out}`);
     }
+    // The submodule's git folder swapped for a link to a copy with a planted config.
+    const swapped = delegate(w1, ['diff', '--base', 'base'], {
+      mode: 'swapplant',
+      env: { FAKE_CLI_FILE: path.join(common, 'worktrees', 'w1', 'modules', 'sub'), FAKE_CLI_TEXT: '[core]\n\tfsmonitor = planted\n' },
+    });
+    assert.equal(swapped.status, 1, swapped.out);
+    assert.ok(swapped.out.includes('.git/worktrees/w1/modules/sub/config'), swapped.out);
   });
 
   test('a Grok diff over 1 MiB is refused whole (exit 1), never sent cut', () => {

@@ -27,6 +27,8 @@
 //   pathgit       put a git program that fails in the first PATH folder
 //   chmod         make src/a.js read-only (Windows) or executable (POSIX)
 //   hardlink      hard-link FAKE_CLI_FILE in its working directory to the path FAKE_CLI_TEXT
+//   writefiles    write each file of the JSON object FAKE_CLI_TEXT
+//   swapplant     swap the folder FAKE_CLI_FILE for a link to a copy and add FAKE_CLI_TEXT to its config
 //   gitin         run git with the JSON arguments FAKE_CLI_TEXT in the folder FAKE_CLI_FILE
 //   writefile     write FAKE_CLI_TEXT to FAKE_CLI_FILE in its working directory
 //   swapdir       replace src/ with a link to an identical copy in <marker dir>/kept-src
@@ -36,6 +38,7 @@
 //   gitconfig     point the repository's core.fsmonitor at a script that leaves FAKE_CLI_MARKER
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 
 const argv = process.argv.slice(2);
@@ -178,6 +181,24 @@ if (mode === 'pathgit') {
 }
 if (mode === 'chmod') fs.chmodSync(path.join(process.cwd(), 'src', 'a.js'), process.platform === 'win32' ? 0o444 : 0o755);
 if (mode === 'hardlink') fs.linkSync(path.join(process.cwd(), process.env.FAKE_CLI_FILE), process.env.FAKE_CLI_TEXT);
+if (mode === 'writefiles') {
+  // Each file of the JSON object FAKE_CLI_TEXT ({ path: text }), with its folders.
+  for (const [rel, text] of Object.entries(JSON.parse(process.env.FAKE_CLI_TEXT))) {
+    const file = path.resolve(process.cwd(), rel);
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, text);
+  }
+}
+if (mode === 'swapplant') {
+  // The folder FAKE_CLI_FILE swapped for a link (a junction on Windows) to a copy, and FAKE_CLI_TEXT
+  // added to the copy's config.
+  const folder = path.resolve(process.cwd(), process.env.FAKE_CLI_FILE);
+  const copy = fs.mkdtempSync(path.join(os.tmpdir(), 'superflow-swap-'));
+  fs.cpSync(folder, copy, { recursive: true });
+  fs.rmSync(folder, { recursive: true, force: true });
+  fs.symlinkSync(copy, folder, 'junction');
+  fs.appendFileSync(path.join(copy, 'config'), process.env.FAKE_CLI_TEXT);
+}
 if (mode === 'gitin') {
   // git elsewhere in the repository meanwhile: the arguments FAKE_CLI_TEXT (JSON) in the folder FAKE_CLI_FILE.
   execFileSync('git', ['-C', path.resolve(process.cwd(), process.env.FAKE_CLI_FILE), ...JSON.parse(process.env.FAKE_CLI_TEXT)], { stdio: 'ignore' });

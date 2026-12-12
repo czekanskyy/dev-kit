@@ -151,7 +151,7 @@ function hashOf(abs) {
 }
 
 /** A section header at the start of a line (a key may follow it on the same line). */
-const HEADER = /^\s*\[[^\]]*\]/;
+const HEADER = /^\s*\[(?:[^\]"]|"(?:[^"\\]|\\.)*")*\]/;
 /** A branch section header: `[branch "name"]`, or the old `[branch.name]`. */
 const BRANCH_HEADER = /^\s*\[\s*branch(?:\s+"[^"\\\]]*"|\.[^\]\s]*)\s*\]$/i;
 /** A branch key that runs nothing: git elsewhere in the repository writes them. */
@@ -228,10 +228,10 @@ function gitPaths(root, name = '') {
 }
 
 /**
- * The files git reads its commands from, for each checkout: its `.git` file or folder, the links of a
- * linked worktree (commondir, gitdir, config.worktree), the repository's config, config.worktree,
- * hooks and info files, and every other config file of configFiles. Read from disk alone, so a
- * driver planted there runs nothing.
+ * The files git reads its commands from, for each checkout: its `.git` file or folder, the links of
+ * every worktree (commondir, gitdir, config.worktree), the command files of the repository's git
+ * folder and of each submodule's (gitDirFiles), and every config file of configFiles with the files
+ * it includes. Read from disk alone, so a driver planted there runs nothing.
  */
 function gitFiles(places) {
   const state = new Map();
@@ -239,7 +239,7 @@ function gitFiles(places) {
     // One name per file: under .git/ in the repository's git folder, relative in the checkout, else absolute.
     const key = (abs) =>
       (inside(common, abs) ? `.git/${path.relative(common, abs)}` : inside(root, abs) ? path.relative(root, abs) : abs).replace(/\\/g, '/');
-    for (const abs of configs) state.set(key(abs), configHash(abs));
+    for (const abs of configs) configWithIncludes(abs, key, state);
     state.set(name ? `${name}/.git` : '.git', hashOf(path.join(root, '.git')));
     for (const f of ['commondir', 'gitdir', 'config.worktree']) {
       const abs = path.join(gitDir, f);
@@ -359,7 +359,7 @@ function configWithIncludes(file, key, state, seen = new Set()) {
 }
 
 /** The git folders of submodules below base (a folder with a HEAD file), nested ones too. */
-function moduleDirs(base, out = []) {
+function moduleDirs(base, out = [], seen = new Set()) {
   let names = [];
   try {
     names = fs.readdirSync(base, { withFileTypes: true });
@@ -367,12 +367,16 @@ function moduleDirs(base, out = []) {
     return out;
   }
   for (const d of names) {
-    if (!d.isDirectory()) continue;
     const dir = path.join(base, d.name);
+    // A linked folder (a junction on Windows) is followed: what git reads there is what counts.
+    if (!(d.isDirectory() || (d.isSymbolicLink() && fs.statSync(dir, { throwIfNoEntry: false })?.isDirectory()))) continue;
+    const real = fs.realpathSync(dir);
+    if (seen.has(real)) continue;
+    seen.add(real);
     if (fs.existsSync(path.join(dir, 'HEAD'))) {
       out.push(dir);
-      moduleDirs(path.join(dir, 'modules'), out);
-    } else moduleDirs(dir, out);
+      moduleDirs(path.join(dir, 'modules'), out, seen);
+    } else moduleDirs(dir, out, seen);
   }
   return out;
 }
@@ -458,7 +462,7 @@ function walk(root, rel, entries, { common, skip, content }) {
   try {
     const target = /^gitdir:\s*(.+?)\s*$/m.exec(fs.readFileSync(gitfile, 'utf8'))?.[1];
     const gitDir = target && path.resolve(dir, target);
-    if (gitDir && inside(worktrees, gitDir) && !path.relative(worktrees, gitDir).includes(path.sep)) {
+    if (gitDir && inside(worktrees, gitDir) && !path.relative(worktrees, gitDir).includes(path.sep) && pointsBack(gitDir, gitfile)) {
       // Another checkout of this repository: its files are left out, but not its .git file (one
       // another session adds or removes meanwhile is no change: treeChanges).
       entries.set(`${rel}.git`, `checkout ${hashOf(gitfile)}`);
@@ -478,7 +482,11 @@ function walk(root, rel, entries, { common, skip, content }) {
     const abs = path.join(root, r);
     try {
       const st = fs.lstatSync(abs, { bigint: true });
-      if (st.isSymbolicLink()) entries.set(r, linkOf(abs) ?? 'link');
+      if (st.isSymbolicLink()) {
+        entries.set(r, linkOf(abs) ?? 'link');
+        // A nested .git that is a link: the git folder it reaches is read as well.
+        if (name === '.git' && fs.statSync(abs, { throwIfNoEntry: false })?.isDirectory()) nestedGitDir(root, fs.realpathSync(abs), entries);
+      }
       else if (name === '.git' && st.isDirectory()) {
         // A nested repository's git folder: only the files git takes a command from, by content.
         // Its refs, index, objects and logs change under a fetch or a status and are left out.
@@ -499,6 +507,16 @@ function walk(root, rel, entries, { common, skip, content }) {
     } catch {
       entries.set(r, 'missing');
     }
+  }
+}
+
+/** True when the worktree record gitDir names gitfile as its checkout's .git file (a real worktree, not a planted .git file). */
+function pointsBack(gitDir, gitfile) {
+  try {
+    const named = path.resolve(gitDir, fs.readFileSync(path.join(gitDir, 'gitdir'), 'utf8').trim());
+    return fs.realpathSync(named) === fs.realpathSync(gitfile);
+  } catch {
+    return false;
   }
 }
 
