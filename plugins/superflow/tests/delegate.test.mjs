@@ -540,13 +540,14 @@ describe('Grok (a temporary detached worktree, read-only flags, the tree checked
     const outside = tmp('superflow-include-');
     const included = path.join(outside, 'sub.gitconfig');
     fs.writeFileSync(included, '[user]\n\tname = x\n');
-    git(path.join(dir, 'sub'), 'config', 'include.path', included.replace(/\\/g, '/'));
+    // Written as git reads them: a quoted path with a comment, and a path on the header line.
+    fs.appendFileSync(path.join(dir, '.git', 'modules', 'sub', 'config'), `[include]\n\tpath = "${included.replace(/\\/g, '/')}" # shared\n`);
     const nested = path.join(dir, 'vendor', 'lib');
     fs.mkdirSync(nested, { recursive: true });
     git(nested, 'init', '-q');
     const nestedIncluded = path.join(outside, 'lib.gitconfig');
     fs.writeFileSync(nestedIncluded, '[user]\n\tname = y\n');
-    git(nested, 'config', 'includeIf.gitdir:/.path', nestedIncluded.replace(/\\/g, '/'));
+    fs.appendFileSync(path.join(nested, '.git', 'config'), `[IncludeIf "gitdir:/"] path = ${nestedIncluded.replace(/\\/g, '/')} ; lib\n`);
     // A linked worktree of a repository outside, inside this tree: its git folder lies outside.
     const ext = initRepo('superflow-ext-');
     write(ext, 'e.txt', 'e\n');
@@ -586,6 +587,7 @@ describe('Grok (a temporary detached worktree, read-only flags, the tree checked
     assert.equal(quiet.status, 0, quiet.out);
     for (const [file, name] of [
       [path.join(common, 'worktrees', 'w1', 'modules', 'sub', 'config'), '.git/worktrees/w1/modules/sub/config'],
+      [path.join(common, 'worktrees', 'w1', 'modules', 'sub', 'hooks', 'pre-commit'), '.git/worktrees/w1/modules/sub/hooks/pre-commit'],
       ['sub/f.txt', 'sub/f.txt'],
     ]) {
       const r = delegate(w1, ['diff', '--base', 'base'], { mode: 'writefile', env: { FAKE_CLI_FILE: file, FAKE_CLI_TEXT: '[core]\n\tfsmonitor = planted\n' } });

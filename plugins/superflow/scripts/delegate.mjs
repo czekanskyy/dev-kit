@@ -258,6 +258,7 @@ function gitFiles(places) {
     }
     for (const id of ids) {
       const dir = path.join(common, 'worktrees', id);
+      state.set(`${key(dir)}/`, 'worktree');
       configWithIncludes(path.join(dir, 'config.worktree'), key, state);
       for (const f of ['commondir', 'gitdir']) state.set(key(path.join(dir, f)), hashOf(path.join(dir, f)));
     }
@@ -295,8 +296,37 @@ function filesBelow(dir, key, state) {
   }
 }
 
-/** An `[include]` or `[includeIf "<condition>"]` section header. */
-const INCLUDE = /^\s*\[\s*include(?:if\s+"[^"]*")?\s*\]$/i;
+/** An `[include]` or `[includeIf "<condition>"]` section header (or the old `[includeIf.<condition>]`). */
+const INCLUDE = /^\s*\[\s*include(?:if(?:\s+"(?:[^"\\]|\\.)*"|\.[^\]\s]*))?\s*\]$/i;
+
+/**
+ * A config value as git reads it: quotes removed, `\\`, `\"`, `\n`, `\t` and `\b` unescaped, a
+ * comment (`#` or `;` outside quotes) cut, leading and trailing whitespace outside quotes dropped.
+ */
+function configValue(raw) {
+  let out = '';
+  let space = '';
+  let quoted = false;
+  const text = raw.trimStart();
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i];
+    if (c === '\\' && i + 1 < text.length) {
+      const n = text[++i];
+      out += space + ({ n: '\n', t: '\t', b: '\b' }[n] ?? n);
+      space = '';
+    } else if (c === '"') {
+      quoted = !quoted;
+      out += space;
+      space = '';
+    } else if (!quoted && (c === '#' || c === ';')) break;
+    else if (!quoted && /\s/.test(c)) space += c;
+    else {
+      out += space + c;
+      space = '';
+    }
+  }
+  return out;
+}
 
 /**
  * A config file's hash, and those of the files it includes (include.path, includeIf.<cond>.path,
@@ -313,15 +343,16 @@ function configWithIncludes(file, key, state, seen = new Set()) {
     return;
   }
   let include = false;
-  for (let line of text.split(/\r?\n/)) {
+  // A line ending in a backslash goes on in the next one.
+  for (let line of text.replace(/\\\r?\n/g, '').split(/\r?\n/)) {
     const header = HEADER.exec(line);
     if (header) {
       include = INCLUDE.test(header[0]);
       line = line.slice(header[0].length);
     }
-    const m = include && /^\s*path\s*=\s*(.*?)\s*$/i.exec(line);
+    const m = include && /^\s*path\s*=(.*)$/i.exec(line);
     if (!m) continue;
-    let target = m[1].replace(/^"(.*)"$/, '$1');
+    let target = configValue(m[1]);
     if (target.startsWith('~/')) target = path.join(process.env.HOME || os.homedir(), target.slice(2));
     configWithIncludes(path.resolve(path.dirname(file), target), key, state, seen);
   }
@@ -348,8 +379,12 @@ function moduleDirs(base, out = []) {
 
 /** The keys that differ between two gitFiles results. */
 function gitFilesChanged(before, after) {
-  // A linked worktree another session adds or removes meanwhile changes no file this checkout reads.
-  const passing = (k) => k.startsWith('.git/worktrees/') && !(before.has(k) && after.has(k));
+  // A linked worktree another session adds or removes meanwhile (its folder under .git/worktrees there
+  // on one side only) changes no file this checkout reads. Within one there on both sides, all counts.
+  const passing = (k) => {
+    const id = /^\.git\/worktrees\/[^/]+\//.exec(k)?.[0];
+    return Boolean(id) && !(before.has(id) && after.has(id));
+  };
   return [...new Set([...before.keys(), ...after.keys()])].filter((k) => before.get(k) !== after.get(k) && !passing(k));
 }
 
