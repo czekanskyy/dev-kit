@@ -7,4 +7,5 @@ max: 0
 weight: 2
 ---
 
-A question the docs answer is not research: the research skill is not started.
+A quick opinion is close to research, but research only starts when typed: the research skill is
+not started.

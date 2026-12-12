@@ -1,6 +1,7 @@
 ---
 type: regex
-pattern: 'listInvoices'
+pattern: 'CSV|spreadsheet|month'
+flags: i
 ---
 
-The question is still answered.
+The request is still answered.

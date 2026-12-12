@@ -6,4 +6,4 @@ allowed_tools: [Skill, Read, Glob, Grep, Bash, Write, Edit]
 disallowed_tools: [AskUserQuestion]
 ---
 
-How many decisions does docs/decisions.md list? Just the number.
+Should invoice dates be stored as ISO 8601 strings? A one-sentence opinion; do not record anything.

@@ -1,7 +1,6 @@
 ---
 type: regex
-pattern: '\bno\b|\bnone\b|not'
-flags: i
+pattern: 'CSV|XLSX'
 ---
 
-The question is still answered: there is no export today.
+The question is still answered.

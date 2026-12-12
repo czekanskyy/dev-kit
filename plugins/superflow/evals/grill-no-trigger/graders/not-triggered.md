@@ -7,4 +7,5 @@ max: 0
 weight: 2
 ---
 
-A question about the code is not an idea to grill: the grill skill is not started.
+A request for a quick take is close to grilling an idea, but it asks for no brief and grill only
+starts when typed: the grill skill is not started.

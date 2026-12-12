@@ -1,7 +1,7 @@
 ---
 type: regex
-pattern: '\b2\b|two'
+pattern: 'ISO|8601|yes|no'
 flags: i
 ---
 
-The question is still answered: two decisions.
+The question is still answered.

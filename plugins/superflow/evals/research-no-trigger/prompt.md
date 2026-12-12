@@ -6,4 +6,4 @@ allowed_tools: [Skill, Read, Glob, Grep, Bash, Write, Edit]
 disallowed_tools: [AskUserQuestion]
 ---
 
-What does the docs index say about exports? One sentence.
+From what you already know, CSV or XLSX for a small-shop invoice export? Two sentences, no research.

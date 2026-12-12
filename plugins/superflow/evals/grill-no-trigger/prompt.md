@@ -6,4 +6,4 @@ allowed_tools: [Skill, Read, Glob, Grep, Bash, Write, Edit]
 disallowed_tools: [AskUserQuestion]
 ---
 
-In one sentence, what does src/invoices.mjs export?
+Shop owners want to export their invoices. Give me your quick take in three sentences, without asking me anything.
