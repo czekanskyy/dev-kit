@@ -160,6 +160,43 @@ const BRANCH_HEADER = /^\s*\[\s*branch(?:\s+"[^"\\\]]*"|\.[^\]\s]*)\s*\]$/i;
 const BRANCH_KEY =
   /^\s*(?:remote|merge|pushremote|rebase|description|mergeoptions|vscode-merge-base|gh-merge-base|gk-[\w-]+|github-pr-[\w-]+)\s*=[^\\]*?\s*$/i;
 
+/** True when a config value goes on in the next line: it ends in a backslash outside a comment. */
+function valueContinues(value) {
+  let quoted = false;
+  for (let i = 0; i < value.length; i++) {
+    const c = value[i];
+    if (c === '\\') {
+      if (i + 1 === value.length) return true;
+      i++;
+    } else if (c === '"') quoted = !quoted;
+    else if (!quoted && (c === '#' || c === ';')) return false;
+  }
+  return false;
+}
+
+/**
+ * A config file's lines as git reads them: each with the section header it starts with, if any,
+ * and a key's value joined with the lines it goes on into (a backslash ending it outside a comment,
+ * so a header there is part of the value; a comment ending in one goes on into nothing).
+ */
+function* configLines(text) {
+  const lines = text.split(/\r?\n/);
+  for (let i = 0; i < lines.length; i++) {
+    let line = lines[i];
+    const header = HEADER.exec(line);
+    if (header) line = line.slice(header[0].length);
+    const value = /^\s*[a-z][-a-z0-9]*\s*=(.*)$/i.exec(line)?.[1];
+    if (value !== undefined) {
+      let joined = value;
+      while (valueContinues(joined) && i + 1 < lines.length) {
+        joined += `\n${lines[++i]}`;
+        line += `\n${lines[i]}`;
+      }
+    }
+    yield { header: header?.[0] ?? null, line };
+  }
+}
+
 /**
  * A config file's hash, each line taken with the section it is in, so a header slipped between a
  * section and its keys shows. Left out: branch headers and the branch keys under them (`git push -u`
@@ -175,12 +212,10 @@ function configHash(abs) {
   const hash = createHash('sha256');
   let section = '';
   let branch = false;
-  for (let line of text.split(/\r?\n/)) {
-    const header = HEADER.exec(line);
+  for (let { header, line } of configLines(text)) {
     if (header) {
-      section = header[0].trim();
-      branch = BRANCH_HEADER.test(header[0]);
-      line = line.slice(header[0].length);
+      section = header.trim();
+      branch = BRANCH_HEADER.test(header);
       if (!line.trim()) continue;
     }
     // A blank line means nothing (git ends a file with one, before or after a branch section it adds).
@@ -323,7 +358,8 @@ const INCLUDE = /^\s*\[\s*include(?:if(?:\s+"(?:[^"\\]|\\.)*"|\.[^\]\s]*))?\s*\]
 
 /**
  * A config value as git reads it: quotes removed, `\\`, `\"`, `\n`, `\t` and `\b` unescaped, a
- * comment (`#` or `;` outside quotes) cut, leading and trailing whitespace outside quotes dropped.
+ * backslash ending a line dropped with it, a comment (`#` or `;` outside quotes) cut, leading and
+ * trailing whitespace outside quotes dropped.
  */
 function configValue(raw) {
   let out = '';
@@ -334,6 +370,7 @@ function configValue(raw) {
     const c = text[i];
     if (c === '\\' && i + 1 < text.length) {
       const n = text[++i];
+      if (n === '\n') continue; // the value goes on in the next line
       out += space + ({ n: '\n', t: '\t', b: '\b' }[n] ?? n);
       space = '';
     } else if (c === '"') {
@@ -341,7 +378,7 @@ function configValue(raw) {
       out += space;
       space = '';
     } else if (!quoted && (c === '#' || c === ';')) break;
-    else if (!quoted && /\s/.test(c)) space += c;
+    else if (!quoted && /\s/.test(c)) space += out ? c : '';
     else {
       out += space + c;
       space = '';
@@ -365,14 +402,9 @@ function configWithIncludes(file, key, state, seen = new Set()) {
     return;
   }
   let include = false;
-  // A line ending in a backslash goes on in the next one.
-  for (let line of text.replace(/\\\r?\n/g, '').split(/\r?\n/)) {
-    const header = HEADER.exec(line);
-    if (header) {
-      include = INCLUDE.test(header[0]);
-      line = line.slice(header[0].length);
-    }
-    const m = include && /^\s*path\s*=(.*)$/i.exec(line);
+  for (const { header, line } of configLines(text)) {
+    if (header) include = INCLUDE.test(header);
+    const m = include && /^\s*path\s*=(.*)$/is.exec(line);
     if (!m) continue;
     let target = configValue(m[1]);
     if (target.startsWith('~/')) target = path.join(process.env.HOME || os.homedir(), target.slice(2));

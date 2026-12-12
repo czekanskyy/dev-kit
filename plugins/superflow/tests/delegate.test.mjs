@@ -680,6 +680,31 @@ describe('Grok (a temporary detached worktree, read-only flags, the tree checked
     }
   });
 
+  test('configs are read as git reads them: an include after a comment ending in a backslash counts, a header inside a continued value starts no section', () => {
+    const dir = repo();
+    const nested = path.join(dir, 'vendor', 'lib');
+    fs.mkdirSync(nested, { recursive: true });
+    git(nested, 'init', '-q');
+    const shared = path.join(tmp('superflow-cont-'), 'shared.config');
+    fs.writeFileSync(shared, '[probe]\n\tkey = s\n');
+    fs.appendFileSync(path.join(nested, '.git', 'config'), `[probe]\n\tkey = a # a note \\\n[include]\n\tpath = ${shared.replace(/\\/g, '/')}\n`);
+    // An alias whose value goes on into a line that looks like a branch header.
+    fs.appendFileSync(path.join(dir, '.git', 'config'), '[alias]\n\tx = y\\\n[branch "a"]\n\tdescription = !echo one\n');
+    assert.equal(git(nested, 'config', '--get', 'probe.key').trim(), 's', 'git follows the include');
+    assert.equal(git(dir, 'config', '--get', 'alias.description').trim(), '!echo one', 'git reads description under alias');
+    assert.equal(delegate(dir, ['diff', '--base', 'base']).status, 0);
+    const included = delegate(dir, ['diff', '--base', 'base'], { mode: 'writefile', env: { FAKE_CLI_FILE: shared, FAKE_CLI_TEXT: '[core]\n\tfsmonitor = planted\n' } });
+    assert.equal(included.status, 1, included.out);
+    assert.ok(included.out.includes(shared.replace(/\\/g, '/')), included.out);
+    const config = fs.readFileSync(path.join(dir, '.git', 'config'), 'utf8');
+    const alias = delegate(dir, ['diff', '--base', 'base'], {
+      mode: 'writefile',
+      env: { FAKE_CLI_FILE: path.join(dir, '.git', 'config'), FAKE_CLI_TEXT: config.replace('!echo one', '!echo two') },
+    });
+    assert.equal(alias.status, 1, alias.out);
+    assert.ok(alias.out.includes('.git/config'), alias.out);
+  });
+
   test('a hooks folder or a submodule git folder that is a link, pointed at an identical copy, fails the call', () => {
     const dir = repo();
     const hooks = path.join(dir, '.git', 'hooks');
