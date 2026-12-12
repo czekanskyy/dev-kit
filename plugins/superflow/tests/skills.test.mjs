@@ -530,6 +530,8 @@ describe('night skills on one night branch (criteria 18, 19, 23)', () => {
     // The guard lets a worktree go unattended only with .agent-scope and nothing else untracked.
     assert.match(review, /remove the worktree of step 1 from the main checkout \(the first `worktree` line of `git worktree list --porcelain`\) with `git worktree remove --force <path>` when `git -C <path> status --porcelain --ignored` lists only `\.agent-scope`; else leave it and name it in the report/);
     assert.match(collect, /The diff, of that SHA and never of the moving PR \(`gh pr diff` can show a later push\): `git diff <base>\.\.\.<SHA>`/);
+    // The base is read once as a SHA, so a fetch elsewhere cannot change the range between passes.
+    assert.match(collect, /`<base>` is the SHA of `<remote>\/<baseRefName>` for a PR, else of `<remote>\/<integration>`, read once with `git rev-parse` after `git fetch <remote> <base branch>` and used in every pass/);
     assert.match(collect, /Risk, in that worktree: `node "\$\{CLAUDE_PLUGIN_ROOT\}\/scripts\/risk\.mjs" --base <base> --json`/);
     assert.doesNotMatch(collect, /risk\.mjs" --pr/);
     assert.match(review, /That SHA is the head this review is for, in every pass and in the hidden line of step 6/);
@@ -583,7 +585,7 @@ describe('night skills on one night branch (criteria 18, 19, 23)', () => {
     assert.match(report, /Leftovers: `git worktree list`\. The run's leftovers are the linked worktrees whose `\.agent-scope` holds a `run:` line/);
     assert.match(report, /give its worktree, its local branch, its remote branch and the commits that branch holds beyond the night branch \(`git fetch <remote> <night>`, then `git log --oneline <remote>\/<night>\.\.<branch>`; a range git cannot read counts as holding commits\)/);
     assert.match(report, /Advise queueing it again under a new id/);
-    assert.match(report, /when the branch holds commits, keep them first under another name \(`git branch <new name> <branch>`, or `<remote>\/<branch>` with no local branch, then `git push <remote> <new name>:<new name>`\), and only then delete the worktree \(uncommitted changes in `git -C <worktree> status --porcelain` go to the user first; never `--force`\)/);
+    assert.match(report, /when the branch holds commits, keep them first under another name\. Fetch it \(`git fetch <remote> <branch>`\) and keep each tip that exists, the local one as `<new name>` and, when it differs, `<remote>\/<branch>` as `<new name>-remote` \(`git branch`, then `git push <remote> <name>:<name>` for each\); a tip that cannot be read or kept stops the clean-up\. Only then delete the worktree \(uncommitted changes in `git -C <worktree> status --porcelain` go to the user first; never `--force`\)/);
     assert.match(report, /`git push <remote> --delete <branch>` also closes its PR/);
     // The check comes before the set, so the reason can name the branch that holds the only copy.
     const defer = night.slice(night.indexOf('5. Defer.'));
