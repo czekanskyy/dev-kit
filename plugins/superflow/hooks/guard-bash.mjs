@@ -364,8 +364,8 @@ function evalGit(cmd, ctx, state, out) {
     // While a night is live, a day push with a destination override may reach the night branch.
     else if (sub === 'push' && ctx.night?.branch && NIGHT_PUSH_KEYS.test(c)) deny(`git -c ${c.split('=')[0]} on a push refused while a night run is live: it can send the push to the live night branch "${ctx.night.branch}". Push with an explicit refspec instead.`);
   }
-  if (sub === 'push' && ctx.night?.branch && !nightSession(ctx) && Object.keys(cmd.envAssignments ?? {}).some((k) => /^GIT_CONFIG/i.test(k))) {
-    deny(`git push with GIT_CONFIG_* in its environment refused while a night run is live: it can send the push to the live night branch "${ctx.night.branch}".`);
+  if (sub === 'push' && ctx.night?.branch && !nightSession(ctx) && Object.keys(cmd.envAssignments ?? {}).some((k) => /^(GIT_CONFIG|HOME$|XDG_CONFIG_HOME$)/i.test(k))) {
+    deny(`git push with GIT_CONFIG_*, HOME or XDG_CONFIG_HOME in its environment refused while a night run is live: it can send the push to the live night branch "${ctx.night.branch}".`);
   }
   // GIT_CONFIG_*, HOME and XDG_CONFIG_HOME choose which config files git reads.
   if (nightSession(ctx) && Object.keys(cmd.envAssignments ?? {}).some((k) => /^(GIT_CONFIG|HOME$|XDG_CONFIG_HOME$)/i.test(k))) {
@@ -1671,7 +1671,7 @@ function nightArgs(argv, powershell) {
     if (!powershell && a.startsWith('--')) {
       const [given, value] = a.slice(2).split(/=(.*)/s);
       // GNU takes an unambiguous prefix of a long option (--target=DIR, --parent).
-      const prefixed = GNU_LONG_NAMES.filter((n) => given.length >= 3 && n.startsWith(given));
+      const prefixed = GNU_LONG_NAMES.filter((n) => given.length > 0 && n.startsWith(given));
       const name = GNU_LONG_NAMES.includes(given) ? given : prefixed.length === 1 ? prefixed[0] : given;
       if (name === 'link' || name === 'symbolic-link' || name === 'symbolic') links = true;
       if (name === 'no-target-directory') noTarget = true;
@@ -1924,8 +1924,15 @@ function evalNightFiles(cmd, ctx, state, out) {
   }
   const dirs = [state.cwd, ...(state.nightCwds ?? [])];
   const targets = nightTargets(cmd, state.cwd);
-  if (state.nightCwdUnknown && (cmd.depth > 0 || state.nightPushed) && targets.length) {
-    out.push({ decision: 'deny', reason: `Night mode: ${cmd.label ?? b} after a cd the guard cannot follow (cd -, or to a variable) writes where the guard cannot tell, so it is refused at night. Use an absolute path.` });
+  // After cd -, popd, or a cd to a variable, a glob or a command substitution, a relative path lands
+  // where the guard cannot tell.
+  const unknownHere = state.cwd === '/unknown-directory' || (state.nightCwdUnknown && (cmd.depth > 0 || state.nightPushed));
+  const relative = (p) => {
+    const e = expandHome(String(p));
+    return !(path.isAbsolute(e) || /^[A-Za-z]:[\\/]/.test(e));
+  };
+  if (unknownHere && targets.some((t) => t.path && relative(t.path))) {
+    out.push({ decision: 'deny', reason: `Night mode: ${cmd.label ?? b} after a cd the guard cannot follow (cd -, popd, or to a variable or a glob) writes a relative path the guard cannot place, so it is refused at night. Use an absolute path.` });
     return;
   }
   for (const { path: p, tree } of targets) {
@@ -2022,6 +2029,11 @@ export function evaluateBash(command, ctxOpts = {}) {
       }
       const b = baseName(cmd.argv[0]);
       const isCd = b === 'cd' || b === 'pushd' || b === 'set-location' || b === 'sl' || b === 'chdir';
+      if (nightSession(ctx) && (b === 'popd' || b === 'pop-location')) {
+        // The directory stack is not followed: after popd the working directory is unknown.
+        if (cmd.depth > 0 || b === 'pop-location') state.nightCwdUnknown = true;
+        else state.cwd = '/unknown-directory';
+      }
       if (nightSession(ctx) && ((isCd && cmd.depth > 0) || b === 'push-location')) {
         // A nested cd moves only its subshell, and Push-Location is not followed by the day rules. At
         // night later paths are read against every directory such a cd may have entered, from the
@@ -2029,7 +2041,7 @@ export function evaluateBash(command, ctxOpts = {}) {
         if (b === 'push-location') state.nightPushed = true;
         // A bare cd goes home; cd - and a cd to a variable go where the guard cannot follow.
         const t = cmd.argv.slice(1).find((a) => !a.startsWith('-')) ?? (cmd.argv.includes('-') ? '-' : '~');
-        if (t === '-' || t.includes('$')) state.nightCwdUnknown = true;
+        if (t === '-' || /[$`*?[]/.test(t)) state.nightCwdUnknown = true;
         else {
           const from = [state.cwd, ...(state.nightCwds ?? [])];
           const dirs = [...new Set([...(state.nightCwds ?? []), ...from.map((d) => toAbsolute(expandHome(t), d))])];
@@ -2042,8 +2054,9 @@ export function evaluateBash(command, ctxOpts = {}) {
         // A redirect on cd itself writes against the directory it starts in.
         if (nightSession(ctx)) evalNightFiles(cmd, ctx, state, out);
         const target = cmd.argv.slice(1).find((a) => !a.startsWith('-'));
-        if (target === undefined) state.cwd = ctx.homeDir;
-        else if (target !== '-' && !target.includes('$')) state.cwd = toAbsolute(expandHome(target), state.cwd);
+        // cd - goes back to a directory the guard does not keep; in the day it is read as home, as in 0.5.
+        if (target === undefined) state.cwd = nightSession(ctx) && cmd.argv.includes('-') ? '/unknown-directory' : ctx.homeDir;
+        else if (target !== '-' && !target.includes('$') && !(nightSession(ctx) && /[`*?[]/.test(target))) state.cwd = toAbsolute(expandHome(target), state.cwd);
         else state.cwd = '/unknown-directory';
         continue;
       }
@@ -2061,8 +2074,10 @@ export function evaluateBash(command, ctxOpts = {}) {
         evalNightNode(cmd, out);
         evalNightFiles(cmd, ctx, state, out);
         evalNightGitConfig(cmd, out);
-        if (cmd.chdir !== undefined || cmd.envSplit) {
-          out.push({ decision: 'deny', reason: 'Night mode: env -C or env -S runs a command in a directory or a string the guard cannot follow, so it is refused at night. Run the command plainly.' });
+        // env with an option (-C, -S, a cluster such as -vC, an abbreviation such as --ch=) can run a
+        // command in a directory or a string the guard cannot follow; env NAME=value cmd stays allowed.
+        if (cmd.chdir !== undefined || cmd.envSplit || cmd.envOptions) {
+          out.push({ decision: 'deny', reason: 'Night mode: env with an option can run a command in a directory or a string the guard cannot follow, so it is refused at night. Run the command plainly, or use env NAME=value only.' });
         }
       }
       evalCustom(cmd, ctx, out);

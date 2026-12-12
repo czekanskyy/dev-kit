@@ -430,7 +430,8 @@ function takeAssignments(words, env) {
 }
 
 // Returns the number of leading words that make up the wrapper, or 0 when words[0] is not a wrapper.
-// flags records what env -C (a directory) and env -S (a command in one string) hide from the caller.
+// flags records what env -C (a directory) and env -S (a command in one string) hide from the caller,
+// and whether env was given any option at all (GNU env takes clusters and abbreviations too).
 function wrapperLength(words, env, flags = {}) {
   const name = baseName(words[0].value);
   const v = (k) => words[k]?.value ?? '';
@@ -452,6 +453,7 @@ function wrapperLength(words, env, flags = {}) {
           k++;
           break;
         }
+        if (o.startsWith('-')) flags.options = true;
         if (o === '-C' || o === '--chdir') flags.chdir = v(k + 1);
         else if (o.startsWith('--chdir=')) flags.chdir = o.slice('--chdir='.length);
         else if (/^-C./.test(o)) flags.chdir = o.slice(2);
@@ -565,6 +567,7 @@ function finalize(rc, state) {
   };
   if (flags.chdir !== undefined) cmd.chdir = flags.chdir;
   if (flags.split) cmd.envSplit = true;
+  if (flags.options) cmd.envOptions = true;
   const result = [cmd];
   const depth = rc.depth + 1;
   if (depth > MAX_DEPTH || argv.length === 0) return result;
