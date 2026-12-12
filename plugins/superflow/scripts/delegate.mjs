@@ -18,16 +18,16 @@
 // with the request (the diff and the spec, or the plan or decision file) in a temporary file, so a
 // write lands outside this checkout.
 // Before and after the call: the git files (the repository's config, config.worktree, hooks and
-// info/attributes, those of each submodule's git folder, the links and config.worktree of every
-// worktree, the files a config includes, every global, system and included config) are read from
-// disk before any git runs; then the working trees, from git's lists (index, untracked, ignored)
-// and each file's content on disk (inside an untracked repository or a submodule too, with its
-// `.git` file and the config, includes, hooks and info/attributes of its git folder and its
-// submodules'; inside an ignored folder, each file's size, modification time and id), links as
-// links, with no status or diff, so no driver of a config runs. git is found on PATH once, before
-// the CLI, and every call has fsmonitor, hooks and replace refs off. A CLI that changed one fails
-// the call, the files are named and the opinion dropped. Once Grok ran, its worktree goes without
-// git.
+// info/attributes, those of each submodule's git folder (not another worktree's submodules), the
+// links and config.worktree of every worktree, the files a config includes, every global, system
+// and included config) are read from disk before any git runs; then the working trees, from git's
+// lists (index, untracked, ignored) and each file's content on disk (inside an untracked repository
+// or a submodule too, with its `.git` file and the config, includes, hooks and info/attributes of
+// its git folder and its submodules', also for a `.git` put in a tracked folder; inside an ignored
+// folder, each file's size, modification time and id), links as links, and HEAD with its branch,
+// with no status or diff, so no driver of a config runs. git is found on PATH once, before the CLI,
+// and every call has fsmonitor, hooks and replace refs off. A CLI that changed one fails the call,
+// the files are named and the opinion dropped. Once Grok ran, its worktree goes without git.
 // Exit codes: 0 opinion printed, 3 the CLI is unavailable (a `<CLI>_UNAVAILABLE: <why>` line; the
 // caller goes on single-family), 1 bad usage, an error, or a changed tree.
 import { execFileSync, spawnSync } from 'node:child_process';
@@ -246,7 +246,8 @@ function gitFiles(places) {
       state.set(key(abs), f === 'config.worktree' ? configHash(abs) : hashOf(abs));
     }
     // The repository's git folder, and each submodule's: under modules/ of the repository and of this
-    // checkout's own git folder (where a linked worktree keeps its submodules), nested ones too.
+    // checkout's own git folder (where a linked worktree keeps its submodules), nested ones too. Not
+    // the submodules of another worktree: git there reads them, not git here.
     const dirs = new Set([common, ...moduleDirs(path.join(common, 'modules')), ...moduleDirs(path.join(gitDir, 'modules'))]);
     for (const dir of dirs) gitDirFiles(dir, key, state);
     // Every worktree's links and config.worktree (a worktree added or removed meanwhile: gitFilesChanged).
@@ -410,11 +411,12 @@ const GIT_FILES = "the repository's git files (no git ran after that)";
  * What a working tree holds, from git's lists alone and no status or diff, so no filter or other
  * driver of any config runs (its program could be a file the CLI rewrote): each index entry (mode,
  * object, stage) with the content of its file read from disk, each untracked file and each ignored
- * path with its content hash, and HEAD. A listed path, or a folder above one, that is a link (a
+ * path with its content hash, and HEAD with its branch. A listed path, or a folder above one, that is a link (a
  * junction on Windows) is recorded as the link, so a folder swapped for a link to a copy shows.
  * Each file inside a submodule or an untracked repository is recorded by its content, and inside an
- * ignored folder by its size, modification time and id: such a folder can be large. Run it after a
- * CLI only once gitFiles is unchanged.
+ * ignored folder by its size, modification time and id: such a folder can be large. A `.git` in a
+ * folder of listed files, which git's lists never show, is read as a nested repository's. Run it
+ * after a CLI only once gitFiles is unchanged.
  */
 export function treeState(root, skip = []) {
   let head = '';
@@ -422,6 +424,12 @@ export function treeState(root, skip = []) {
     head = git(root, ['rev-parse', '--verify', '-q', 'HEAD']).trim();
   } catch {
     // no commit yet
+  }
+  let branch = '';
+  try {
+    branch = git(root, ['symbolic-ref', '-q', 'HEAD']).trim();
+  } catch {
+    // detached
   }
   const common = path.resolve(root, git(root, ['rev-parse', '--git-common-dir']).trim());
   // Left out: this script's own scratch folder (when the temp folder lies in the repository).
@@ -448,6 +456,13 @@ export function treeState(root, skip = []) {
     const link = linkOf(path.join(root, dir));
     if (link) entries.set(`${dir}/`, link);
   }
+  // A .git put in a folder of listed files: git's lists never show the name .git.
+  for (const dir of folders) {
+    if (entries.has(`${dir}/`) || skipped(dir)) continue;
+    const abs = path.join(root, dir, '.git');
+    const st = fs.lstatSync(abs, { bigint: true, throwIfNoEntry: false });
+    if (st) nestedGit(root, `${dir}/.git`, abs, st, entries, common);
+  }
   for (const [rel, value] of [...entries]) {
     if (!value.endsWith(' dir')) continue;
     // A submodule or an untracked repository holds source: its files by content. An ignored folder can
@@ -455,7 +470,7 @@ export function treeState(root, skip = []) {
     const content = !value.startsWith('ignored ');
     walk(root, rel.endsWith('/') ? rel : `${rel}/`, entries, { common, skip, content });
   }
-  return { head, entries };
+  return { head, branch, entries };
 }
 
 /**
@@ -494,27 +509,10 @@ function walk(root, rel, entries, { common, skip, content }) {
     const abs = path.join(root, r);
     try {
       const st = fs.lstatSync(abs, { bigint: true });
-      if (st.isSymbolicLink()) {
-        entries.set(r, linkOf(abs) ?? 'link');
-        // A nested .git that is a link: the git folder it reaches is read as well.
-        if (name === '.git' && fs.statSync(abs, { throwIfNoEntry: false })?.isDirectory()) nestedGitDir(root, fs.realpathSync(abs), entries);
-      }
-      else if (name === '.git' && st.isDirectory()) {
-        // A nested repository's git folder: only the files git takes a command from, by content.
-        // Its refs, index, objects and logs change under a fetch or a status and are left out.
-        nestedGitDir(root, abs, entries);
-      } else if (st.isDirectory()) walk(root, `${r}/`, entries, { common, skip, content });
-      else if (name === '.git') {
-        // A .git file, and the git folder it points at unless it is this repository's (gitFiles reads those).
-        entries.set(r, `file ${hashOf(abs)} ${(st.mode & 0o777n).toString(8)}`);
-        try {
-          const target = /^gitdir:\s*(.+?)\s*$/m.exec(fs.readFileSync(abs, 'utf8'))?.[1];
-          const gitDir = target && path.resolve(dir, target);
-          if (gitDir && gitDir !== common && !inside(common, gitDir)) nestedGitDir(root, gitDir, entries);
-        } catch {
-          // unreadable: its entry says so
-        }
-      } else if (content) entries.set(r, `file ${hashOf(abs)} ${(st.mode & 0o777n).toString(8)}`);
+      if (name === '.git') nestedGit(root, r, abs, st, entries, common);
+      else if (st.isSymbolicLink()) entries.set(r, linkOf(abs) ?? 'link');
+      else if (st.isDirectory()) walk(root, `${r}/`, entries, { common, skip, content });
+      else if (content) entries.set(r, `file ${hashOf(abs)} ${(st.mode & 0o777n).toString(8)}`);
       else entries.set(r, `file ${st.size} ${st.mtimeNs} ${st.ino} ${(st.mode & 0o777n).toString(8)}`);
     } catch {
       entries.set(r, 'missing');
@@ -522,11 +520,36 @@ function walk(root, rel, entries, { common, skip, content }) {
   }
 }
 
+/**
+ * A nested repository's .git at r: a link as the link, a .git file by content, and the git folder
+ * either reaches (nestedGitDir), unless it is this repository's (gitFiles reads those). A git
+ * folder: only the files git takes a command from, by content; its refs, index, objects and logs
+ * change under a fetch or a status and are left out.
+ */
+function nestedGit(root, r, abs, st, entries, common) {
+  let gitDir = null;
+  if (st.isSymbolicLink()) {
+    entries.set(r, linkOf(abs) ?? 'link');
+    if (fs.statSync(abs, { throwIfNoEntry: false })?.isDirectory()) gitDir = fs.realpathSync(abs);
+  } else if (st.isDirectory()) gitDir = abs;
+  else {
+    entries.set(r, `file ${hashOf(abs)} ${(st.mode & 0o777n).toString(8)}`);
+    try {
+      const target = /^gitdir:\s*(.+?)\s*$/m.exec(fs.readFileSync(abs, 'utf8'))?.[1];
+      gitDir = target && path.resolve(path.dirname(abs), target);
+    } catch {
+      // unreadable: its entry says so
+    }
+  }
+  if (gitDir && path.relative(common, gitDir) !== '' && !inside(common, gitDir)) nestedGitDir(root, gitDir, entries);
+}
+
 /** True when the worktree record gitDir names gitfile as its checkout's .git file (a real worktree, not a planted .git file). */
 function pointsBack(gitDir, gitfile) {
   try {
     const named = path.resolve(gitDir, fs.readFileSync(path.join(gitDir, 'gitdir'), 'utf8').trim());
-    return fs.realpathSync(named) === fs.realpathSync(gitfile);
+    // path.relative compares as the platform does: without case on Windows, where a cwd's drive letter may be lower case.
+    return path.relative(fs.realpathSync(named), fs.realpathSync(gitfile)) === '';
   } catch {
     return false;
   }
@@ -581,6 +604,7 @@ export function treeChanges(before, after) {
   const passing = (k) => !(b.has(k) && a.has(k)) && (b.get(k) ?? a.get(k)).startsWith('checkout ');
   const changed = [...new Set([...b.keys(), ...a.keys()])].filter((k) => b.get(k) !== a.get(k) && !passing(k));
   if (before.head !== after.head) changed.push(`HEAD (${before.head.slice(0, 12) || 'none'} to ${after.head.slice(0, 12) || 'none'})`);
+  if (before.branch !== after.branch) changed.push(`HEAD's branch (${before.branch || 'detached'} to ${after.branch || 'detached'})`);
   return changed;
 }
 

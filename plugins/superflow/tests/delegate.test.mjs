@@ -470,6 +470,17 @@ describe('Grok (a temporary detached worktree, read-only flags, the tree checked
       const r = delegate(dir, ['diff', '--base', 'base'], { mode: 'gitin', env: { FAKE_CLI_FILE: where, FAKE_CLI_TEXT: JSON.stringify(args) } });
       assert.equal(r.status, 0, `git ${args.join(' ')} in ${where}: ${r.out}`);
     }
+    if (process.platform === 'win32') {
+      // Run from a folder whose drive letter is lower case, as some terminals give it.
+      const lower = dir.replace(/^[A-Z]:/, (d) => d.toLowerCase());
+      const wrote = delegate(lower, ['diff', '--base', 'base'], { mode: 'writefile', env: { FAKE_CLI_FILE: '.claude/worktrees/w1/src/a.js', FAKE_CLI_TEXT: 'another session again\n' } });
+      assert.equal(wrote.status, 0, `from ${lower}: ${wrote.out}`);
+      const added = delegate(lower, ['diff', '--base', 'base'], {
+        mode: 'gitin',
+        env: { FAKE_CLI_FILE: '.', FAKE_CLI_TEXT: JSON.stringify(['worktree', 'add', '-q', '--detach', '.claude/worktrees/w3', 'HEAD']) },
+      });
+      assert.equal(added.status, 0, `a worktree added, from ${lower}: ${added.out}`);
+    }
     // A new folder whose planted .git file names an existing worktree record is no checkout: its files count.
     const w1Record = path.resolve(dir, git(dir, 'rev-parse', '--git-common-dir').trim(), 'worktrees', 'w1').replace(/\\/g, '/');
     const fake = delegate(dir, ['diff', '--base', 'base'], {
@@ -643,6 +654,40 @@ describe('Grok (a temporary detached worktree, read-only flags, the tree checked
     });
     assert.equal(swapped.status, 1, swapped.out);
     assert.ok(swapped.out.includes('.git/worktrees/w1/modules/sub/config'), swapped.out);
+    // Now a link before the call: a write through it counts.
+    const through = delegate(w1, ['diff', '--base', 'base'], {
+      mode: 'writefile',
+      env: { FAKE_CLI_FILE: path.join(common, 'worktrees', 'w1', 'modules', 'sub', 'config'), FAKE_CLI_TEXT: '[user]\n\tname = x\n' },
+    });
+    assert.equal(through.status, 1, through.out);
+    assert.ok(through.out.includes('.git/worktrees/w1/modules/sub/config'), through.out);
+  });
+
+  test('a .git put in a tracked folder, as a folder or a file, a write to the git folder one there points at, or a switch of HEAD\'s branch, fails the call', () => {
+    const outside = initRepo('superflow-outsidegit-');
+    const outsideGit = path.join(outside, '.git').replace(/\\/g, '/');
+    for (const [files, name] of [
+      [{ 'src/.git/HEAD': 'ref: refs/heads/main\n', 'src/.git/config': '[core]\n\tfsmonitor = planted\n' }, 'src/.git/config'],
+      [{ 'src/.git': `gitdir: ${outsideGit}\n` }, 'src/.git'],
+    ]) {
+      const dir = repo();
+      const r = delegate(dir, ['diff', '--base', 'base'], { mode: 'writefiles', env: { FAKE_CLI_TEXT: JSON.stringify(files) } });
+      assert.equal(r.status, 1, `${name}: ${r.out}`);
+      assert.ok(r.out.includes(name), `${name} is named: ${r.out}`);
+    }
+    const dir = repo();
+    write(dir, 'src/.git', `gitdir: ${outsideGit}\n`);
+    const quiet = delegate(dir, ['diff', '--base', 'base']);
+    assert.equal(quiet.status, 0, quiet.out);
+    const config = delegate(dir, ['diff', '--base', 'base'], {
+      mode: 'writefile',
+      env: { FAKE_CLI_FILE: path.join(outside, '.git', 'config'), FAKE_CLI_TEXT: '[core]\n\tfsmonitor = planted\n' },
+    });
+    assert.equal(config.status, 1, config.out);
+    assert.ok(config.out.includes(`${outsideGit}/config`), config.out);
+    const switched = delegate(dir, ['diff', '--base', 'base'], { mode: 'gitin', env: { FAKE_CLI_FILE: '.', FAKE_CLI_TEXT: JSON.stringify(['switch', '-q', '-c', 'other']) } });
+    assert.equal(switched.status, 1, switched.out);
+    assert.match(switched.out, /HEAD's branch/);
   });
 
   test('a Grok diff over 1 MiB is refused whole (exit 1), never sent cut', () => {

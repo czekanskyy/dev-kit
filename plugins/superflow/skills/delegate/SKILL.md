@@ -19,23 +19,25 @@ This skill asks for an opinion and changes nothing. It never writes, edits or co
 never asks a question: `review` also runs it in a night session. The other CLI runs read-only, and
 `delegate.mjs` checks before and after: first every git file that can hold a command (the
 repository's config, config.worktree, hooks and `info/attributes`, those of each submodule's git
-folder, under `.git/modules` or a linked worktree's own git folder, the links and config.worktree of
-every worktree, the files a config includes, and every other config file git reads, global ones
-too), read from disk before any git runs; then the working tree from git's lists alone (the index,
-untracked and ignored files), each listed file read from disk with its permission bits, each file
-inside an untracked repository or a submodule too (with a nested repository's `.git` file, and the
-config, includes, hooks and `info/attributes` of its git folder and its submodules' git folders,
-wherever they lie, inside an ignored folder too), each file inside an ignored folder by its size,
-modification time and file id, and a link recorded as a link, so no git filter runs. git is found on
-`PATH` once, before the CLI runs, and runs with fsmonitor, hooks and replace refs off. A CLI that
-changed one makes the call fail, and its opinion is thrown away. Not seen: a write inside an ignored
-folder that keeps the file's size, time and id, a nested repository's refs, index, objects, logs and
-other `info/` files, the files and submodules of another checkout of this repository inside it (such
-as `.claude/worktrees/`, whose `.git` file is watched), a linked worktree added or removed during
-the call (another session's look the same) and what is in it, refs other than `HEAD`, other files
-under `.git`, and files outside the repository other than git's config files. Blamed on the CLI: a
-file another process writes meanwhile, and a change to a watched config file beyond branch settings,
-to the hooks or to `info/attributes`, by git elsewhere in the repository or by another tool (`git
+folder, under `.git/modules` or, run in a linked worktree, under that worktree's own git folder, the
+links and config.worktree of every worktree, the files a config includes, and every other config
+file git reads, global ones too), read from disk before any git runs; then the working tree from
+git's lists alone (the index, untracked and ignored files), each listed file read from disk with its
+permission bits, each file inside an untracked repository or a submodule too (with a nested
+repository's `.git` file, and the config, includes, hooks and `info/attributes` of its git folder
+and its submodules' git folders, wherever they lie, inside an ignored folder or a tracked folder
+too), each file inside an ignored folder by its size, modification time and file id, and a link
+recorded as a link, so no git filter runs. git is found on `PATH` once, before the CLI runs, and
+runs with fsmonitor, hooks and replace refs off. A CLI that changed one makes the call fail, and its
+opinion is thrown away. Not seen: a write inside an ignored folder that keeps the file's size, time
+and id, a nested repository's refs, index, objects, logs and other `info/` files, the files and
+submodules of another checkout of this repository inside it (such as `.claude/worktrees/`, whose
+`.git` file is watched), the submodule git folders of any other checkout (under
+`.git/worktrees/<id>/modules`), a linked worktree added or removed during the call (another
+session's look the same) and what is in it, refs other than `HEAD` and its branch, other files under
+`.git`, and files outside the repository other than git's config files. Blamed on the CLI: a file
+another process writes meanwhile, and a change to a watched config file beyond branch settings, to
+the hooks or to `info/attributes`, by git elsewhere in the repository or by another tool (`git
 config --global`, a Git update). So is another session's `git worktree move`, `sparse-checkout set`
 or `config --worktree` in its own checkout; a worktree it adds or removes is not. Every tracked file
 and every file of a submodule or an untracked repository is read twice, and every file of an ignored
