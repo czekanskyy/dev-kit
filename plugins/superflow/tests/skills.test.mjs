@@ -419,6 +419,12 @@ describe('build and prove (criterion 25)', () => {
     assert.match(prove, /The final night PR instead gets the table as one comment headed `## Proof` \(`gh pr comment <n> --body-file <file>`\)/);
     const build = fs.readFileSync(path.join(SKILLS, 'build', 'SKILL.md'), 'utf8').replace(/\s+/g, ' ');
     assert.match(build, /a row still failed after that: ask the user \(a night run defers, category review\), and never merge with a failed row/);
+    // A new head (docs, review fixes, a rebase) needs fresh proof, as it needs a fresh gate.
+    assert.match(build, /For T2 and T3 run `prove` again on that head too \(with the PR number\): its rows hold only for the head they ran on/);
+    assert.match(build, /stale base: fetch, rebase, gate again and, for T2 and T3, prove again/);
+    // The final night PR keeps its proof in a comment, and review reads it there.
+    const review = fs.readFileSync(path.join(SKILLS, 'review', 'SKILL.md'), 'utf8').replace(/\s+/g, ' ');
+    assert.match(review, /for the final PR of a night run, also its latest comment headed `## Proof`, from `gh pr view <n> --comments`/);
   });
 
   test('the night run and its report hand the final PR to prove in the morning (criterion 25)', () => {

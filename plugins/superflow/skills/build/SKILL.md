@@ -118,7 +118,8 @@ implementer. Run the docs check (`docs.check`) if configured. Commit and push.
 
 **The gate status is pinned to one commit.** After every new commit on the branch (docs, review
 fixes, rebase) rerun the gate with `--post-status` on the final head before merging, or the merge
-guard refuses.
+guard refuses. For T2 and T3 run `prove` again on that head too (with the PR number): its rows hold
+only for the head they ran on.
 
 ## 7. Prove (T2 and T3)
 
@@ -161,8 +162,8 @@ another worktree) to the base branch, so the guard refuses it.
 - Risk paths touched, or T3, or `tiers.<Tn>.merge` is `ask`: run the same command. The bash guard
   will ask the user and send a push notification; wait for the answer. `human`: do not merge, report
   the PR link.
-- If the guard refuses (stale base: fetch, rebase, gate again; missing status: gate again), fix the
-  cause and retry. Never bypass it.
+- If the guard refuses (stale base: fetch, rebase, gate again and, for T2 and T3, prove again;
+  missing status: gate again), fix the cause and retry. Never bypass it.
 
 After merging: delete the remote task branch with `git push <remote> --delete <branch>` (allowed for
 non-protected branches), `git fetch` and update the local integration branch, run `worktree.sync`
