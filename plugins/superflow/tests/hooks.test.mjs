@@ -113,6 +113,30 @@ describe('stop-check', () => {
   });
 });
 
+describe('PreToolUse guards fail closed (D12, criterion 22)', () => {
+  const config = JSON.parse(fs.readFileSync(path.join(HOOKS, 'hooks.json'), 'utf8'));
+  test('every PreToolUse guard hook carries onFailure "block"', () => {
+    const pre = config.hooks.PreToolUse.flatMap((e) => e.hooks);
+    assert.equal(pre.length, 3);
+    assert.deepEqual(pre.map((h) => h.onFailure), ['block', 'block', 'block']);
+  });
+  test('no other hook event carries onFailure', () => {
+    const others = Object.entries(config.hooks).filter(([event]) => event !== 'PreToolUse').flatMap(([, list]) => list.flatMap((e) => e.hooks));
+    assert.deepEqual(others.filter((h) => 'onFailure' in h), []);
+  });
+  test('every hook fed malformed input exits 0 with no output or one JSON object', () => {
+    const cwd = fakeRepo();
+    const inputs = ['', 'not json', '{', '[]', 'null', '42', '{"tool_name":"Bash"}', '{"tool_name":"Bash","tool_input":{"command":42}}', '{"tool_name":"Edit","tool_input":null}'];
+    for (const hook of ['guard-bash.mjs', 'guard-files.mjs', 'post-edit.mjs', 'stop-check.mjs', 'notify-hook.mjs']) {
+      for (const input of inputs) {
+        const r = spawnSync(process.execPath, [path.join(HOOKS, hook)], { input, cwd, encoding: 'utf8', env: { ...process.env, CLAUDE_PLUGIN_ROOT: '' } });
+        assert.equal(r.status, 0, `${hook} <- ${input}: ${r.stderr}`);
+        if (r.stdout) assert.doesNotThrow(() => JSON.parse(r.stdout), `${hook} <- ${input}`);
+      }
+    }
+  });
+});
+
 describe('notify', () => {
   const config = configFor(fakeRepo());
   test('no topic is a no-op', async () => {

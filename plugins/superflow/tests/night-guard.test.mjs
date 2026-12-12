@@ -5,7 +5,8 @@ import path from 'node:path';
 import { describe, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { evaluateFileTool } from '../hooks/guard-files.mjs';
-import { registerClaim, runHook } from '../hooks/guard-bash.mjs';
+import { hookVerdict, registerClaim, runHook } from '../hooks/guard-bash.mjs';
+import { fileHookVerdict } from '../hooks/guard-files.mjs';
 import { NIGHT_DENY_PREFIX, emitPreToolUse, nightVerdict } from '../scripts/lib/hook.mjs';
 import {
   EXPIRY_GRACE_MS,
@@ -16,6 +17,8 @@ import {
   registerSession,
   writeMarker,
 } from '../scripts/lib/night.mjs';
+import { STATE_FILE } from '../scripts/queue.mjs';
+import { nightFiles } from '../scripts/lib/night.mjs';
 import { configFor, fakeRepo, mockExec } from './helpers.mjs';
 
 const NOW = Date.parse('2026-01-10T22:00:00Z');
@@ -290,10 +293,19 @@ describe('queue and marker are not writable by a night session', () => {
     const { root, file, config } = setup();
     assert.equal(fileVerdict(root, config, 'Write', 'queue/night.md', 's1'), 'allow');
     writeMarker(file, validMarker(['s1']));
-    assert.equal(fileVerdict(root, config, 'Write', 'queue/night-state.json', 's1'), 'allow');
+    assert.equal(fileVerdict(root, config, 'Write', 'queue/notes.md', 's1'), 'allow');
     assert.equal(fileVerdict(root, config, 'Write', 'queue/night.md', 's2'), 'allow');
     assert.equal(fileVerdict(root, config, 'Write', file, 's2'), 'allow');
     assert.equal(fileVerdict(root, config, 'Write', 'queue/night.md', 's1', NOW + 9 * HOUR), 'allow');
+  });
+  test('Edit and Write on the night state and its lock are denied (criterion 22)', () => {
+    const { root, file, config } = setup();
+    writeMarker(file, validMarker(['s1']));
+    for (const tool of ['Edit', 'Write']) {
+      assert.equal(fileVerdict(root, config, tool, 'queue/night-state.json', 's1'), 'deny', `${tool} state`);
+      assert.equal(fileVerdict(root, config, tool, 'queue/night-state.lock', 's1'), 'deny', `${tool} lock`);
+    }
+    assert.equal(fileVerdict(root, config, 'Write', 'queue/night-state.json', 's2'), 'allow', 'a day session is unchanged');
   });
   test('Read of the queue stays allowed', () => {
     const { root, file, config } = setup();
@@ -519,6 +531,113 @@ describe('night helper failures never loosen a verdict', () => {
     assert.deepEqual(nightVerdict({ decision: 'ask', reason: 'r' }, input), { decision: 'ask', reason: 'r' });
     assert.deepEqual(nightVerdict({ decision: 'deny', reason: 'r' }, input), { decision: 'deny', reason: 'r' });
     assert.equal(nightVerdict({ decision: 'allow', reason: 'r' }, input), null);
+  });
+});
+
+describe('night files (criterion 22)', () => {
+  test('the queue, the state queue.mjs writes, its lock and the marker; from a worktree the main checkout too', () => {
+    const { root, file, config } = setup();
+    const f = nightFiles(root, config) ?? {};
+    assert.deepEqual(
+      [f.queues, f.states, f.marker].map((v) => JSON.stringify(v)),
+      [[path.join(root, 'queue', 'night.md')], [path.join(root, 'queue', STATE_FILE), path.join(root, 'queue', 'night-state.lock')], file].map((v) => JSON.stringify(v)),
+    );
+    const wt = makeWorktree(root, 'slot-files');
+    const w = nightFiles(wt, { ...config, repoRoot: wt }) ?? {};
+    assert.deepEqual(w.queues, [path.join(wt, 'queue', 'night.md'), path.join(root, 'queue', 'night.md')]);
+  });
+});
+
+describe('night rules through the hook input (criterion 22, safety)', () => {
+  function liveNight(sessions, marker = { branch: 'night/2026-01-10', target: 'dev' }) {
+    const { root, file, config } = setup();
+    writeMarker(file, { ...validMarker(sessions), ...marker });
+    return { root, config };
+  }
+  const verdict = (root, config, command, sid) => {
+    const v = runHook(bashInput(root, command, sid), { config, exec: mockExec(), branch: 'feature/x', tmpDir: FAKE_TMP, env: {}, now: NOW });
+    return v ? v.decision : 'allow';
+  };
+  test('a registered session may not gh pr merge, release the marker or write the queue, state or marker', () => {
+    const { root, config } = liveNight(['s1']);
+    for (const cmd of [
+      'gh pr merge 7 --squash --match-head-commit abc1234',
+      'node plugins/superflow/scripts/night-lock.mjs release',
+      'echo x > queue/night.md',
+      'rm queue/night-state.json',
+      `cp x.json ${markerPath(root).split(path.sep).join('/')}`,
+      'git push origin HEAD:night/2026-01-10',
+      'git push origin HEAD:dev',
+    ]) {
+      assert.equal(verdict(root, config, cmd, 's1'), 'deny', cmd);
+    }
+    assert.equal(verdict(root, config, 'node plugins/superflow/scripts/night-branch.mjs merge 7', 's1'), 'allow');
+  });
+  test('a day session during a live night may not push to the night branch, and is otherwise unchanged', () => {
+    const { root, config } = liveNight(['s1']);
+    assert.equal(verdict(root, config, 'git push origin HEAD:night/2026-01-10', 's2'), 'deny');
+    assert.equal(verdict(root, config, 'git push origin feature/x', 's2'), 'allow');
+    assert.equal(verdict(root, config, 'node plugins/superflow/scripts/night-lock.mjs release', 's2'), 'allow');
+    assert.equal(verdict(root, config, 'echo x > queue/night.md', 's2'), 'allow');
+  });
+  test('a worktree session of the run (.agent-scope) gets the night rules too', () => {
+    const { root, config } = liveNight([]);
+    const wt = makeWorktree(root, 'task-a');
+    fs.writeFileSync(path.join(wt, '.agent-scope'), 'run: run-1\n');
+    const v = runHook({ tool_name: 'Bash', tool_input: { command: 'node /p/night-lock.mjs release' }, cwd: wt, session_id: 'sub' }, { config: { ...config, repoRoot: wt }, exec: mockExec(), branch: 'e1/a', tmpDir: FAKE_TMP, env: {}, now: NOW });
+    assert.equal(v?.decision, 'deny');
+  });
+  test('no marker, an expired marker and a marker without a branch add no rule', () => {
+    const { root, file, config } = setup();
+    assert.equal(verdict(root, config, 'git push origin HEAD:night/2026-01-10', 's1'), 'allow');
+    writeMarker(file, { ...validMarker(['s1']), branch: 'night/2026-01-10' });
+    const late = runHook(bashInput(root, 'git push origin HEAD:night/2026-01-10', 's2'), { config, exec: mockExec(), branch: 'feature/x', tmpDir: FAKE_TMP, env: {}, now: NOW + 9 * HOUR });
+    assert.equal(late, null);
+    writeMarker(file, validMarker(['s1']));
+    assert.equal(verdict(root, config, 'git push origin HEAD:night/2026-01-10', 's2'), 'allow');
+  });
+});
+
+describe('an internal guard error denies at night and allows in the day (D12)', () => {
+  const broken = new Proxy(
+    {},
+    {
+      get: () => {
+        throw new Error('boom');
+      },
+    },
+  );
+  test('runHook: an analysis error is a deny for a night session', () => {
+    const { root, file } = setup();
+    writeMarker(file, validMarker(['s1']));
+    const night = runHook(bashInput(root, 'ls', 's1'), { config: broken, exec: mockExec(), branch: 'feature/x', tmpDir: FAKE_TMP, env: {}, now: NOW });
+    assert.equal(night?.decision, 'deny');
+    assert.match(night.reason, /^Night mode: /);
+    const day = runHook(bashInput(root, 'ls', 's2'), { config: broken, exec: mockExec(), branch: 'feature/x', tmpDir: FAKE_TMP, env: {}, now: NOW });
+    assert.equal(day, null);
+  });
+  test('hookVerdict: any error of the guard is a deny for a night session and nothing for a day session', () => {
+    const { root, file } = setup();
+    writeMarker(file, validMarker(['s1']));
+    const boom = () => {
+      throw new Error('boom');
+    };
+    const opts = { register: boom, run: boom, now: NOW };
+    assert.equal(hookVerdict(bashInput(root, 'ls', 's1'), opts)?.decision, 'deny');
+    assert.equal(hookVerdict(bashInput(root, 'ls', 's2'), opts), null);
+  });
+  test('fileHookVerdict: the same for the file guard', () => {
+    const { root, file } = setup();
+    writeMarker(file, validMarker(['s1']));
+    const opts = {
+      evaluate: () => {
+        throw new Error('boom');
+      },
+      now: NOW,
+    };
+    const input = (sid) => ({ tool_name: 'Edit', tool_input: { file_path: 'src/a.ts' }, cwd: root, session_id: sid });
+    assert.equal(fileHookVerdict(input('s1'), opts)?.decision, 'deny');
+    assert.equal(fileHookVerdict(input('s2'), opts), null);
   });
 });
 

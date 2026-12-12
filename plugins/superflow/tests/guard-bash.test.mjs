@@ -26,6 +26,7 @@ function check(command, opts = {}) {
     branch: opts.branch === undefined ? 'feature/x' : opts.branch,
     tmpDir: opts.tmpDir ?? FAKE_TMP,
     env: opts.env ?? {},
+    night: opts.night,
   });
   assertNightMode(v);
   return v ? v.decision : 'allow';
@@ -167,12 +168,28 @@ describe('commit in a linked worktree of another repository', () => {
     const { wt } = linked('ref: refs/heads/fix/guard\n');
     for (const c of via(wt)) assert.equal(check(c), 'allow');
   });
-  for (const b of ['main', 'test', 'dev', 'etap/3']) {
+  for (const b of ['main', 'test', 'dev']) {
     test(`protected branch ${b} still asks`, () => {
       const { wt } = linked(`ref: refs/heads/${b}\n`);
       for (const c of via(wt)) assert.equal(check(c), 'ask');
     });
   }
+  test('the exemption reads branches.work: a branch outside its pattern asks, one inside is allowed', () => {
+    const staged = loadConfig(root, { repoRoot: root, project: { ...PROJECT, stage: { current: 'E1', branchPrefix: 'e1' }, branches: { ...PROJECT.branches, work: '{stage}/{slug}' } } });
+    const inside = linked('ref: refs/heads/e1/importer\n', 'wt-e1');
+    assert.equal(check(via(inside.wt)[0], { config: staged }), 'allow');
+    const outside = linked('ref: refs/heads/etap/3\n', 'wt-etap');
+    assert.equal(check(via(outside.wt)[0], { config: staged }), 'ask');
+    const task = loadConfig(root, { repoRoot: root, project: { ...PROJECT, branches: { ...PROJECT.branches, work: 'task/{slug}' } } });
+    const other = linked('ref: refs/heads/fix/guard\n', 'wt-task');
+    assert.equal(check(via(other.wt)[0], { config: task }), 'ask');
+    const hotfix = linked('ref: refs/heads/hotfix/login\n', 'wt-hotfix');
+    assert.equal(check(via(hotfix.wt)[0], { config: task }), 'allow');
+  });
+  test('the live night branch is never exempt', () => {
+    const { wt } = linked('ref: refs/heads/night/2026-12-11\n', 'wt-night');
+    assert.equal(check(via(wt)[0], { night: { session: false, branch: 'night/2026-12-11', target: 'dev' } }), 'ask');
+  });
   test('detached HEAD still asks', () => {
     const { wt } = linked('0123456789abcdef0123456789abcdef01234567\n');
     assert.equal(check(via(wt)[0]), 'ask');
@@ -301,6 +318,25 @@ cases('clean messages allowed', 'allow', [
   'git commit -m "Use gpt-4o for summaries and an LLM fallback via ChatGPT API"',
 ]);
 test('missing message file asks', () => assert.equal(check('git commit -F no-such-file.txt'), 'ask'));
+
+describe('attribution in gh pr comment and gh pr review bodies (D24)', () => {
+  cases('authorship markers denied', 'deny', [
+    'gh pr comment 7 --body "Looks good\n\nGenerated with Claude Code"',
+    'gh pr comment 7 -b "Co-Authored-By: Claude <noreply@anthropic.com>"',
+    'gh pr comment 7 --body-file commit-msg.txt',
+    'gh pr review 7 --approve --body "Assisted-by: a tool"',
+    'gh pr review 7 --comment -F commit-msg.txt',
+    'gh pr review 7 --request-changes -b "Fix it \u{1F916}"',
+  ]);
+  cases('plain review text allowed, the hidden review line and reviewer names included', 'allow', [
+    'gh pr comment 7 --body "Verdict: APPROVE"',
+    'gh pr comment 7 --body-file clean-msg.txt',
+    'gh pr comment 7 --body "Codex found two issues, both fixed.\n<!-- superflow-review verdict=APPROVE head=abcdef0 codex=yes -->"',
+    'gh pr review 7 --approve -b "LGTM"',
+    'gh pr review 7 --approve',
+  ]);
+  test('an unreadable body file asks', () => assert.equal(check('gh pr comment 7 -F no-such-file.txt'), 'ask'));
+});
 cases('reused commit messages ask', 'ask', ['git commit -C HEAD', 'git commit -c abc123', 'git commit --reuse-message=HEAD', 'git commit --amend -C HEAD']);
 test('forbiddenText unit', () => {
   assert.match(forbiddenText('see claude docs', config), /claude/i);
@@ -326,6 +362,80 @@ const ghOk = (over = {}) =>
     ...over,
   });
 const MERGE = 'gh pr merge 12 --squash --match-head-commit abc123';
+
+// ---------------------------------------------------------------- night rules (criterion 22, safety)
+describe('night rules (criterion 22, safety)', () => {
+  const NIGHT = { session: true, branch: 'night/2026-12-11', target: 'release/1.0' };
+  const DAY = { session: false, branch: 'night/2026-12-11', target: 'release/1.0' };
+  const ROWS = [
+    ['night: gh pr merge goes only through night-branch.mjs', MERGE, { night: NIGHT, exec: ghOk({ 'gh pr view': prView('night/2026-12-11') }) }, 'deny'],
+    ['night: node night-branch.mjs merge is the way', 'node plugins/superflow/scripts/night-branch.mjs merge 7 --proof "unit tests"', { night: NIGHT }, 'allow'],
+    ['night: git merge on the night branch', 'git merge e1/a', { night: NIGHT, branch: 'night/2026-12-11' }, 'deny'],
+    ['night: git pull that may merge on the night branch', 'git pull', { night: NIGHT, branch: 'night/2026-12-11' }, 'deny'],
+    ['night: git pull --ff-only on the night branch only updates the local copy', 'git pull --ff-only', { night: NIGHT, branch: 'night/2026-12-11' }, 'allow'],
+    ['night: git pull that may merge on the target', 'git pull --no-ff', { night: NIGHT, branch: 'release/1.0' }, 'deny'],
+    ['night: git merge on the target', 'git merge night/2026-12-11', { night: NIGHT, branch: 'release/1.0' }, 'deny'],
+    ['night: git merge on the integration branch', 'git merge night/2026-12-11', { night: NIGHT, branch: 'dev' }, 'deny'],
+    ['night: git merge on a task branch stays allowed', 'git merge origin/night/2026-12-11', { night: NIGHT, branch: 'e1/a' }, 'allow'],
+    ['night: push to the target', 'git push origin HEAD:release/1.0', { night: NIGHT }, 'deny'],
+    ['night: push to the integration branch', 'git push origin HEAD:dev', { night: NIGHT }, 'deny'],
+    ['night: push to a protected branch', 'git push origin HEAD:main', { night: NIGHT }, 'deny'],
+    ['night: force-push of the night branch', 'git push -f origin night/2026-12-11', { night: NIGHT }, 'deny'],
+    ['night: + refspec of the night branch', 'git push origin +HEAD:night/2026-12-11', { night: NIGHT }, 'deny'],
+    ['night: --delete of the night branch', 'git push origin --delete night/2026-12-11', { night: NIGHT }, 'deny'],
+    ['night: : refspec of the night branch', 'git push origin :night/2026-12-11', { night: NIGHT }, 'deny'],
+    ['night: plain push to the night branch', 'git push origin HEAD:night/2026-12-11', { night: NIGHT }, 'deny'],
+    ['night: push without a refspec from the night branch', 'git push', { night: NIGHT, branch: 'night/2026-12-11' }, 'deny'],
+    ['night: push of a task branch stays allowed', 'git push -u origin e1/a', { night: NIGHT }, 'allow'],
+    ['night: git branch -D of the night branch', 'git branch -D night/2026-12-11', { night: NIGHT }, 'deny'],
+    ['night: git branch -m of the night branch', 'git branch -m night/2026-12-11 old-night', { night: NIGHT }, 'deny'],
+    ['night: git branch -D of a task branch stays allowed', 'git branch -D e1/a', { night: NIGHT }, 'allow'],
+    ['night: git update-ref of the night branch', 'git update-ref refs/heads/night/2026-12-11 HEAD', { night: NIGHT }, 'deny'],
+    ['night: night-lock.mjs release', 'node plugins/superflow/scripts/night-lock.mjs release', { night: NIGHT }, 'deny'],
+    ['night: night-lock.mjs status stays allowed', 'node plugins/superflow/scripts/night-lock.mjs status', { night: NIGHT }, 'allow'],
+    ['night: redirect into the queue', 'echo x > queue/night.md', { night: NIGHT }, 'deny'],
+    ['night: append to the queue', 'echo x >> queue/night.md', { night: NIGHT }, 'deny'],
+    ['night: tee into the night state', 'echo {} | tee queue/night-state.json', { night: NIGHT }, 'deny'],
+    ['night: cp over the queue', 'cp other.md queue/night.md', { night: NIGHT }, 'deny'],
+    ['night: mv onto the night state', 'mv tmp.json queue/night-state.json', { night: NIGHT }, 'deny'],
+    ['night: rm of the night state', 'rm queue/night-state.json', { night: NIGHT }, 'deny'],
+    ['night: rm of the state lock', 'rm queue/night-state.lock', { night: NIGHT }, 'deny'],
+    ['night: sed -i on the queue', "sed -i 's/pending/merged/' queue/night.md", { night: NIGHT }, 'deny'],
+    ['night: PowerShell Set-Content on the queue', 'Set-Content -Path queue/night.md -Value x', { night: NIGHT, dialect: 'powershell' }, 'deny'],
+    ['night: reading the queue stays allowed', 'cat queue/night.md', { night: NIGHT }, 'allow'],
+    ['night: writing another file stays allowed', 'echo x > notes.md', { night: NIGHT }, 'allow'],
+    ['day: push to the live night branch', 'git push origin HEAD:night/2026-12-11', { night: DAY }, 'deny'],
+    ['day: force-push of the live night branch', 'git push -f origin night/2026-12-11', { night: DAY }, 'deny'],
+    ['day: git merge on the live night branch', 'git merge feature/x', { night: DAY, branch: 'night/2026-12-11' }, 'deny'],
+    ['day: git pull that may merge on the live night branch', 'git pull --no-ff', { night: DAY, branch: 'night/2026-12-11' }, 'deny'],
+    ['day: git pull on the target stays as in 0.5', 'git pull --no-ff', { night: DAY, branch: 'release/1.0' }, 'allow'],
+    ['day: gh pr merge into the live night branch', MERGE, { night: DAY, exec: ghOk({ 'gh pr view': prView('night/2026-12-11') }) }, 'deny'],
+    ['day: gh pr merge into integration stays as in 0.5', MERGE, { night: DAY, exec: ghOk() }, 'allow'],
+    ['day: push to the target stays as in 0.5', 'git push origin HEAD:release/1.0', { night: DAY }, 'allow'],
+    ['day: night-lock.mjs release stays as in 0.5', 'node plugins/superflow/scripts/night-lock.mjs release', { night: DAY }, 'allow'],
+    ['day: writing the queue stays as in 0.5', 'echo x > queue/night.md', { night: DAY }, 'allow'],
+    ['day: a marker without a branch has no night branch', 'git push origin HEAD:night/2026-12-11', { night: { session: false, branch: null, target: null } }, 'allow'],
+  ];
+  for (const [rule, cmd, opts, expected] of ROWS) {
+    test(`${rule}: ${expected}`, () => {
+      const v = evaluateBash(cmd, {
+        cwd: root,
+        config,
+        exec: opts.exec ?? mockExec(),
+        branch: opts.branch ?? 'feature/x',
+        tmpDir: FAKE_TMP,
+        env: {},
+        night: opts.night,
+        dialect: opts.dialect,
+      });
+      assert.equal(v ? v.decision : 'allow', expected, v?.reason ?? `no verdict for ${cmd}`);
+    });
+  }
+  test('a night deny names the way that is allowed', () => {
+    const v = evaluateBash(MERGE, { cwd: root, config, exec: ghOk(), branch: 'feature/x', tmpDir: FAKE_TMP, env: {}, night: NIGHT });
+    assert.match(v?.reason ?? 'no verdict', /night-branch\.mjs merge/);
+  });
+});
 describe('gh pr merge', () => {
   test('into integration with green gate allowed', () => assert.equal(check(MERGE, { exec: ghOk() }), 'allow'));
   test('into protected denied', () => assert.equal(check(MERGE, { exec: ghOk({ 'gh pr view': prView('main') }) }), 'deny'));

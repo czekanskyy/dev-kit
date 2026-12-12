@@ -244,3 +244,6 @@ if (isMain(import.meta.url)) {
   }
   process.exit(0);
 }
+
+/** Task 3.4 stub. */
+export function fileHookVerdict() {}

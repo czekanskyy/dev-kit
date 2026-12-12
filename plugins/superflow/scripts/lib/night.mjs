@@ -311,3 +311,6 @@ export function samePath(a, b) {
   }
   return false;
 }
+
+/** Task 3.4 stub. */
+export function nightFiles() {}
