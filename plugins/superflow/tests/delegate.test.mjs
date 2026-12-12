@@ -466,6 +466,7 @@ describe('Grok (a temporary detached worktree, read-only flags, the tree checked
       ['.', ['worktree', 'remove', '--force', '.claude/worktrees/w2']],
       ['vendor/lib', ['update-server-info']],
       ['vendor/lib', ['config', 'branch.x.remote', 'origin']],
+      ['.', ['config', 'branch.dev.description', 'line one\nline two\n']],
     ]) {
       const r = delegate(dir, ['diff', '--base', 'base'], { mode: 'gitin', env: { FAKE_CLI_FILE: where, FAKE_CLI_TEXT: JSON.stringify(args) } });
       assert.equal(r.status, 0, `git ${args.join(' ')} in ${where}: ${r.out}`);
@@ -648,7 +649,7 @@ describe('Grok (a temporary detached worktree, read-only flags, the tree checked
     assert.ok(recordWrite.out.includes('.git/worktrees/private-repo/config'), recordWrite.out);
   });
 
-  test('another session\'s worktree added, written or removed during the call is not blamed, whether its folder is ignored or not', () => {
+  test('another session\'s worktree added, written or removed during the call is not blamed, whether its folder is ignored or not', (t) => {
     for (const ignore of ['', '.claude/worktrees/*\n']) {
       const dir = repo();
       if (ignore) {
@@ -698,6 +699,20 @@ describe('Grok (a temporary detached worktree, read-only flags, the tree checked
         env: { FAKE_CLI_FILE: dir, FAKE_CLI_TEXT: JSON.stringify(['worktree', 'add', '-q', '--detach', '.claude/worktrees/w3', 'HEAD']) },
       });
       assert.equal(added.status, 0, `a worktree added, through a junction: ${added.out}`);
+      // A worktree whose .git file holds a relative path (git 2.48 and later).
+      let relative = true;
+      try {
+        git(dir, 'worktree', 'add', '-q', '--relative-paths', '--detach', '.claude/worktrees/w4', 'HEAD');
+      } catch {
+        relative = false;
+        t.diagnostic('this git has no --relative-paths: that case did not run');
+      }
+      if (relative) {
+        const r = delegate(via, ['diff', '--base', 'base'], { mode: 'writefile', env: { FAKE_CLI_FILE: '.claude/worktrees/w4/src/a.js', FAKE_CLI_TEXT: 'another session\n' } });
+        assert.equal(r.status, 0, `a write in a relative-paths worktree, through a junction: ${r.out}`);
+      }
+      const removing = delegate(via, ['diff', '--base', 'base'], { mode: 'rmfile', env: { FAKE_CLI_FILE: '.claude/worktrees/w1/.git' } });
+      assert.equal(removing.status, 0, `w1 losing its .git first, through a junction: ${removing.out}`);
     }
     // The first worktree, under a worktrees folder ignored whole that is not there yet (as init writes
     // it), and one whose name holds a slash, under `/*`.
@@ -727,6 +742,18 @@ describe('Grok (a temporary detached worktree, read-only flags, the tree checked
     const shared = path.join(tmp('superflow-cont-'), 'shared.config');
     fs.writeFileSync(shared, '[probe]\n\tkey = s\n');
     fs.appendFileSync(path.join(nested, '.git', 'config'), `[probe]\n\tkey = a # a note \\\n[include]\n\tpath = ${shared.replace(/\\/g, '/')}\n`);
+    // Two headers on one line, and an include path that goes on in the next line.
+    const second = path.join(path.dirname(shared), 'second.config');
+    const third = path.join(path.dirname(shared), 'third.config');
+    fs.writeFileSync(second, '[probe]\n\ttwo = 2\n');
+    fs.writeFileSync(third, '[probe]\n\tthree = 3\n');
+    const thirdPath = third.replace(/\\/g, '/');
+    fs.appendFileSync(
+      path.join(nested, '.git', 'config'),
+      `[core] [include] path = ${second.replace(/\\/g, '/')}\n[include]\n\tpath = ${thirdPath.slice(0, -4)}\\\n${thirdPath.slice(-4)}\n`,
+    );
+    assert.equal(git(nested, 'config', '--get', 'probe.two').trim(), '2', 'git follows the include after two headers');
+    assert.equal(git(nested, 'config', '--get', 'probe.three').trim(), '3', 'git follows the continued include path');
     // An alias whose value goes on into a line that looks like a branch header.
     fs.appendFileSync(path.join(dir, '.git', 'config'), '[alias]\n\tx = y\\\n[branch "a"]\n\tdescription = !echo one\n');
     assert.equal(git(nested, 'config', '--get', 'probe.key').trim(), 's', 'git follows the include');
@@ -735,6 +762,11 @@ describe('Grok (a temporary detached worktree, read-only flags, the tree checked
     const included = delegate(dir, ['diff', '--base', 'base'], { mode: 'writefile', env: { FAKE_CLI_FILE: shared, FAKE_CLI_TEXT: '[core]\n\tfsmonitor = planted\n' } });
     assert.equal(included.status, 1, included.out);
     assert.ok(included.out.includes(shared.replace(/\\/g, '/')), included.out);
+    for (const file of [second, third]) {
+      const r = delegate(dir, ['diff', '--base', 'base'], { mode: 'writefile', env: { FAKE_CLI_FILE: file, FAKE_CLI_TEXT: '[core]\n\tfsmonitor = planted\n' } });
+      assert.equal(r.status, 1, `${file}: ${r.out}`);
+      assert.ok(r.out.includes(file.replace(/\\/g, '/')), r.out);
+    }
     const config = fs.readFileSync(path.join(dir, '.git', 'config'), 'utf8');
     const alias = delegate(dir, ['diff', '--base', 'base'], {
       mode: 'writefile',

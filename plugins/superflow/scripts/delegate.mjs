@@ -158,7 +158,7 @@ const HEADER = /^\s*\[(?:[^\]"]|"(?:[^"\\]|\\.)*")*\]/;
 const BRANCH_HEADER = /^\s*\[\s*branch(?:\s+"[^"\\\]]*"|\.[^\]\s]*)\s*\]$/i;
 /** A branch key that runs nothing: git elsewhere in the repository writes them. */
 const BRANCH_KEY =
-  /^\s*(?:remote|merge|pushremote|rebase|description|mergeoptions|vscode-merge-base|gh-merge-base|gk-[\w-]+|github-pr-[\w-]+)\s*=[^\\]*?\s*$/i;
+  /^\s*(?:remote|merge|pushremote|rebase|description|mergeoptions|vscode-merge-base|gh-merge-base|gk-[\w-]+|github-pr-[\w-]+)\s*=(?:[^\\\n]|\\[^\n])*$/i;
 
 /** True when a config value goes on in the next line: it ends in a backslash outside a comment. */
 function valueContinues(value) {
@@ -183,8 +183,9 @@ function* configLines(text) {
   const lines = text.split(/\r?\n/);
   for (let i = 0; i < lines.length; i++) {
     let line = lines[i];
-    const header = HEADER.exec(line);
-    if (header) line = line.slice(header[0].length);
+    // git reads several headers on one line: the last one holds what follows.
+    let header = null;
+    for (let h; (h = HEADER.exec(line)); line = line.slice(h[0].length)) header = h;
     const value = /^\s*[a-z][-a-z0-9]*\s*=(.*)$/i.exec(line)?.[1];
     if (value !== undefined) {
       let joined = value;
@@ -472,8 +473,8 @@ export function treeState(root, skip = []) {
   } catch {
     // detached
   }
-  // Its real path: git writes real paths in a worktree's .git file, and the root may be a junction
-  // or a subst drive on Windows.
+  // Its real path: git writes real paths in a worktree's .git file, and the root may be opened
+  // through a junction or a link.
   const common = realOr(path.resolve(root, git(root, ['rev-parse', '--git-common-dir']).trim()));
   // Left out: this script's own scratch folder (when the temp folder lies in the repository).
   const skipped = (rel) => skip.some((s) => s === path.join(root, rel) || inside(s, path.join(root, rel)));
