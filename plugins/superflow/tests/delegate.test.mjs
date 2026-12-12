@@ -256,7 +256,7 @@ describe('Grok (a temporary detached worktree, read-only flags, the tree checked
     const dir = repo();
     const marker = `${dir}-textconv-ran`;
     write(dir, '.gitattributes', '*.js diff=conv\n');
-    write(dir, 'tools/conv.cjs', `require('fs').writeFileSync(${JSON.stringify(marker)}, 'ran'); process.stdout.write('CONVERTED\\n');\n`);
+    write(dir, 'tools/conv.cjs', `require('fs').writeFileSync(${JSON.stringify(marker)}, 'ran'); process.stdout.write(['CONV', 'ERTED'].join('') + '\\n');\n`);
     git(dir, 'add', '.');
     git(dir, 'commit', '-q', '-m', 'driver');
     git(dir, 'config', 'diff.conv.textconv', `"${process.execPath.replace(/\\/g, '/')}" tools/conv.cjs`);

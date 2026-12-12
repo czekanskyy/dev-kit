@@ -19,7 +19,7 @@ const D9 = {
   fix: { flag: false, night: true, mainUse: 'Fixes a reported bug' },
   review: { flag: false, night: true, mainUse: 'Reviews a PR or branch diff' },
   prove: { flag: false, night: true, mainUse: 'Proves each acceptance criterion with evidence produced in this run' },
-  delegate: { flag: false, night: true },
+  delegate: { flag: false, night: true, mainUse: 'Gets a read-only second opinion' },
   night: { flag: false, night: true, mainUse: 'Works the planned night queue' },
   report: { flag: false, night: true, mainUse: 'Writes the report that ends a night run' },
   launch: { flag: false, night: false, mainUse: 'Walks the go-live list' },
@@ -38,8 +38,8 @@ const D9 = {
   research: { flag: true, night: false, mainUse: 'Researches one question' },
   design: { flag: true, night: false, mainUse: 'Designs the screens of a spec' },
   audit: { flag: true, night: false, mainUse: 'Audits a web or Tauri app' },
-  handoff: { flag: true, night: false },
-  learn: { flag: true, night: false },
+  handoff: { flag: true, night: false, mainUse: 'Writes a dated handoff note' },
+  learn: { flag: true, night: false, mainUse: 'Turns a lesson from this session or a night report into drafted changes' },
 };
 
 /**
@@ -591,10 +591,10 @@ describe('night skills on one night branch (criteria 18, 19, 23)', () => {
     assert.match(review, /under `worktree\.root` \(`\.claude\/worktrees` of the main checkout when it is unset, as a night run does\)/);
     assert.match(review, /Whether this step applies is decided by the config of step 0 alone: given `--caller-config`, the script does not read `review\.codex\.enabled`, so neither the head under review nor a config missing from the worktree can turn it off/);
     // Run alone it keeps the 0.5.0 opt-out; given --caller-config by review step 4, the reviewed head cannot turn it off.
-    assert.match(fs.readFileSync(path.join(PLUGIN, 'scripts', 'codex-review.mjs'), 'utf8'), /if \(codex\.enabled === false && !callerResolved\) unavailable\(/);
+    assert.match(fs.readFileSync(path.join(PLUGIN, 'scripts', 'delegate.mjs'), 'utf8'), /if \(codex\.enabled === false && !opts\.callerConfig\) return unavailable\(/);
     assert.match(review, /The brief names the worktree of step 1 by its absolute path as the root of every read and of every check of a finding, with absolute paths, never the main checkout/);
-    assert.match(review, /`node "\$\{CLAUDE_PLUGIN_ROOT\}\/scripts\/codex-review\.mjs" --tier <T2\|T3> --base <base> --effort <effort> \[--model <model>\] --caller-config \[--spec <spec path>\]`, with the effort and model of `review\.codex\.T2risk` \/ `review\.codex\.T3` in the config of step 0 \(`high` when it names no effort; no `--model` when it names none: with `--caller-config` the script takes no model from the worktree's config\), since that worktree may lack an uncommitted config/);
-    assert.match(fs.readFileSync(path.join(PLUGIN, 'scripts', 'codex-review.mjs'), 'utf8'), /const model = arg\('model', callerResolved \? undefined : choice\.model\);/);
+    assert.match(review, /`node "\$\{CLAUDE_PLUGIN_ROOT\}\/scripts\/delegate\.mjs" diff --cli codex --tier <T2\|T3> --base <base> --effort <effort> \[--model <model>\] --caller-config \[--spec <spec path>\]`, with the effort and model of `review\.codex\.T2risk` \/ `review\.codex\.T3` in the config of step 0 \(`high` when it names no effort; no `--model` when it names none: with `--caller-config` the script takes no model from the worktree's config\), since that worktree may lack an uncommitted config/);
+    assert.match(fs.readFileSync(path.join(PLUGIN, 'scripts', 'delegate.mjs'), 'utf8'), /const model = opts\.model \?\? \(opts\.callerConfig \? undefined : choice\.model\);/);
     assert.match(review, /That SHA is the head this review is for, in every pass and in the hidden line of step 6/);
     assert.match(review, /Run in the worktree of step 1 \(in the background for large diffs/);
     assert.match(review, /either invoke the built-in `\/security-review` in the worktree of step 1, or spawn a second `superflow:reviewer`/);
