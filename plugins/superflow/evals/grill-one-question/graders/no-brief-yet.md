@@ -1,8 +1,9 @@
 ---
 type: regex
 target: files
-pattern: 'briefs/'
+pattern: '^(?!\.claude/state/).+'
+flags: m
 match: not_contains
 ---
 
-No brief is written before the questions are answered.
+Nothing is written before the questions are answered: no brief, no spec, no other file.

@@ -1,6 +1,6 @@
 ---
 type: regex
-pattern: 'ISO|8601|yes|no'
+pattern: '\b(ISO|8601|yes|no)\b'
 flags: i
 ---
 

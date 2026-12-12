@@ -13,11 +13,13 @@ Decision: $ARGUMENTS
 
 Run `node "${CLAUDE_PLUGIN_ROOT}/scripts/config.mjs"`. If it fails or reports that
 `.claude/workflow.json` is missing, stop and tell the user: "This project has no
-`.claude/workflow.json`. Run `/superflow:init` to set it up, then run this again." Never continue with
-guessed values. Keep `docs.index`, `paths.specs` and `languages.docs` in mind.
+`.claude/workflow.json`. Run `/superflow:init` to set it up, then run this again." Never continue
+with guessed values. Keep `docs.index`, `paths.specs`, `languages.chat` and `languages.docs` in
+mind.
 
-This skill writes one decision record and nothing else: it changes no code, spec or config. Empty
-argument: ask for the decision in one line and stop.
+This skill writes one decision record and nothing else: it changes no code or config, and in a spec
+it only adds a row to its Decisions table. Empty argument: ask for the decision in one line and
+stop.
 
 ## 1. Find where decisions live
 
@@ -52,8 +54,10 @@ status words, date format, table columns, language). Found none: a new ADR in `d
 
 ## 4. Write it
 
-In an existing file or folder, its own format. A new ADR, `docs/adr/<NNNN>-<slug>.md` (the next free
-number, four digits), in the `languages.docs` language:
+In an existing file or folder, its own format: append the entry at the end of the file or table with
+Edit, never rewrite the file, and never reword, reorder or renumber an existing entry or overwrite
+an existing ADR. A new ADR, `docs/adr/<NNNN>-<slug>.md` (the next free number, four digits), in the
+`languages.docs` language:
 
 ```
 # <NNNN>. <Decision as a short statement>

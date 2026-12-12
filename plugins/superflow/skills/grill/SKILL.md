@@ -13,9 +13,9 @@ Idea: $ARGUMENTS
 
 Run `node "${CLAUDE_PLUGIN_ROOT}/scripts/config.mjs"`. If it fails or reports that
 `.claude/workflow.json` is missing, stop and tell the user: "This project has no
-`.claude/workflow.json`. Run `/superflow:init` to set it up, then run this again." Never continue with
-guessed values. Keep `paths.specs`, `docs.index` and `languages.chat` in mind; ask and write in the
-`languages.chat` language.
+`.claude/workflow.json`. Run `/superflow:init` to set it up, then run this again." Never continue
+with guessed values. Keep `paths.specs`, `docs.index`, `languages.chat` and `languages.docs` in
+mind; ask and reply in the `languages.chat` language.
 
 No idea given: ask for it in one line and stop. This skill writes one brief and nothing else: no
 spec, no code, no branch.
