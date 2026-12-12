@@ -430,7 +430,8 @@ function takeAssignments(words, env) {
 }
 
 // Returns the number of leading words that make up the wrapper, or 0 when words[0] is not a wrapper.
-function wrapperLength(words, env) {
+// flags records what env -C (a directory) and env -S (a command in one string) hide from the caller.
+function wrapperLength(words, env, flags = {}) {
   const name = baseName(words[0].value);
   const v = (k) => words[k]?.value ?? '';
   let k = 1;
@@ -451,6 +452,10 @@ function wrapperLength(words, env) {
           k++;
           break;
         }
+        if (o === '-C' || o === '--chdir') flags.chdir = v(k + 1);
+        else if (o.startsWith('--chdir=')) flags.chdir = o.slice('--chdir='.length);
+        else if (/^-C./.test(o)) flags.chdir = o.slice(2);
+        if (o === '-S' || o === '--split-string' || o.startsWith('--split-string=') || /^-S./.test(o)) flags.split = true;
         if (['-u', '-C', '-S', '--unset', '--chdir', '--split-string'].includes(o)) {
           k += 2;
           continue;
@@ -528,12 +533,13 @@ function finalize(rc, state) {
   const words = rc.words.slice();
   const envAssignments = {};
   const wrappers = [];
+  const flags = {};
   for (let guard = 0; guard < 20 && words.length; guard++) {
     const before = words.length;
     takeAssignments(words, envAssignments);
     while (words.length && !words[0].quoted && KEYWORDS.has(words[0].value)) words.shift();
     if (words.length) {
-      const n = wrapperLength(words, envAssignments);
+      const n = wrapperLength(words, envAssignments, flags);
       if (n > 0) {
         wrappers.push(baseName(words[0].value));
         words.splice(0, n);
@@ -557,6 +563,8 @@ function finalize(rc, state) {
     depth: rc.depth,
     dialect: rc.ps ? 'powershell' : 'bash',
   };
+  if (flags.chdir !== undefined) cmd.chdir = flags.chdir;
+  if (flags.split) cmd.envSplit = true;
   const result = [cmd];
   const depth = rc.depth + 1;
   if (depth > MAX_DEPTH || argv.length === 0) return result;
