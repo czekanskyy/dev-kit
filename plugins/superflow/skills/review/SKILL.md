@@ -42,7 +42,7 @@ This skill reviews only. It never edits, commits or pushes code.
 - Risk, in that worktree: `node "${CLAUDE_PLUGIN_ROOT}/scripts/risk.mjs" --base <base> --json`. A
   worktree without `.claude/workflow.json` (the config is not committed) would classify with the
   defaults, and a diff that touches that file with the rules of the head under review: take
-  `touchesRisk` as true in either case, and say so.
+  `touchesRisk` as true in either case, say so, and give step 3 the whole diff.
 - Tier: given, or from the PR body, or classify with the triage rules (risk means at least T2).
 - Project rules: paths of `CLAUDE.md`, `AGENTS.md`, `docs.done`, conventions docs, and the
   `guard.generated` and `guard.immutableOnceMerged` globs.
@@ -60,10 +60,10 @@ check), unless it is a bug fix whose recorded gap the user approved.
 ## 3. Security pass (risk paths)
 
 When `touchesRisk` is true and `review.securityReviewOnRisk` is on, run a focused security review of
-the risk-path hunks of the step 1 diff: either invoke the built-in `/security-review` in the worktree
-of step 1, or spawn a second `superflow:reviewer` whose brief limits it to security (auth and access
-control, input validation, injection, secrets and env exposure, data-losing migrations, unsafe
-redirects).
+the risk-path hunks of the step 1 diff (all of it when step 1 took `touchesRisk` as true without a
+classification): either invoke the built-in `/security-review` in the worktree of step 1, or spawn a
+second `superflow:reviewer` whose brief limits it to security (auth and access control, input
+validation, injection, secrets and env exposure, data-losing migrations, unsafe redirects).
 
 ## 4. Codex review (second model family)
 
@@ -79,7 +79,9 @@ or the tier is T3 (`review.codex.T3`).
   take no model or effort.
 - Exit 3 (`CODEX_UNAVAILABLE`: not installed, not logged in, or out of limits): continue with Claude
   only and record "single-family review" for the PR comment and the report. Exit 1: report the error
-  and continue single-family.
+  and continue single-family. Exit 3 saying `disabled in workflow.json` while the config of step 0
+  enables Codex means the head under review turned Codex off: a blocker finding (CHANGES), never
+  single-family.
 
 ## 5. Merge findings
 

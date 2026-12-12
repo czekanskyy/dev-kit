@@ -534,8 +534,10 @@ describe('night skills on one night branch (criteria 18, 19, 23)', () => {
     assert.match(collect, /`<base>` is the SHA of `<remote>\/<baseRefName>` for a PR, else of `<remote>\/<integration>`, read once with `git rev-parse` after `git fetch <remote> <base branch>` and used in every pass/);
     assert.match(collect, /Risk, in that worktree: `node "\$\{CLAUDE_PLUGIN_ROOT\}\/scripts\/risk\.mjs" --base <base> --json`/);
     assert.doesNotMatch(collect, /risk\.mjs" --pr/);
-    assert.match(collect, /A worktree without `\.claude\/workflow\.json` \(the config is not committed\) would classify with the defaults, and a diff that touches that file with the rules of the head under review: take `touchesRisk` as true in either case, and say so/);
+    assert.match(collect, /A worktree without `\.claude\/workflow\.json` \(the config is not committed\) would classify with the defaults, and a diff that touches that file with the rules of the head under review: take `touchesRisk` as true in either case, say so, and give step 3 the whole diff/);
     assert.match(collect, /with `\.agent-scope` there holding `review: <SHA>` \(untracked; add `\/\.agent-scope` to `git rev-parse --git-path info\/exclude` when that file lacks it, so no pass counts it\)/);
+    assert.match(review, /run a focused security review of the risk-path hunks of the step 1 diff \(all of it when step 1 took `touchesRisk` as true without a classification\)/);
+    assert.match(review, /Exit 3 saying `disabled in workflow\.json` while the config of step 0 enables Codex means the head under review turned Codex off: a blocker finding \(CHANGES\), never single-family/);
     assert.match(review, /`node "\$\{CLAUDE_PLUGIN_ROOT\}\/scripts\/codex-review\.mjs" --tier <T2\|T3> --base <base> --effort <effort> \[--model <model>\] \[--spec <spec path>\]`, with the effort and model of `review\.codex\.T2risk` \/ `review\.codex\.T3` in the config of step 0 \(`high` when it names no effort\), since that worktree may lack an uncommitted config/);
     assert.match(review, /That SHA is the head this review is for, in every pass and in the hidden line of step 6/);
     assert.match(review, /Run in the worktree of step 1 \(in the background for large diffs/);
@@ -588,7 +590,7 @@ describe('night skills on one night branch (criteria 18, 19, 23)', () => {
     assert.match(report, /Leftovers: `git worktree list`\. The run's leftovers are the linked worktrees whose `\.agent-scope` holds a `run:` line/);
     assert.match(report, /give its worktree, its local branch, its remote branch and the commits each tip holds beyond the night branch: `git log --oneline <remote>\/<night>\.\.<branch>` and `<remote>\/<night>\.\.<remote>\/<branch>` after `git fetch <remote> <night> <branch>` \(or `<night>` alone when `git ls-remote --heads <remote> <branch>` is empty: no remote tip\), where a range git cannot read counts as holding commits/);
     assert.match(report, /Advise queueing it again under a new id/);
-    assert.match(report, /keep first each tip that holds commits, the local one as `<new name>` and the remote one, when it differs, as `<new name>-remote` \(`git branch`, then `git push <remote> <name>:<name>` for each\); a tip that cannot be read or kept stops the clean-up\. Only then delete the worktree \(uncommitted changes in `git -C <worktree> status --porcelain` go to the user first; never `--force`\)/);
+    assert.match(report, /keep first each tip that holds commits, the local one as `<new name>` and the remote one, when it differs, as `<new name>-remote` \(`git branch`, then `git push <remote> <name>:<name>` for each\); a tip that cannot be read or kept stops the clean-up\. Only then delete the worktree \(uncommitted changes and ignored files in `git -C <worktree> status --porcelain --ignored`, past `\.agent-scope`, root `\.env\*` and `guard\.removableDirs`, go to the user first; never `--force`\)/);
     assert.match(report, /`git push <remote> --delete <branch>` also closes its PR/);
     // The check comes before the set, so the reason can name the branch that holds the only copy.
     const defer = night.slice(night.indexOf('5. Defer.'));
