@@ -29,7 +29,8 @@ This skill reviews only. It never edits, commits or pushes code.
   night run does), with `.agent-scope` there holding `review: <SHA>` (untracked; add `/.agent-scope`
   to `git rev-parse --git-path info/exclude` when that file lacks it, so no pass counts it).
   `<base>` is the SHA of `<remote>/<baseRefName>` for a PR, else of `<remote>/<integration>`, read
-  once with `git rev-parse` after `git fetch <remote> <base branch>` and used in every pass.
+  once with `git rev-parse` after `git fetch <remote> +<base branch>:refs/remotes/<remote>/<base
+  branch>` and used in every pass.
 - The diff, of that SHA and never of the moving PR (`gh pr diff` can show a later push):
   `git diff <base>...<SHA>`.
 - Evidence: the PR body (for a branch, the description `build` hands over or the user points to,
@@ -39,10 +40,11 @@ This skill reviews only. It never edits, commits or pushes code.
   The reviewer needs them for the red-to-green check.
 - Spec: the path given, or the one linked in the PR body, or the task brief. None: review against the
   PR description and say so.
-- Risk, in that worktree: `node "${CLAUDE_PLUGIN_ROOT}/scripts/risk.mjs" --base <base> --json`. A
-  worktree without `.claude/workflow.json` (the config is not committed) would classify with the
-  defaults, and a diff that touches that file with the rules of the head under review: take
-  `touchesRisk` as true in either case, say so, and give step 3 the whole diff.
+- Risk, in that worktree: `node "${CLAUDE_PLUGIN_ROOT}/scripts/risk.mjs" --base <base> --json`. That
+  worktree classifies with its own `.claude/workflow.json`. When it lacks one (the config is not
+  committed) or it differs from the one step 0 loaded (`git diff --no-index --quiet` exits 1: the
+  diff changes it, or the branch forked before a change to it), take `touchesRisk` as true, say so,
+  and give step 3 the whole diff.
 - Tier: given, or from the PR body, or classify with the triage rules (risk means at least T2).
 - Project rules: paths of `CLAUDE.md`, `AGENTS.md`, `docs.done`, conventions docs, and the
   `guard.generated` and `guard.immutableOnceMerged` globs.
