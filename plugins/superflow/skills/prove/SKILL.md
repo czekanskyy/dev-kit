@@ -91,8 +91,8 @@ package to get evidence: no `npm install`, no `npx` of a package that is not ins
   (when it exists, add `-2`, `-3` and so on; never write into an earlier run's folder).
   `<main checkout>` is the path on the first `worktree` line of `git worktree list --porcelain`, so
   the files outlive a task worktree; `<id>` is `<spec slug>-task-<task id>`, `pr-<n>` or a short slug of
-  the brief. First write `<main checkout>/<paths.reports>/proof/.gitignore` holding `*` when it is
-  missing: evidence can hold cookies or tokens, so git never sees it and the checkout stays clean.
+  the brief. First make `<main checkout>/<paths.reports>/proof/.gitignore` hold exactly `*` (write it
+  when missing or different): evidence can hold cookies or tokens, so git never sees it.
   Never write evidence under `.claude/`: Claude Code asks before every write there, and a night
   session cannot answer.
 - Save each screenshot, snapshot, response body and long log there as `<row>-<what>.<ext>` and name
@@ -127,10 +127,10 @@ One row per criterion; a second piece of evidence goes into the same row's Resul
 table to `proof.md` in the evidence folder, in the `languages.pullRequests` language. Then:
 
 - run by `build`: hand the table back; `build` puts it into the PR body;
-- a PR: replace the body's Proof section (a `## Proof` heading in the `languages.pullRequests`
-  language), or add it at the end, and keep the rest of the body as it is: write the new body to a
-  temp file outside the repo, then `gh pr edit <n> --body-file <file>`. No tool attribution, no em
-  dash. The final night PR instead gets the table as one comment headed `## Proof`
+- a PR: read `body` and `headRefOid` again now (another head: post nothing, prove it again), replace
+  only the Proof section (a `## Proof` heading in `languages.pullRequests`) or add it at the end, and
+  write that body to a temp file outside the repo for `gh pr edit <n> --body-file <file>`. No tool
+  attribution, no em dash. The final night PR instead gets the table as one comment headed `## Proof`
   (`gh pr comment <n> --body-file <file>`): `finish` writes and rewrites its body, and that body
   names the review families, which the guard refuses in an edited body. Any other refused edit
   falls back to the same comment;

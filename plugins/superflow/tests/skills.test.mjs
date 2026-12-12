@@ -406,7 +406,8 @@ describe('build and prove (criterion 25)', () => {
 
   test('prove keeps its evidence out of git, fetches a PR head it lacks, runs only the project setup in a worktree it adds, and removes that worktree', () => {
     const prove = fs.readFileSync(path.join(SKILLS, 'prove', 'SKILL.md'), 'utf8').replace(/\s+/g, ' ');
-    assert.match(prove, /First write `<main checkout>\/<paths\.reports>\/proof\/\.gitignore` holding `\*` when it is missing/);
+    assert.match(prove, /First make `<main checkout>\/<paths\.reports>\/proof\/\.gitignore` hold exactly `\*` \(write it when missing or different\)/);
+    assert.match(prove, /a PR: read `body` and `headRefOid` again now \(another head: post nothing, prove it again\), replace only the Proof section/);
     assert.match(prove, /`git fetch <branches\.remote> pull\/<n>\/head` \(a `FETCH_HEAD` other than `headRefOid` means the PR moved: read it again\)/);
     assert.match(prove, /run `worktree\.setup` there if set \(`\{slot\}` is `proof-<n>`, `\{path\}` the worktree\)/);
     assert.match(prove, /the only command here that may fetch the project's locked dependencies/);
