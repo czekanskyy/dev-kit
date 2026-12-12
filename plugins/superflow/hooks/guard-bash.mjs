@@ -369,6 +369,10 @@ function evalGit(cmd, ctx, state, out) {
   // cp and a redirect do.
   if (nightSession(ctx)) {
     const night = (argv) => evalNightFiles({ argv, label: `git ${sub}`, redirects: [], dialect: 'bash', fromXargs: cmd.fromXargs }, ctx, { ...state, cwd: gitCwd }, out);
+    // After a cd inside a subshell the checkout git runs in, and so its branch, is not known.
+    if (state.nightCwds?.length && NIGHT_BRANCH_GIT.has(sub) && !globals.C.some((d) => d !== null && path.isAbsolute(d))) {
+      deny(`git ${sub} after a cd inside a subshell refused in a night run: the guard cannot tell which checkout and branch it runs on. Run it as its own command, or with git -C <absolute path>.`);
+    }
     const pathCommand = ['rm', 'mv', 'restore', 'checkout'].includes(sub);
     if (pathCommand && args.some((a) => a.startsWith('--pathspec-from-file') || a.startsWith(':'))) {
       deny(`git ${sub} with pathspec magic or --pathspec-from-file refused in a night run: the guard cannot tell which files it writes. Name the paths plainly.`);
@@ -383,8 +387,10 @@ function evalGit(cmd, ctx, state, out) {
       const { paths, fromCommit } = gitWorktreePaths(sub, args, gitCwd);
       if (paths.length || cmd.fromXargs) night(['rm', ...(fromCommit || !linked ? ['-r'] : []), '--', ...paths]);
     }
-    if (!linked && rewritesCheckout(sub, args)) {
-      deny(`git ${sub} ${args.join(' ')} refused in the main checkout during a night run: it rewrites the whole checkout and throws away what queue.mjs wrote. Run it in the task worktree.`);
+    if (!linked && switchesBranch(sub, args, gitCwd)) {
+      deny(`git ${sub} ${args.join(' ')} refused in the main checkout during a night run: switching branches there replaces the queue with the other branch's copy. Run it in a task worktree.`);
+    } else if (!linked && rewritesCheckout(sub, args)) {
+      deny(`git ${sub} ${args.join(' ')} refused in the main checkout during a night run: it rewrites the whole checkout and throws away its uncommitted changes, the queue included. Run it in the task worktree.`);
     }
     const outputs = gitOutputFiles(sub, args);
     if (outputs.length) night(['tee', '--', ...outputs]);
@@ -1617,6 +1623,7 @@ function nightArgs(argv, powershell) {
   let newName = null;
   let links = false;
   let noTarget = false;
+  let parents = false;
   const shortValues = baseName(argv[0] ?? '') === 'install' ? GNU_INSTALL_SHORT : GNU_VALUE_SHORT;
   let afterDashes = false;
   const list = (v) => (powershell ? String(v).split(',').filter(Boolean) : [v]);
@@ -1648,6 +1655,7 @@ function nightArgs(argv, powershell) {
       const [name, value] = a.slice(2).split(/=(.*)/s);
       if (name === 'link' || name === 'symbolic-link' || name === 'symbolic') links = true;
       if (name === 'no-target-directory') noTarget = true;
+      if (name === 'parents') parents = true;
       if (value !== undefined) put(role(name), value);
       else if (GNU_VALUE_LONG.has(name) && i + 1 < argv.length) put(role(name), argv[++i]);
       continue;
@@ -1672,7 +1680,7 @@ function nightArgs(argv, powershell) {
     const r = role(a.slice(1));
     if (r && i + 1 < argv.length) put(r, argv[++i]);
   }
-  return { pos, target, dest, newName, links, noTarget };
+  return { pos, target, dest, newName, links, noTarget, parents };
 }
 
 const trimSlash = (p) => normalizePath(p).replace(/(.)\/+$/, '$1');
@@ -1697,7 +1705,7 @@ function nightTargets(cmd, cwd) {
   const file = (p) => out.push({ path: p, tree: false });
   const tree = (p) => out.push({ path: p, tree: true });
   const powershell = cmd.dialect === 'powershell';
-  const { pos, target, dest, newName, links, noTarget } = nightArgs(cmd.argv, powershell);
+  const { pos, target, dest, newName, links, noTarget, parents } = nightArgs(cmd.argv, powershell);
   if (NIGHT_WRITERS.has(b)) pos.forEach(file);
   else if (NIGHT_REMOVERS.has(b)) {
     // GNU rm without -r removes no directory; the others (rmdir, rd /s, Remove-Item) may.
@@ -1715,7 +1723,9 @@ function nightTargets(cmd, cwd) {
     const to = named ?? (pos.length >= 2 ? pos[pos.length - 1] : '.');
     // cp -T copies onto the destination itself, whatever it is.
     const into = !noTarget && (target !== null || sources.length > 1 || (named === null && pos.length < 2) || /[\\/]$/.test(to) || isDirectoryArg(to, cwd));
-    if (into) for (const s of sources) tree(`${trimSlash(to)}/${lastPart(s)}`);
+    // cp --parents keeps the source path under the directory: cp --parents queue/x ../ writes ../queue/x.
+    const under = (s) => (parents ? trimSlash(s).replace(/^(\.\/)+/, '').replace(/^[\\/]+/, '') : lastPart(s));
+    if (into) for (const s of sources) tree(`${trimSlash(to)}/${under(s)}`);
     else tree(to);
     // find -exec cp {} dir/: the name is not known, so the whole directory counts.
     if (into && sources.some((s) => s.includes('{}'))) tree(to);
@@ -1785,6 +1795,28 @@ function gitWorktreePaths(sub, args, gitCwd) {
   return { paths, fromCommit: pos.some((p) => !isPath(p)) };
 }
 
+/** Git commands whose night rules depend on the branch of the checkout they run in. */
+const NIGHT_BRANCH_GIT = new Set(['merge', 'pull', 'push', 'commit', 'rebase', 'cherry-pick', 'revert', 'am', 'reset', 'switch', 'checkout', 'restore', 'stash']);
+
+/**
+ * True when git switch or checkout moves the checkout to another commit: a switch to an existing
+ * branch, a commit or -, an --orphan, or a new branch from a start point. A new branch at HEAD
+ * (switch -c x, checkout -b x) and a path checkout (handled as paths) are not switches.
+ */
+function switchesBranch(sub, args, gitCwd) {
+  if ((sub !== 'switch' && sub !== 'checkout') || args.includes('--')) return false;
+  if (args.includes('--orphan')) return true;
+  const create = sub === 'switch' ? ['-c', '-C', '--create', '--force-create'] : ['-b', '-B'];
+  const pos = [];
+  for (let i = 0; i < args.length; i++) {
+    const a = args[i];
+    if (create.includes(a)) i++;
+    else if (a === '-' || !a.startsWith('-')) pos.push(a);
+  }
+  if (sub === 'switch') return pos.length > 0;
+  return pos.some((p) => p === '-' || !(/[*?[]/.test(p) || fs.existsSync(toAbsolute(p, gitCwd))));
+}
+
 /** True when a git command rewrites the whole checkout: reset --hard, --merge or --keep, a forced switch, or a stash that changes the work tree. */
 function rewritesCheckout(sub, args) {
   if (sub === 'reset') return args.some((a) => ['--hard', '--merge', '--keep'].includes(a));
@@ -1805,7 +1837,10 @@ function gitOutputFiles(sub, args) {
     else if (sub === 'config' && (a === '-f' || a === '--file') && i + 1 < args.length) outputs.push(args[++i]);
     else if (sub === 'config' && a.startsWith('--file=')) outputs.push(a.slice('--file='.length));
   }
-  if (sub === 'bundle' && args[0] === 'create' && args[1]) outputs.push(args[1]);
+  if (sub === 'bundle' && args[0] === 'create') {
+    const file = args.slice(1).find((a) => !a.startsWith('-'));
+    if (file) outputs.push(file);
+  }
   return outputs;
 }
 
@@ -1883,8 +1918,8 @@ function setsShellVariable(cmd, b, names) {
   const raw = cmd.raw ?? '';
   const env = Object.keys(cmd.envAssignments ?? {});
   if (!cmd.argv.length && env.some((k) => new RegExp(`^(${names})$`, 'i').test(k))) return true;
-  if (new RegExp(`\\$env:(${names})\\s*=`, 'i').test(raw)) return true;
-  if (['set-item', 'si', 'new-item', 'ni'].includes(b) && new RegExp(`env:(${names})\\b`, 'i').test(raw)) return true;
+  if (new RegExp(`\\$\\{?env:(${names})\\}?\\s*=`, 'i').test(raw)) return true;
+  if (['set-item', 'si', 'new-item', 'ni'].includes(b) && new RegExp(`env:[\\\\/]?(${names})\\b`, 'i').test(raw)) return true;
   if (new RegExp(`SetEnvironmentVariable\\s*\\(\\s*['"]?(${names})\\b`, 'i').test(raw)) return true;
   return ['export', 'set', 'setx', 'declare', 'typeset'].includes(b) && cmd.argv.slice(1).some((a) => new RegExp(`^(${names})(=|$)`, 'i').test(a));
 }

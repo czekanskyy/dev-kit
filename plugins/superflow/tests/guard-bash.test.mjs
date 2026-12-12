@@ -493,7 +493,17 @@ describe('night rules (criterion 22, safety)', () => {
     ['night: git checkout of the queue without --', 'git checkout HEAD~1 queue/night.md', { night: NIGHT }, 'deny'],
     ['night: git restore --staged only touches the index', 'git restore --staged queue/night.md', { night: NIGHT }, 'allow'],
     ['night: git restore of another file stays allowed', 'git restore src/a.ts', { night: NIGHT }, 'allow'],
-    ['night: git checkout of a branch stays allowed', 'git checkout e1/a', { night: NIGHT }, 'allow'],
+    ['night: git checkout of a branch in the main checkout', 'git checkout e1/a', { night: NIGHT }, 'deny'],
+    ['night: git switch in the main checkout', 'git switch e1/a', { night: NIGHT }, 'deny'],
+    ['night: git switch - in the main checkout', 'git switch -', { night: NIGHT }, 'deny'],
+    ['night: git switch -c at HEAD in the main checkout stays allowed', 'git switch -c e1/new', { night: NIGHT }, 'allow'],
+    ['night: git switch -c from a start point in the main checkout', 'git switch -c e1/new origin/dev', { night: NIGHT }, 'deny'],
+    ['night: git merge after a cd inside a subshell', "bash -c 'cd ../night-worktree && git merge e1/a'", { night: NIGHT }, 'deny'],
+    ['night: git commit after a cd inside a subshell', "bash -c 'cd src && git commit -m x'", { night: NIGHT }, 'deny'],
+    ['night: git status after a cd inside a subshell stays allowed', "bash -c 'cd src && git status'", { night: NIGHT }, 'allow'],
+    ['night: cp --parents into a parent directory', "bash -c 'cd plugins && cp --parents queue/night-state.json ../'", { night: NIGHT }, 'deny'],
+    ['night: cp --parents elsewhere stays allowed', 'cp --parents src/a.ts build/', { night: NIGHT }, 'allow'],
+    ['day: git checkout of a branch stays as in 0.5', 'git checkout e1/a', { night: DAY }, 'allow'],
     ['night: git rm fed by xargs', 'ls queue/* | xargs git rm', { night: NIGHT }, 'deny'],
     ['night: cp --context takes no value', 'cp --context x queue/night.md', { night: NIGHT }, 'deny'],
     ['night: cp -T onto the queue directory', 'cp -rT /tmp/newqueue queue', { night: NIGHT }, 'deny'],
@@ -554,6 +564,10 @@ describe('night rules (criterion 22, safety)', () => {
     ['night: a commit message naming GIT_CONFIG stays allowed', 'git commit -m "Refuse GIT_CONFIG at night"', { night: NIGHT }, 'allow'],
     ['night: PowerShell $env:USERPROFILE', "$env:USERPROFILE='C:/h'", { night: NIGHT, dialect: 'powershell' }, 'deny'],
     ['night: PowerShell Set-Item env:HOME', 'Set-Item env:HOME C:/h', { night: NIGHT, dialect: 'powershell' }, 'deny'],
+    ['night: PowerShell Set-Item Env:\\HOME', 'Set-Item Env:\\HOME C:/h', { night: NIGHT, dialect: 'powershell' }, 'deny'],
+    ['night: PowerShell ${env:GIT_CONFIG_COUNT}', "${env:GIT_CONFIG_COUNT}='1'", { night: NIGHT, dialect: 'powershell' }, 'deny'],
+    ['night: PowerShell ${env:HOME}', "${env:HOME}='C:/h'", { night: NIGHT, dialect: 'powershell' }, 'deny'],
+    ['night: git bundle create -q onto the queue', 'git bundle create -q queue/night.md HEAD', { night: NIGHT }, 'deny'],
     ['night: PowerShell SetEnvironmentVariable of GIT_CONFIG_*', "[Environment]::SetEnvironmentVariable('GIT_CONFIG_COUNT', '1')", { night: NIGHT, dialect: 'powershell' }, 'deny'],
     ['night: many brace lists stay bounded', 'rm {a,b}{a,b}{a,b}{a,b}{a,b}{a,b}{a,b}{a,b}{a,b}{a,b}{a,b}{a,b}{a,b}{a,b}{a,b}{a,b}', { night: NIGHT }, 'allow'],
     ['day: HOME on a git command stays as in 0.5', 'HOME=/tmp/h git status', { night: DAY }, 'allow'],
@@ -570,6 +584,10 @@ describe('night rules (criterion 22, safety)', () => {
     ['day: writing the queue stays as in 0.5', 'echo x > queue/night.md', { night: DAY }, 'allow'],
     ['day: a marker without a branch has no night branch', 'git push origin HEAD:night/2026-12-11', { night: { session: false, branch: null, target: null } }, 'allow'],
   ];
+  test('night: a git command fed by xargs is named in the refusal', () => {
+    const v = evaluateBash('ls queue/* | xargs git restore', { cwd: root, config, exec: mockExec(), branch: 'feature/x', tmpDir: FAKE_TMP, env: {}, night: NIGHT });
+    assert.match(v?.reason ?? '', /git restore run by xargs/);
+  });
   test('night: in a task worktree, a restore from the index, reset --hard and stash stay allowed; from a commit the queue is refused', () => {
     const main = fs.realpathSync(fakeRepo('superflow-nmain-'));
     const wt = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'superflow-nwt-')));
@@ -583,11 +601,17 @@ describe('night rules (criterion 22, safety)', () => {
       const v = evaluateBash(cmd, { cwd: wt, config: { ...configFor(wt), repoRoot: wt }, exec: mockExec(), branch: 'e1/a', tmpDir: FAKE_TMP, env: {}, night: NIGHT });
       return v ? v.decision : 'allow';
     };
-    for (const cmd of ['git restore .', 'git checkout -- .', 'git checkout .', 'git reset --hard HEAD~1', 'git stash', 'git checkout -f e1/b']) {
+    for (const cmd of ['git restore .', 'git checkout -- .', 'git checkout .', 'git reset --hard HEAD~1', 'git stash', 'git checkout -f e1/b', 'git switch e1/b', 'git checkout e1/b']) {
       assert.equal(run(cmd), 'allow', cmd);
     }
-    assert.equal(run('git restore --source=HEAD~1 .'), 'deny');
+    for (const cmd of ['git restore --source=HEAD~1 .', 'git restore -sHEAD~1 .', 'git restore -s HEAD~1 .', 'git checkout HEAD~1 -- .', 'git checkout HEAD~1 .']) {
+      assert.equal(run(cmd), 'deny', cmd);
+    }
     assert.equal(run(`git -C ${main.split(path.sep).join('/')} reset --hard`), 'deny');
+    assert.equal(run(`bash -c 'cd ${main.split(path.sep).join('/')} && git reset --hard'`), 'deny');
+    // After a cd inside a subshell the guard cannot tell which checkout git runs in.
+    assert.equal(run("bash -c 'cd sub && git reset --hard'"), 'deny');
+    assert.equal(run(`git -C ${wt.split(path.sep).join('/')} reset --hard`), 'allow');
   });
   for (const [rule, cmd, opts, expected] of ROWS) {
     test(`${rule}: ${expected}`, () => {
