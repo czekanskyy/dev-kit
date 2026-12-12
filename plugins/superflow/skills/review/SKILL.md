@@ -53,17 +53,18 @@ check), unless it is a bug fix whose recorded gap the user approved.
 ## 3. Security pass (risk paths)
 
 When `touchesRisk` is true and `review.securityReviewOnRisk` is on, run a focused security review of
-the risk-path hunks: either invoke the built-in `/security-review` on the branch, or spawn a second
-`superflow:reviewer` whose brief limits it to security (auth and access control, input validation,
-injection, secrets and env exposure, data-losing migrations, unsafe redirects).
+the risk-path hunks of the step 1 diff: either invoke the built-in `/security-review` in the checkout
+at the head of step 1 (as in step 4), or spawn a second `superflow:reviewer` whose brief limits it
+to security (auth and access control, input validation, injection, secrets and env exposure, data-losing migrations, unsafe redirects).
 
 ## 4. Codex review (second model family)
 
 Applies when `review.codex.enabled` and either the tier is T2 with risk paths (`review.codex.T2risk`)
 or the tier is T3 (`review.codex.T3`).
 
-- Run, with the task branch checked out at the head of step 1 (`git rev-parse HEAD` is that SHA; in
-  the background for large diffs, it can take minutes):
+- Run in a checkout at the head of step 1: the task branch when `git rev-parse HEAD` is that SHA,
+  else a worktree added for it (`git worktree add --detach <path> <SHA>` under `worktree.root`,
+  then `git worktree remove <path>` after the run). In the background for large diffs, it can take minutes:
   `node "${CLAUDE_PLUGIN_ROOT}/scripts/codex-review.mjs" --tier <T2|T3> --base <base> [--spec <spec path>]`.
   It calls Codex read-only with the model and effort from `review.codex.T2risk` / `review.codex.T3`
   (T3 asks for an adversarial review). Do not use `/codex:review` or `/codex:adversarial-review`:
