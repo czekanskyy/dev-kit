@@ -60,19 +60,23 @@ function grokBin() {
   return dir;
 }
 
-/** Runs delegate.mjs in cwd with a clean environment: the fake home, PATH = [bin] + git, the fake's mode and log. */
-function delegate(cwd, args, { mode = 'ok', codex = true, grok = true, marker = '' } = {}) {
+/**
+ * Runs delegate.mjs in cwd with a clean environment: the fake home, PATH = [bin] + git, the fake's
+ * mode and log, and Windows' default program search (the current folder first) back on.
+ */
+function delegate(cwd, args, { mode = 'ok', codex = true, grok = true, marker = '', pathBefore = [], env: extra = {} } = {}) {
   const log = path.join(tmp('superflow-log-'), 'calls.jsonl');
   const h = home({ codex });
   const env = {};
-  for (const [k, v] of Object.entries(process.env)) if (!/^(path|home|userprofile|fake_cli_\w+)$/i.test(k)) env[k] = v;
+  for (const [k, v] of Object.entries(process.env)) if (!/^(path|home|userprofile|fake_cli_\w+|nodefaultcurrentdirectoryinexepath)$/i.test(k)) env[k] = v;
   Object.assign(env, {
     HOME: h,
     USERPROFILE: h,
-    PATH: [...(grok ? [grokBin()] : []), GIT_DIR].join(path.delimiter),
+    PATH: [...(grok ? [grokBin()] : []), ...pathBefore, GIT_DIR].join(path.delimiter),
     FAKE_CLI_MODE: mode,
     FAKE_CLI_LOG: log,
     FAKE_CLI_MARKER: marker,
+    ...extra,
   });
   const r = spawnSync(process.execPath, [SCRIPT, ...args], { cwd, env, encoding: 'utf8', timeout: 60_000 });
   const calls = fs.existsSync(log) ? fs.readFileSync(log, 'utf8').trim().split('\n').map((l) => JSON.parse(l)) : [];
@@ -396,6 +400,31 @@ describe('Grok (a temporary detached worktree, read-only flags, the tree checked
       assert.equal(r.status, 0, `${cli}: ${r.out}`);
       assert.match(r.stdout, /FAKE-FINDING/);
     }
+  });
+
+  test('a folder swapped for a link (a junction on Windows) to an identical copy fails the call', () => {
+    const dir = repo();
+    const marker = path.join(tmp('superflow-swap-'), 'unused');
+    const r = delegate(dir, ['diff', '--base', 'base'], { mode: 'swapdir', marker });
+    assert.equal(r.status, 1, r.out);
+    assert.match(r.out, /\bsrc\//);
+    assert.doesNotMatch(r.stdout, /FAKE-FINDING|APPROVE/);
+  });
+
+  test('git is the absolute program found before the run, past a .cmd wrapper, never one the CLI put in the checkout', () => {
+    const wrappers = tmp('superflow-wrap-');
+    fs.writeFileSync(path.join(wrappers, process.platform === 'win32' ? 'git.cmd' : 'git.txt'), '@exit /b 7\r\n');
+    const r = delegate(repo(), ['diff', '--base', 'base'], { mode: 'cwdgit', pathBefore: [wrappers] });
+    assert.equal(r.status, 1, r.out);
+    assert.match(r.out, /changed the working tree: git(\.exe)?\b/);
+    assert.doesNotMatch(r.out, /Command failed/);
+  });
+
+  test('a CLI that does not finish in time is stopped, and the call says so (exit 1)', () => {
+    const r = delegate(repo(), ['diff', '--base', 'base'], { mode: 'hang', env: { SUPERFLOW_DELEGATE_TIMEOUT_MS: '1500' } });
+    assert.equal(r.status, 1, r.out);
+    assert.match(r.out, /codex did not finish within 2 seconds and was stopped\. Its opinion is dropped/);
+    assert.doesNotMatch(r.stdout, /FAKE-FINDING|APPROVE/);
   });
 
   test('removing the temporary worktree after Grok ran follows no link it left, there or in its git folder', () => {

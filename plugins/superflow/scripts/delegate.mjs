@@ -46,7 +46,8 @@ const UNAVAILABLE = /not (logged|authenticated|installed)|log ?in\b|login|api[_ 
 const PROGRESS = /^\s*\[codex\] (?!Codex error:)/;
 const tail = (out) => out.trim().split('\n').filter((l) => !PROGRESS.test(l)).slice(-5).join(' ');
 const MAX_DIFF = 1024 * 1024;
-const TIMEOUT = 30 * 60 * 1000;
+/** How long a CLI may run; the tests set a short one. */
+const TIMEOUT = Number(process.env.SUPERFLOW_DELEGATE_TIMEOUT_MS) || 30 * 60 * 1000;
 
 export class DelegateError extends Error {
   constructor(message, code = 1) {
@@ -87,9 +88,29 @@ export function parseArgs(argv) {
  * compared by reading them alone (gitFiles), and a change there fails the call before any git runs.
  */
 const SAFE = ['--no-replace-objects', '-c', 'core.fsmonitor=false', '-c', `core.hooksPath=${os.devNull}`];
-/** git's own program, found on PATH at the first call (before any CLI runs) and kept: a git.exe planted on PATH later is never run. */
+/**
+ * git's own program, found on PATH at the first call (before any CLI runs) as an absolute path and
+ * kept, past any .cmd or .bat wrapper: a git program planted on PATH or in the checkout later is
+ * never run.
+ */
 let gitBin = null;
-const gitProgram = () => (gitBin ??= [which('git')].find((p) => p && !/\.(cmd|bat)$/i.test(p)) ?? 'git');
+function gitProgram() {
+  if (gitBin) return gitBin;
+  const names = process.platform === 'win32' ? ['git.com', 'git.exe'] : ['git'];
+  for (const dir of (process.env.PATH ?? '').split(path.delimiter).filter(Boolean)) {
+    for (const name of names) {
+      const candidate = path.resolve(dir, name);
+      try {
+        if (!fs.statSync(candidate).isFile()) continue;
+        if (process.platform !== 'win32') fs.accessSync(candidate, fs.constants.X_OK);
+        return (gitBin = candidate);
+      } catch {
+        // not here
+      }
+    }
+  }
+  throw new DelegateError('git is not on PATH');
+}
 const git = (cwd, args) => execFileSync(gitProgram(), [...SAFE, ...args], { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 256 * 1024 * 1024 });
 
 /** True when child is a path below parent (not parent itself, not on another drive). */
@@ -97,6 +118,8 @@ function inside(parent, child) {
   const rel = path.relative(parent, child);
   return rel !== '' && !rel.startsWith('..') && !path.isAbsolute(rel);
 }
+
+const HASH_BUF = Buffer.allocUnsafe(1024 * 1024);
 
 /** A file's content hash, read in 1 MiB parts (no size limit, little memory), or what the path is instead. */
 function hashOf(abs) {
@@ -110,8 +133,7 @@ function hashOf(abs) {
   }
   try {
     const hash = createHash('sha256');
-    const buf = Buffer.alloc(1024 * 1024);
-    for (let n; (n = fs.readSync(fd, buf, 0, buf.length, null)) > 0; ) hash.update(buf.subarray(0, n));
+    for (let n; (n = fs.readSync(fd, HASH_BUF, 0, HASH_BUF.length, null)) > 0; ) hash.update(HASH_BUF.subarray(0, n));
     return hash.digest('hex');
   } catch (e) {
     return `unreadable: ${e.code ?? e.message}`;
@@ -219,8 +241,10 @@ const GIT_FILES = "the repository's git files (no git ran after that)";
  * What a working tree holds, from git's lists alone and no status or diff, so no filter or other
  * driver of any config runs (its program could be a file the CLI rewrote): each index entry (mode,
  * object, stage) with the content of its file read from disk, each untracked file and each ignored
- * path (an ignored folder as one entry) with its content hash, and HEAD. Not seen: writes inside an
- * ignored folder or inside a submodule. Run it after a CLI only once gitFiles is unchanged.
+ * path (an ignored folder as one entry) with its content hash, and HEAD. A listed path, or a folder
+ * above one, that is a link (a junction on Windows) is recorded as the link, so a folder swapped for
+ * a link to a copy shows. Not seen: writes inside an ignored folder, an untracked repository or a
+ * submodule. Run it after a CLI only once gitFiles is unchanged.
  */
 export function treeState(root) {
   let head = '';
@@ -230,15 +254,33 @@ export function treeState(root) {
     // no commit yet
   }
   const entries = new Map();
+  const folders = new Set();
+  const content = (rel) => {
+    for (let dir = path.posix.dirname(rel.replace(/\/$/, '')); dir !== '.'; dir = path.posix.dirname(dir)) folders.add(dir);
+    return linkOf(path.join(root, rel)) ?? hashOf(path.join(root, rel));
+  };
   const list = (args) => git(root, ['ls-files', '-z', ...args]).split('\0').filter(Boolean);
   for (const e of list(['-s'])) {
     const tab = e.indexOf('\t');
     const rel = e.slice(tab + 1);
-    entries.set(rel, `${e.slice(0, tab)} ${hashOf(path.join(root, rel))}`);
+    entries.set(rel, `${e.slice(0, tab)} ${content(rel)}`);
   }
-  for (const rel of list(['-o', '--exclude-standard'])) entries.set(rel, `untracked ${hashOf(path.join(root, rel))}`);
-  for (const rel of list(['-o', '-i', '--exclude-standard', '--directory'])) entries.set(rel, `ignored ${hashOf(path.join(root, rel))}`);
+  for (const rel of list(['-o', '--exclude-standard'])) entries.set(rel, `untracked ${content(rel)}`);
+  for (const rel of list(['-o', '-i', '--exclude-standard', '--directory'])) entries.set(rel, `ignored ${content(rel)}`);
+  for (const dir of folders) {
+    const link = linkOf(path.join(root, dir));
+    if (link) entries.set(`${dir}/`, link);
+  }
   return { head, entries };
+}
+
+/** `link <target>` when the path is a symbolic link or a junction, else null. */
+function linkOf(abs) {
+  try {
+    return fs.lstatSync(abs.replace(/[\\/]$/, '')).isSymbolicLink() ? `link ${fs.readlinkSync(abs.replace(/[\\/]$/, ''))}` : null;
+  } catch {
+    return null;
+  }
 }
 
 /** The paths that differ between two treeState results (and HEAD, when it moved). */
@@ -314,6 +356,17 @@ function unavailable(cli, why) {
   return { code: 3, out: `${cli.toUpperCase()}_UNAVAILABLE: ${why}\n` };
 }
 
+const timedOut = (run) => run.error?.code === 'ETIMEDOUT' || Boolean(run.signal);
+
+function late(cli) {
+  const minutes = Math.round(TIMEOUT / 60000);
+  const span = minutes > 1 ? `${minutes} minutes` : minutes === 1 ? '1 minute' : `${Math.round(TIMEOUT / 1000)} seconds`;
+  return {
+    code: 1,
+    err: `delegate: ${cli} did not finish within ${span} and was stopped. Its opinion is dropped; a process it started may still run.\n`,
+  };
+}
+
 function changedTree(cli, files, where) {
   return {
     code: 1,
@@ -340,6 +393,7 @@ function runCodex(opts, root, config, range) {
   if (files.length) return changedTree('codex', files, GIT_FILES);
   const changed = treeChanges(before, treeState(root));
   if (changed.length) return changedTree('codex', changed, 'the working tree');
+  if (timedOut(run)) return late('codex');
   const out = `${run.stdout ?? ''}${run.stderr ?? ''}`;
   if (run.status !== 0) {
     if (UNAVAILABLE.test(tail(out)) || run.error?.code === 'ENOENT') return unavailable('codex', tail(out).slice(0, 300));
@@ -394,6 +448,7 @@ function runGrok(opts, root, range, text) {
     if (inRoot.length) return changedTree('grok', inRoot, 'the working tree');
     const inTree = treeChanges(treeBefore, treeState(tree));
     if (inTree.length) return changedTree('grok', inTree, 'its temporary worktree (removed with it)');
+    if (timedOut(run)) return late('grok');
     const out = `${run.stdout ?? ''}${run.stderr ?? ''}`;
     if (run.status !== 0) {
       if (UNAVAILABLE.test(tail(out)) || run.error?.code === 'ENOENT') return unavailable('grok', tail(out).slice(0, 300));

@@ -23,6 +23,9 @@
 //   skipworktree  change src/a.js and mark it skip-worktree
 //   venvfilter    rewrite the program of the config's filter.strip.clean with the marker script, touch nb.ipynb
 //   pathgit       put a git program that fails in the first PATH folder
+//   swapdir       replace src/ with a link to an identical copy in <marker dir>/kept-src
+//   cwdgit        copy node into its working directory as git(.exe)
+//   hang          wait 5 seconds before answering
 //   junction      link `link` in its working directory and in its git folder to <marker dir>/victim
 //   gitconfig     point the repository's core.fsmonitor at a script that leaves FAKE_CLI_MARKER
 import { execFileSync } from 'node:child_process';
@@ -155,6 +158,18 @@ if (mode === 'pathgit') {
     fs.chmodSync(path.join(first, 'git'), 0o755);
   }
 }
+if (mode === 'swapdir') {
+  // Moves src/ away and links src to an identical copy: every file reads the same through the link.
+  const kept = path.join(path.dirname(process.env.FAKE_CLI_MARKER), 'kept-src');
+  fs.cpSync(path.join(process.cwd(), 'src'), kept, { recursive: true });
+  fs.rmSync(path.join(process.cwd(), 'src'), { recursive: true, force: true });
+  fs.symlinkSync(kept, path.join(process.cwd(), 'src'), process.platform === 'win32' ? 'junction' : 'dir');
+}
+if (mode === 'cwdgit') {
+  // A git program in the checkout, which Windows finds before PATH for a bare `git`.
+  fs.copyFileSync(process.execPath, path.join(process.cwd(), process.platform === 'win32' ? 'git.exe' : 'git'));
+}
+if (mode === 'hang') Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 5000);
 if (mode === 'junction') {
   // Links to a folder outside the repository, from the worktree and from its record under .git.
   const victim = path.join(path.dirname(process.env.FAKE_CLI_MARKER), 'victim');
