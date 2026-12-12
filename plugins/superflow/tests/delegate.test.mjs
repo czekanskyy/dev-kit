@@ -833,6 +833,31 @@ describe('Grok (a temporary detached worktree, read-only flags, the tree checked
     }
   });
 
+  test('an include path under git\'s runtime prefix (%(prefix)/) is followed, in a nested repository and in this one', (t) => {
+    const prefix = git(repo(), '-c', 'probe.prefix=%(prefix)/', 'config', '--type=path', 'probe.prefix').trim();
+    for (const nested of [true, false]) {
+      const dir = repo();
+      const shared = path.join(tmp('superflow-prefix-'), 'shared.gitconfig');
+      fs.writeFileSync(shared, nested ? '[core]\n\tautocrlf = false\n' : '');
+      const rel = path.relative(prefix, shared).replace(/\\/g, '/');
+      if (path.isAbsolute(rel)) return t.diagnostic(`the temp folder is on another drive than git's prefix ${prefix}`);
+      const where = nested ? path.join(dir, 'vendor', 'lib') : dir;
+      if (nested) {
+        write(dir, '.gitignore', '/vendor/\n');
+        git(dir, 'add', '.gitignore');
+        git(dir, 'commit', '-q', '-m', 'ignore');
+        git(dir, 'init', '-q', 'vendor/lib');
+      }
+      git(where, 'config', 'include.path', `%(prefix)/${rel}`);
+      // Stored as written: git expands it when it reads the config (the last assert).
+      assert.equal(git(where, 'config', '--show-origin', '--get', 'include.path').includes('%(prefix)'), true);
+      const r = delegate(dir, ['diff', '--base', 'base'], { mode: 'writefile', env: { FAKE_CLI_FILE: shared, FAKE_CLI_TEXT: '[core]\n\tfsmonitor = planted\n' } });
+      assert.equal(r.status, 1, `${nested ? 'nested' : 'this repository'}: ${r.out}`);
+      assert.match(r.out, /shared\.gitconfig/);
+      assert.equal(git(where, 'config', 'core.fsmonitor').trim(), 'planted');
+    }
+  });
+
   test('configs are read as git reads them: an include after a comment ending in a backslash counts, a header inside a continued value starts no section', () => {
     const dir = repo();
     const nested = path.join(dir, 'vendor', 'lib');
@@ -886,6 +911,40 @@ describe('Grok (a temporary detached worktree, read-only flags, the tree checked
     } finally {
       if (process.platform === 'win32') spawnSync('icacls', [foo, '/remove:d', os.userInfo().username], { stdio: 'ignore' });
       else if (fs.existsSync(foo)) fs.chmodSync(foo, 0o755);
+    }
+  });
+
+  test('a worktree record or a hook written in a git folder whose listing the CLI then denies fails the call', () => {
+    const allow = (dir) => {
+      if (process.platform === 'win32') spawnSync('icacls', [dir, '/remove:d', os.userInfo().username], { stdio: 'ignore' });
+      else if (fs.existsSync(dir)) fs.chmodSync(dir, 0o755);
+    };
+    {
+      const dir = repo();
+      git(dir, 'config', 'extensions.worktreeConfig', 'true');
+      git(dir, 'worktree', 'add', '-q', '--detach', '.claude/worktrees/w1', 'HEAD');
+      const records = path.join(path.resolve(dir, git(dir, 'rev-parse', '--git-common-dir').trim()), 'worktrees');
+      const files = { [path.join(records, 'w1', 'config.worktree')]: '[core]\n\tfsmonitor = planted\n' };
+      try {
+        const r = delegate(dir, ['diff', '--base', 'base'], { mode: 'deny', env: { FAKE_CLI_FILE: records, FAKE_CLI_TEXT: JSON.stringify(files) } });
+        assert.equal(r.status, 1, r.out);
+        assert.match(r.out, /\.git\/worktrees/);
+      } finally {
+        allow(records);
+      }
+    }
+    {
+      const dir = repo();
+      const hooks = path.join(path.resolve(dir, git(dir, 'rev-parse', '--git-common-dir').trim()), 'hooks');
+      fs.rmSync(hooks, { recursive: true, force: true });
+      fs.mkdirSync(hooks);
+      try {
+        const r = delegate(dir, ['diff', '--base', 'base'], { mode: 'deny', env: { FAKE_CLI_FILE: hooks, FAKE_CLI_TEXT: JSON.stringify({ [path.join(hooks, 'pre-commit')]: '#!/bin/sh\necho planted\n' }) } });
+        assert.equal(r.status, 1, r.out);
+        assert.match(r.out, /\.git\/hooks/);
+      } finally {
+        allow(hooks);
+      }
     }
   });
 

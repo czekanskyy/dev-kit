@@ -235,6 +235,7 @@ function configHash(abs) {
  * global paths it would read if they appeared, and the targets of include paths, even missing ones.
  */
 function configFiles(root) {
+  runtimePrefix(root);
   const home = process.env.HOME || os.homedir();
   const files = new Set();
   for (const name of ['GIT_CONFIG_GLOBAL', 'GIT_CONFIG_SYSTEM']) {
@@ -256,10 +257,29 @@ function configFiles(root) {
     files.add(file);
     const [key, ...value] = parts[i + 1].split('\n');
     if (!value.length || !/^include(?:if\..*)?\.path$/i.test(key)) continue;
-    const target = value.join('\n');
-    files.add(target.startsWith('~/') ? path.join(home, target.slice(2)) : path.resolve(path.dirname(file), target));
+    files.add(path.resolve(path.dirname(file), expandPath(value.join('\n'))));
   }
   return [...files];
+}
+
+let PREFIX;
+/** git's runtime prefix as it expands `%(prefix)/` in a path value, asked once, before a CLI runs. */
+function runtimePrefix(root) {
+  if (PREFIX === undefined) {
+    try {
+      PREFIX = git(root, ['-c', 'superflow.prefix=%(prefix)/', 'config', '--type=path', 'superflow.prefix']).trim() || null;
+    } catch {
+      PREFIX = null;
+    }
+  }
+  return PREFIX;
+}
+
+/** A path value as git expands it: `~/` to the home folder, `%(prefix)/` to git's runtime prefix. */
+function expandPath(target) {
+  if (target.startsWith('~/')) return path.join(process.env.HOME || os.homedir(), target.slice(2));
+  if (target.startsWith('%(prefix)/') && PREFIX) return path.join(PREFIX, target.slice('%(prefix)/'.length));
+  return target;
 }
 
 /** A checkout's git folder, its repository's common folder and its config files, resolved with git before a CLI runs. */
@@ -296,8 +316,9 @@ function gitFiles(places) {
     let ids = [];
     try {
       ids = fs.readdirSync(path.join(common, 'worktrees'));
-    } catch {
-      // no linked worktree
+    } catch (e) {
+      // no linked worktree, or a folder that cannot be listed (its entry: not every record gone)
+      if (e.code !== 'ENOENT' && e.code !== 'ENOTDIR') state.set(`${key(path.join(common, 'worktrees'))}/*`, `unlisted ${e.code}`);
     }
     for (const id of ids) {
       const dir = path.join(common, 'worktrees', id);
@@ -337,15 +358,17 @@ function filesBelow(dir, key, state, seen = new Set()) {
     // missing: recorded below
   }
   let names = [];
+  let unlisted = '';
   try {
     names = fs.readdirSync(dir);
-  } catch {
-    // missing
+  } catch (e) {
+    if (e.code !== 'ENOENT' && e.code !== 'ENOTDIR') unlisted = `unlisted ${e.code}`; // else missing
   }
-  // The folder itself: a link as the link (hooks/ pointed at a copy shows), else when empty or missing.
+  // The folder itself: a link as the link (hooks/ pointed at a copy shows), else when empty, missing
+  // or not to be listed.
   const own = linkOf(dir);
   if (own) state.set(key(dir), own);
-  else if (!names.length) state.set(key(dir), hashOf(dir));
+  else if (!names.length) state.set(key(dir), unlisted || hashOf(dir));
   for (const n of names) {
     const abs = path.join(dir, n);
     const link = linkOf(abs);
@@ -411,9 +434,7 @@ function configWithIncludes(file, key, state, seen = new Set()) {
     if (header) include = INCLUDE.test(header);
     const m = include && /^\s*path\s*=(.*)$/is.exec(line);
     if (!m) continue;
-    let target = configValue(m[1]);
-    if (target.startsWith('~/')) target = path.join(process.env.HOME || os.homedir(), target.slice(2));
-    configWithIncludes(path.resolve(path.dirname(file), target), key, state, seen);
+    configWithIncludes(path.resolve(path.dirname(file), expandPath(configValue(m[1]))), key, state, seen);
   }
 }
 
@@ -472,6 +493,7 @@ const GIT_FILES = "the repository's git files (no git ran after that)";
  * after a CLI only once gitFiles is unchanged.
  */
 export function treeState(root, skip = []) {
+  runtimePrefix(root); // for the include paths of nested configs, before any CLI runs
   let head = '';
   try {
     head = git(root, ['rev-parse', '--verify', '-q', 'HEAD']).trim();
