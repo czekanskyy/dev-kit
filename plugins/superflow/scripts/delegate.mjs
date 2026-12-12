@@ -477,28 +477,6 @@ export function treeState(root, skip = []) {
   const common = realOr(path.resolve(root, git(root, ['rev-parse', '--git-common-dir']).trim()));
   // Left out: this script's own scratch folder (when the temp folder lies in the repository).
   const skipped = (rel) => skip.some((s) => s === path.join(root, rel) || inside(s, path.join(root, rel)));
-  // Another checkout being removed meanwhile: git deletes its .git file first and its record last, so
-  // for a while its folder is files with no .git. A folder of the tree a record names, with no .git
-  // there, is left out (as another checkout's files are).
-  const going = [];
-  let ids = [];
-  try {
-    ids = fs.readdirSync(path.join(common, 'worktrees'));
-  } catch {
-    // no linked worktree
-  }
-  for (const id of ids) {
-    const record = path.join(common, 'worktrees', id);
-    try {
-      const named = path.resolve(record, fs.readFileSync(path.join(record, 'gitdir'), 'utf8').trim());
-      if (fs.lstatSync(named, { throwIfNoEntry: false })) continue;
-      const rel = path.relative(realOr(root), path.dirname(named));
-      if (rel && !rel.startsWith('..') && !path.isAbsolute(rel)) going.push(`${rel.replace(/\\/g, '/')}/`);
-    } catch {
-      // no gitdir: not a checkout
-    }
-  }
-  const leaving = (rel) => going.some((g) => rel.startsWith(g));
   const entries = new Map();
   // A nested repository's git files, apart: one may also be a file of the tree (a tracked config a
   // nested config includes), whose own entry must stay.
@@ -518,8 +496,8 @@ export function treeState(root, skip = []) {
     const rel = e.slice(tab + 1);
     entries.set(rel, `${e.slice(0, tab)} ${content(rel)}`);
   }
-  for (const rel of list(['-o', '--exclude-standard'])) if (!leaving(rel)) entries.set(rel, `untracked ${content(rel)}`);
-  for (const rel of list(['-o', '-i', '--exclude-standard', '--directory'])) if (!leaving(rel)) entries.set(rel, `ignored ${content(rel)}`);
+  for (const rel of list(['-o', '--exclude-standard'])) entries.set(rel, `untracked ${content(rel)}`);
+  for (const rel of list(['-o', '-i', '--exclude-standard', '--directory'])) entries.set(rel, `ignored ${content(rel)}`);
   for (const dir of folders) {
     const link = linkOf(path.join(root, dir));
     if (link) entries.set(`${dir}/`, link);
@@ -536,7 +514,7 @@ export function treeState(root, skip = []) {
     // A submodule or an untracked repository holds source: its files by content. An ignored folder can
     // be large (node_modules): its files by size, modification time and id.
     const content = !value.startsWith('ignored ');
-    walk(root, rel.endsWith('/') ? rel : `${rel}/`, entries, { common, skip, content, gitEntries, going });
+    walk(root, rel.endsWith('/') ? rel : `${rel}/`, entries, { common, skip, content, gitEntries });
   }
   return { head, branch, entries, gitEntries };
 }
@@ -549,11 +527,10 @@ export function treeState(root, skip = []) {
  * objects or logs. Left out: another checkout of this repository (its .git file points at a folder
  * of .git/worktrees; that file alone is recorded) and the skip folders.
  */
-function walk(root, rel, entries, { common, skip, content, gitEntries, going = [] }) {
+function walk(root, rel, entries, { common, skip, content, gitEntries }) {
   const dir = path.join(root, rel);
   const worktrees = path.join(common, 'worktrees');
   if (skip.some((s) => s === dir.replace(/[\\/]$/, '') || inside(s, dir))) return;
-  if (going.includes(rel)) return;
   const gitfile = path.join(dir, '.git');
   try {
     const target = /^gitdir:\s*(.+?)\s*$/m.exec(fs.readFileSync(gitfile, 'utf8'))?.[1];
@@ -580,7 +557,7 @@ function walk(root, rel, entries, { common, skip, content, gitEntries, going = [
       const st = fs.lstatSync(abs, { bigint: true });
       if (name === '.git') nestedGit(root, r, abs, st, entries, { common, gitEntries });
       else if (st.isSymbolicLink()) entries.set(r, linkOf(abs) ?? 'link');
-      else if (st.isDirectory()) walk(root, `${r}/`, entries, { common, skip, content, gitEntries, going });
+      else if (st.isDirectory()) walk(root, `${r}/`, entries, { common, skip, content, gitEntries });
       else if (content) entries.set(r, `file ${hashOf(abs)} ${(st.mode & 0o777n).toString(8)}`);
       else entries.set(r, `file ${st.size} ${st.mtimeNs} ${st.ino} ${(st.mode & 0o777n).toString(8)}`);
     } catch {
@@ -620,8 +597,14 @@ function nestedGit(root, r, abs, st, entries, { common, gitEntries }) {
   // Left to gitFiles: this repository's git folder, its submodules' under modules/, and the worktree
   // records (another checkout's submodules are not watched). Any other git folder is read here, one
   // inside .git made with --separate-git-dir too.
+  // A folder under worktrees/ counts as a record only with its commondir (not one made there with
+  // --separate-git-dir, which is read here).
+  const records = path.join(common, 'worktrees');
+  const record = gitDir && inside(records, gitDir) && path.join(records, path.relative(records, gitDir).split(path.sep)[0]);
   const covered =
-    path.relative(common, gitDir || common) === '' || inside(path.join(common, 'modules'), gitDir) || inside(path.join(common, 'worktrees'), gitDir);
+    path.relative(common, gitDir || common) === '' ||
+    inside(path.join(common, 'modules'), gitDir) ||
+    Boolean(record && fs.existsSync(path.join(record, 'commondir')));
   if (gitDir && !covered) nestedGitDir(root, gitDir, gitEntries);
 }
 
@@ -694,10 +677,21 @@ export function treeChanges(before, after) {
   // folder git lists on one side only (untracked or ignored) whose files there are other checkouts'
   // .git files alone (the worktree's own folder, or the worktrees folder the first one made). The
   // folders listed below it are judged each on its own.
+  // Also what lies in a folder whose .git was another checkout's on the other side alone: a worktree
+  // halfway through its removal (git deletes its .git file first), or through its making. One whose
+  // .git was gone on both sides (a removal cut short before the call) counts in full.
+  const inCheckout = (k, here, there) => {
+    for (let i = k.endsWith('/') ? k.length - 1 : k.lastIndexOf('/'); i > 0; i = k.lastIndexOf('/', i - 1)) {
+      const git = `${k.slice(0, i + 1)}.git`;
+      if (there.get(git)?.startsWith('checkout ') && !here.has(git)) return true;
+    }
+    return false;
+  };
   const passing = (k) => {
     if (b.has(k) && a.has(k)) return false;
     const side = b.has(k) ? b : a;
     if (side.get(k).startsWith('checkout ')) return true;
+    if (inCheckout(k, side, side === b ? a : b)) return true;
     if (!/^(untracked|ignored) dir$/.test(side.get(k))) return false;
     const below = [...side].filter(([x]) => x.startsWith(k) && !x.endsWith('/'));
     return below.length > 0 && below.every(([, v]) => v.startsWith('checkout '));

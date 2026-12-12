@@ -638,6 +638,14 @@ describe('Grok (a temporary detached worktree, read-only flags, the tree checked
       assert.equal(r.status, 1, `${file}: ${r.out}`);
       assert.ok(r.out.includes(`.git/private-repo/${file}`), `${file} is named: ${r.out}`);
     }
+    // One made under .git/worktrees, where git keeps worktree records.
+    const underRecords = path.join(dir, '.git', 'worktrees', 'private-repo');
+    fs.mkdirSync(path.dirname(underRecords), { recursive: true });
+    git(dir, 'init', '-q', `--separate-git-dir=${underRecords.replace(/\\/g, '/')}`, 'vendor/q');
+    assert.equal(delegate(dir, ['diff', '--base', 'base'], { env }).status, 0);
+    const recordWrite = delegate(dir, ['diff', '--base', 'base'], { mode: 'writefile', env: { ...env, FAKE_CLI_FILE: path.join(underRecords, 'config'), FAKE_CLI_TEXT: planted } });
+    assert.equal(recordWrite.status, 1, recordWrite.out);
+    assert.ok(recordWrite.out.includes('.git/worktrees/private-repo/config'), recordWrite.out);
   });
 
   test('another session\'s worktree added, written or removed during the call is not blamed, whether its folder is ignored or not', () => {
@@ -672,6 +680,10 @@ describe('Grok (a temporary detached worktree, read-only flags, the tree checked
       git(dir, 'worktree', 'add', '-q', '--detach', '.claude/worktrees/w1', 'HEAD');
       const r = delegate(dir, ['diff', '--base', 'base'], { mode: 'rmfile', env: { FAKE_CLI_FILE: '.claude/worktrees/w1/.git' } });
       assert.equal(r.status, 0, `w1 losing its .git first, ignore ${JSON.stringify(ignore)}: ${r.out}`);
+      // A removal cut short before the call leaves files that count.
+      const w = delegate(dir, ['diff', '--base', 'base'], { mode: 'writefile', env: { FAKE_CLI_FILE: '.claude/worktrees/w1/src/a.js', FAKE_CLI_TEXT: 'written\n' } });
+      assert.equal(w.status, 1, `a write in what is left of w1, ignore ${JSON.stringify(ignore)}: ${w.out}`);
+      assert.match(w.out, /\.claude\/worktrees\/w1\/src\/a\.js/);
     }
     // Run from a junction (a link elsewhere) to the repository: git writes real paths in a worktree's .git file.
     {
