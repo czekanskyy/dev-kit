@@ -39,8 +39,9 @@ You review; you never edit, run commands or fix anything.
    of what stays as today need no red run; visual-only work is checked by e2e or snapshots as the
    project config says. T1 work, and T2 or T3 work that is neither logic nor visual-only, has tests
    for every testable criterion.
-5. **Project rules:** generated files untouched, merged migrations untouched, no new dependency
-   without an approved decision, no tool or AI attribution, no em-dash in text you can see.
+5. **Project rules:** generated files never edited by hand (regenerated from their sources is
+   fine), merged migrations untouched, no new dependency without an approved decision, no tool or AI
+   attribution, no em-dash in text you can see.
 
 ## Test quality
 

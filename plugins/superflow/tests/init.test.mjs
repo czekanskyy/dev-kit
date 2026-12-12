@@ -629,7 +629,10 @@ describe('the presets (criterion 27, task 5.4)', () => {
     const { config } = presetPlan('tauri');
     for (const key of ['lint', 'test']) assert.doesNotMatch(config.commands[key], /--if-present/, key);
     const root = project();
-    for (const f of ['src-tauri/capabilities/default.json', 'src-tauri/permissions/fs.toml', 'src-tauri/tauri.conf.json']) assert.ok(anyGlob(config.riskPaths.globs, f, { root }), f);
+    for (const f of ['src-tauri/capabilities/default.json', 'src-tauri/permissions/fs.toml', 'src-tauri/tauri.conf.json', 'src-tauri/src/lib.rs', 'src-tauri/src/commands/files.rs']) assert.ok(anyGlob(config.riskPaths.globs, f, { root }), f);
+    assert.ok(!anyGlob(config.riskPaths.globs, 'src-tauri/src/util/format.rs', { root }), 'a helper module is not a risk path by itself');
+    const patterns = config.riskPaths.contentPatterns.map((p) => new RegExp(p));
+    for (const line of ['#[tauri::command]', '#[tauri::command(rename_all = "snake_case")]', '.invoke_handler(tauri::generate_handler![greet, read_file])']) assert.ok(patterns.some((re) => re.test(line)), line);
     assert.ok(anyGlob(config.stopCheck.codeGlobs, 'src-tauri/src/lib.rs', { root }));
     assert.ok(config.stopCheck.commands.every((c) => /--check/.test(c)));
   });
@@ -704,7 +707,9 @@ describe('init recommends the official Slint plugin for a Slint project (criteri
       [{ 'dist/ui.slint': '' }, false],
       [{ 'build/ui.slint': '' }, false],
       [{ 'Cargo.toml': '[target.x86_64-pc-windows-msvc.dependencies.slint]\nversion = "1.9"\n' }, true],
-      [{ 'Cargo.toml': "[target.'cfg(unix)'.dependencies.slint]\nversion = \"1.9\"\n" }, false],
+      [{ 'Cargo.toml': "[target.'cfg(unix)'.dependencies.slint]\nversion = \"1.9\"\n" }, true],
+      [{ 'Cargo.toml': '[target."cfg(windows)".dependencies.slint]\nversion = "1.9"\n' }, true],
+      [{ 'Cargo.toml': '[dev-dependencies.slint]\nversion = "1.9"\n' }, false],
       [{ '.hidden/ui.slint': '' }, false],
       [{ 'a/b/c/d/ui.slint': '' }, false],
       [{ 'a/b/c/ui.slint': '' }, true],

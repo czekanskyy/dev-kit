@@ -40,11 +40,15 @@
         "src-tauri/Cargo.toml",
         "src-tauri/Cargo.lock",
         "src-tauri/build.rs",
+        "src-tauri/src/lib.rs",
+        "src-tauri/src/main.rs",
+        "src-tauri/src/commands.rs",
+        "src-tauri/src/commands/**",
         "package.json",
         "package-lock.json",
         ".github/**"
       ],
-      "contentPatterns": ["\\bunsafe\\b", "std::process::Command"],
+      "contentPatterns": ["\\bunsafe\\b", "std::process::Command", "#\\[tauri::command", "generate_handler!"],
       "alwaysT3": [
         "a capability or permission beyond core:default",
         "a change to the updater, its signing key or the release workflow"
