@@ -41,9 +41,10 @@ matter (an error message).
 
 Never write an environment value, token, password, key, cookie, connection string or a URL with
 credentials, and never anything read from a secret file. Before writing, check the draft for
-key-like strings (`sk-`, `ghp_`, `xox`, `AKIA`, `-----BEGIN`, `://user:pass@`, long hex or base64
-runs) and replace each with `<redacted: what it was>`. A step that needs a secret says where the
-secret lives (the variable name, the vault entry), never its value.
+key-like strings (`sk-`, `sk_`, `ghp_`, `github_pat_`, `glpat-`, `xai-`, `xox`, `AKIA`, `eyJ`,
+`-----BEGIN`, `://user:pass@`, long hex or base64 runs) and replace each with `<redacted: what it
+was>`. A step that needs a secret says where the secret lives (the variable name, the vault entry),
+never its value.
 
 ## 4. Write the note
 

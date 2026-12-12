@@ -61,7 +61,7 @@ function grokBin() {
 }
 
 /** Runs delegate.mjs in cwd with a clean environment: the fake home, PATH = [bin] + git, the fake's mode and log. */
-function delegate(cwd, args, { mode = 'ok', codex = true, grok = true } = {}) {
+function delegate(cwd, args, { mode = 'ok', codex = true, grok = true, marker = '' } = {}) {
   const log = path.join(tmp('superflow-log-'), 'calls.jsonl');
   const h = home({ codex });
   const env = {};
@@ -72,6 +72,7 @@ function delegate(cwd, args, { mode = 'ok', codex = true, grok = true } = {}) {
     PATH: [...(grok ? [grokBin()] : []), GIT_DIR].join(path.delimiter),
     FAKE_CLI_MODE: mode,
     FAKE_CLI_LOG: log,
+    FAKE_CLI_MARKER: marker,
   });
   const r = spawnSync(process.execPath, [SCRIPT, ...args], { cwd, env, encoding: 'utf8', timeout: 60_000 });
   const calls = fs.existsSync(log) ? fs.readFileSync(log, 'utf8').trim().split('\n').map((l) => JSON.parse(l)) : [];
@@ -100,6 +101,14 @@ describe('delegate.mjs as a module and a command', () => {
     assert.equal(r.status, 0, r.out);
     assert.match(r.stdout, /Usage: node delegate\.mjs <diff\|plan\|decision>/);
     assert.deepEqual(r.calls, []);
+  });
+
+  test('a call through a linked plugin folder runs (a junction on Windows, a symlink elsewhere)', () => {
+    const link = path.join(tmp('superflow-link-'), 'plugin');
+    fs.symlinkSync(PLUGIN, link, process.platform === 'win32' ? 'junction' : 'dir');
+    const r = spawnSync(process.execPath, [path.join(link, 'scripts', 'delegate.mjs'), '--help'], { encoding: 'utf8' });
+    assert.equal(r.status, 0, r.stderr);
+    assert.match(r.stdout, /Usage: node delegate\.mjs/, 'the main-module guard follows the link');
   });
 
   test('an unknown mode or CLI is an error (exit 1) and calls no CLI', () => {
@@ -174,11 +183,16 @@ describe('Codex (through the Codex plugin companion, read-only)', () => {
     const missing = delegate(dir, ['diff', '--base', 'base'], { codex: false });
     assert.equal(missing.status, 3, missing.out);
     assert.match(missing.stdout, /^CODEX_UNAVAILABLE: /m);
-    for (const mode of ['credits', 'auth']) {
+    for (const mode of ['credits', 'limit', 'missing', 'auth']) {
       const r = delegate(dir, ['diff', '--base', 'base'], { mode });
       assert.equal(r.status, 3, `${mode}: ${r.out}`);
       assert.match(r.stdout, /^CODEX_UNAVAILABLE: /m);
     }
+    const credits = delegate(dir, ['diff', '--base', 'base'], { mode: 'credits' });
+    assert.match(credits.stdout, /Your workspace is out of credits/, 'the reason is kept');
+    // Progress lines that quote login or api_key code are not a reason: only the end of the output counts.
+    const quoted = delegate(dir, ['diff', '--base', 'base'], { mode: 'quoted' });
+    assert.equal(quoted.status, 1, quoted.out);
   });
 
   test('review.codex.enabled false stops a call (exit 3, as in 0.5.0), even with --effort, but not one given --caller-config', () => {
@@ -244,6 +258,7 @@ describe('Grok (a temporary detached worktree, read-only flags, the tree checked
     assert.equal(call.argv[call.argv.indexOf('--sandbox') + 1], 'read-only');
     assert.equal(call.argv[call.argv.indexOf('--permission-mode') + 1], 'dontAsk');
     assert.ok(!call.argv.some((a) => /always-approve|yolo|bypass/i.test(a)));
+    assert.equal(call.argv[call.argv.indexOf('--tools') + 1], 'read_file,grep,list_dir', 'no write, shell or web tool');
     const inside = (p, root) => path.resolve(p).toLowerCase().startsWith(path.resolve(root).toLowerCase());
     assert.ok(!inside(call.cwd, dir) && !inside(call.cwd, fs.realpathSync.native(dir)), 'not in the checkout itself');
     assert.match(call.request ?? '', /\+export const a = 2;/, 'the request holds the diff');
@@ -276,6 +291,25 @@ describe('Grok (a temporary detached worktree, read-only flags, the tree checked
     assert.doesNotMatch(r.stdout, /FAKE-FINDING|APPROVE/);
     assert.equal(worktrees(dir), 1);
     assert.equal(status(dir), '');
+  });
+
+  test('a Grok run that rewrites the .git file of its worktree fails on that alone, with no git run there', () => {
+    const dir = repo();
+    const r = delegate(dir, ['diff', '--cli', 'grok', '--base', 'base'], { mode: 'gitfile' });
+    assert.equal(r.status, 1, r.out);
+    assert.match(r.out, /\.git\b/);
+    assert.doesNotMatch(r.stdout, /FAKE-FINDING|APPROVE/);
+    assert.equal(worktrees(dir), 1, 'the temporary worktree is gone');
+  });
+
+  test('a Grok run that sets core.fsmonitor fails and names the config, and no git of the check runs it', () => {
+    const dir = repo();
+    const marker = path.join(tmp('superflow-fsm-'), 'fsmonitor-ran');
+    const r = delegate(dir, ['diff', '--cli', 'grok', '--base', 'base'], { mode: 'gitconfig', marker });
+    // Checked before any git call of this test, which would run the fsmonitor itself.
+    assert.equal(fs.existsSync(marker), false, 'the fsmonitor ran');
+    assert.equal(r.status, 1, r.out);
+    assert.match(r.out, /\.git\/config/);
   });
 
   test('exit 3 when grok is not on PATH or not logged in, exit 1 on another failure', () => {

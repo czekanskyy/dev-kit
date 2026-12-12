@@ -31,7 +31,13 @@ const MODES = ['diff', 'plan', 'decision'];
 const CLIS = ['codex', 'grok'];
 const VALUE_FLAGS = ['cli', 'tier', 'base', 'spec', 'file', 'model', 'effort'];
 /** Output of a failed CLI run that means "cannot run here", not "broke": exit 3. */
-const UNAVAILABLE = /not (logged|authenticated)|log ?in\b|login|api[_ ]?key|rate.?limit|quota|usage limit|credit|not found|ENOENT/i;
+const UNAVAILABLE = /not (logged|authenticated|installed)|log ?in\b|login|api[_ ]?key|rate.?limit|quota|usage limit|credit|not found|ENOENT/i;
+/**
+ * The last lines of a failed run, where a CLI says why it stopped. Progress lines go first: they
+ * quote the commands the CLI ran, which can name login or api_key code under review.
+ */
+const PROGRESS = /Running command:|Command completed:|Assistant message captured:/;
+const tail = (out) => out.trim().split('\n').filter((l) => !PROGRESS.test(l)).slice(-5).join(' ');
 const MAX_DIFF = 1024 * 1024;
 const TIMEOUT = 30 * 60 * 1000;
 
@@ -68,7 +74,12 @@ export function parseArgs(argv) {
   return opts;
 }
 
-const git = (cwd, args) => execFileSync('git', args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 256 * 1024 * 1024 });
+/**
+ * Every git call of this script runs with no fsmonitor and no hooks: a CLI that wrote a config or a
+ * hook during its run must not get a command run by the check that follows it.
+ */
+const SAFE = ['-c', 'core.fsmonitor=false', '-c', `core.hooksPath=${os.devNull}`];
+const git = (cwd, args) => execFileSync('git', [...SAFE, ...args], { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 256 * 1024 * 1024 });
 
 function hashOf(abs) {
   try {
@@ -80,9 +91,27 @@ function hashOf(abs) {
   }
 }
 
+/** The config, hooks and info files of the repository, keyed as `.git/<path>`, with their hashes. */
+function gitMeta(root) {
+  const common = path.resolve(root, git(root, ['rev-parse', '--git-common-dir']).trim());
+  const meta = new Map();
+  for (const name of ['config', 'hooks', 'info']) {
+    const abs = path.join(common, name);
+    let names = [''];
+    try {
+      if (fs.statSync(abs).isDirectory()) names = fs.readdirSync(abs);
+    } catch {
+      // missing: hashed as missing below
+    }
+    for (const n of names) meta.set(`.git/${n ? `${name}/${n}` : name}`, { code: 'G', hash: hashOf(path.join(abs, n)) });
+  }
+  return meta;
+}
+
 /**
  * What a working tree holds beyond its HEAD: each changed, untracked or ignored path (an ignored
- * folder as one entry) with its git status and a hash of its content, plus HEAD itself.
+ * folder as one entry) with its git status and a hash of its content, plus HEAD itself and the
+ * repository's config, hooks and info files. Not seen: writes inside an ignored folder (one entry).
  */
 export function treeState(root) {
   let head = '';
@@ -101,6 +130,7 @@ export function treeState(root) {
     if (code[0] === 'R' || code[0] === 'C') i++; // the next field is the old path
     entries.set(rel, { code, hash: hashOf(path.join(root, rel)) });
   }
+  for (const [rel, e] of gitMeta(root)) entries.set(rel, e);
   return { head, entries };
 }
 
@@ -206,7 +236,7 @@ function runCodex(opts, root, config, range) {
   if (changed.length) return changedTree('codex', changed, 'the working tree');
   const out = `${run.stdout ?? ''}${run.stderr ?? ''}`;
   if (run.status !== 0) {
-    if (UNAVAILABLE.test(out) || run.error?.code === 'ENOENT') return unavailable('codex', out.split('\n').slice(-5).join(' ').slice(0, 300));
+    if (UNAVAILABLE.test(tail(out)) || run.error?.code === 'ENOENT') return unavailable('codex', tail(out).slice(0, 300));
     return { code: 1, out };
   }
   return { code: 0, out };
@@ -229,38 +259,48 @@ function runGrok(opts, root, range, text) {
   const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'superflow-delegate-'));
   const tree = path.join(scratch, 'tree');
   const file = path.join(scratch, 'request.md');
-  fs.writeFileSync(file, `${request(opts, { range, file: true })}\n\n${text}`);
-  const rootBefore = treeState(root);
-  git(root, ['worktree', 'add', '--detach', '-q', tree, 'HEAD']);
+  let added = false;
   try {
+    fs.writeFileSync(file, `${request(opts, { range, file: true })}\n\n${text}`);
+    const rootBefore = treeState(root);
+    git(root, ['worktree', 'add', '--detach', '-q', tree, 'HEAD']);
+    added = true;
+    const gitfile = hashOf(path.join(tree, '.git'));
     const treeBefore = treeState(tree);
     const args = ['-p', `Read the review request in ${file} and answer it. Review only: change no file.`];
+    args.push('--tools', 'read_file,grep,list_dir');
     args.push('--sandbox', 'read-only', '--permission-mode', 'dontAsk', '--allow', 'Read', '--allow', 'Grep');
     args.push('--output-format', 'plain', '--no-auto-update');
     if (opts.model) args.push('--model', opts.model);
     if (opts.effort) args.push('--effort', opts.effort);
     const run = spawnCli(bin, args, tree);
-    const inTree = treeChanges(treeBefore, treeState(tree));
     const inRoot = treeChanges(rootBefore, treeState(root));
     if (inRoot.length) return changedTree('grok', inRoot, 'the working tree');
+    // A rewritten .git file could point git at a repository of Grok's: run no git in the tree then.
+    if (hashOf(path.join(tree, '.git')) !== gitfile) return changedTree('grok', ['.git'], 'its temporary worktree (removed with it)');
+    const inTree = treeChanges(treeBefore, treeState(tree));
     if (inTree.length) return changedTree('grok', inTree, 'its temporary worktree (removed with it)');
     const out = `${run.stdout ?? ''}${run.stderr ?? ''}`;
     if (run.status !== 0) {
-      if (UNAVAILABLE.test(out) || run.error?.code === 'ENOENT') return unavailable('grok', out.split('\n').slice(-5).join(' ').slice(0, 300));
+      if (UNAVAILABLE.test(tail(out)) || run.error?.code === 'ENOENT') return unavailable('grok', tail(out).slice(0, 300));
       return { code: 1, out };
     }
     return { code: 0, out };
   } finally {
-    try {
-      git(root, ['worktree', 'remove', '--force', tree]);
-    } catch {
-      // removed below; prune drops the record
+    if (added) {
+      try {
+        git(root, ['worktree', 'remove', '--force', tree]);
+      } catch {
+        // removed below; prune drops the record
+      }
     }
     fs.rmSync(scratch, { recursive: true, force: true });
-    try {
-      git(root, ['worktree', 'prune']);
-    } catch {
-      // nothing to prune
+    if (added) {
+      try {
+        git(root, ['worktree', 'prune']);
+      } catch {
+        // nothing to prune
+      }
     }
   }
 }

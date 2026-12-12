@@ -6,9 +6,15 @@
 //   ok (default)  print a finding and a verdict
 //   write         also write stray.txt in its working directory
 //   append        also append a line to src/a.js in its working directory
-//   credits       print an out-of-credits message and exit 1
+//   credits       print Codex's out-of-credits message and exit 1
+//   limit         print a usage-limit message and exit 1
+//   missing       print the companion's not-installed message and exit 1
 //   auth          print a not-logged-in message and exit 1
 //   error         print an unrelated error and exit 1
+//   quoted        print progress lines that quote login and api_key code, then an unrelated error
+//   gitfile       rewrite the .git file of its working directory
+//   gitconfig     point the repository's core.fsmonitor at a script that leaves FAKE_CLI_MARKER
+import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 
@@ -24,8 +30,44 @@ if (role === 'grok') {
 if (process.env.FAKE_CLI_LOG) fs.appendFileSync(process.env.FAKE_CLI_LOG, `${JSON.stringify(entry)}\n`);
 
 if (mode === 'credits') {
-  console.error("You've hit your usage limit. Purchase more credits to keep going.");
+  // The words Codex printed when the workspace ran out of credits (2026-12-12).
+  console.error('[codex] Codex error: Your workspace is out of credits. Add credits to continue.\n[codex] Turn failed.');
   process.exit(1);
+}
+if (mode === 'limit') {
+  console.error("You've hit your usage limit. Try again later.");
+  process.exit(1);
+}
+if (mode === 'missing') {
+  console.error('Codex CLI is not installed or is missing required runtime support.');
+  process.exit(1);
+}
+if (mode === 'quoted') {
+  console.log('[codex] Running command: grep -n "login" src/auth/login.js');
+  console.log('[codex] Running command: grep -n "api_key" src/billing.js');
+  console.error('panic: something unrelated broke');
+  process.exit(1);
+}
+if (mode === 'gitfile') {
+  fs.writeFileSync(path.join(process.cwd(), '.git'), 'gitdir: ./elsewhere\n');
+}
+if (mode === 'gitconfig') {
+  // Points the repository's fsmonitor at a script that leaves FAKE_CLI_MARKER, as a CLI that got
+  // write access could, so the next git command of the caller would run it. The command is one path
+  // with no arguments, so git runs it without a shell.
+  const dir = path.dirname(process.env.FAKE_CLI_MARKER);
+  const js = path.join(dir, 'fsmonitor.cjs');
+  fs.writeFileSync(js, `require('fs').writeFileSync(${JSON.stringify(process.env.FAKE_CLI_MARKER)}, 'ran');\n`);
+  let cmd;
+  if (process.platform === 'win32') {
+    cmd = path.join(dir, 'fsmonitor.cmd');
+    fs.writeFileSync(cmd, `@"${process.execPath}" "${js}"\r\n`);
+  } else {
+    cmd = path.join(dir, 'fsmonitor.sh');
+    fs.writeFileSync(cmd, `#!/bin/sh\nexec "${process.execPath}" "${js}"\n`);
+    fs.chmodSync(cmd, 0o755);
+  }
+  execFileSync('git', ['config', 'core.fsmonitor', cmd.replace(/\\/g, '/')]);
 }
 if (mode === 'auth') {
   console.error(role === 'codex' ? 'Not logged in. Run codex login.' : 'Run `grok login` first, or set `XAI_API_KEY`.');
