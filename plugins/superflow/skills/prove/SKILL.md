@@ -138,10 +138,10 @@ table to `proof.md` in the evidence folder, in the `languages.pullRequests` lang
 
 ## 6. Clean up and report
 
-Stop any server this skill started. Remove a worktree it added, from the main checkout, once
-`git -C <path> status --porcelain` lists nothing but `?? .agent-scope`, with
-`git worktree remove --force <path>` (a plain remove refuses the untracked marker; the guard checks
-the same status). When it lists more, leave the worktree and name it in the report. Then report:
+Stop any server this skill started. Remove a worktree it added, from the main checkout, with
+`git worktree remove --force <path>` only when `git -C <path> status --porcelain --ignored` lists
+nothing but `.agent-scope`, `guard.removableDirs` folders and root `.env*` files (the guard's own
+rule); else leave it and name it in the report. Then report:
 
 ```
 Proof: <target> at <head>   Verified <n>, failed <n>, manual-untested <n>

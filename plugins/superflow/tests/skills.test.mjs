@@ -411,7 +411,7 @@ describe('build and prove (criterion 25)', () => {
     assert.match(prove, /run `worktree\.setup` there if set \(`\{slot\}` is `proof-<n>`, `\{path\}` the worktree\)/);
     assert.match(prove, /the only command here that may fetch the project's locked dependencies/);
     assert.match(prove, /Beyond `worktree\.setup` in a worktree this skill adds \(step 1\), never install a tool, a browser or a package to get evidence/);
-    assert.match(prove, /`git -C <path> status --porcelain` lists nothing but `\?\? \.agent-scope`, with `git worktree remove --force <path>`/);
+    assert.match(prove, /`git worktree remove --force <path>` only when `git -C <path> status --porcelain --ignored` lists nothing but `\.agent-scope`, `guard\.removableDirs` folders and root `\.env\*` files \(the guard's own rule\); else leave it and name it in the report/);
   });
 
   test('prove comments its table on the final night PR, whose body the guard would refuse to edit, and build never merges a failed row', () => {
