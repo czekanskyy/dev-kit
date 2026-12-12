@@ -96,8 +96,8 @@ need no tool; list the rest under "Not run" with the reason. Use the project's o
   --format-version 1 --frozen` or `cargo deny --frozen check licenses`; `--frozen` keeps the
   lockfile and the network out, and a failure is not run) against the project's own (`license` in
   `package.json` or `Cargo.toml`; `UNLICENSED` or none means proprietary).
-- Flag: GPL or AGPL in a proprietary project (a blocker: it forbids how the project ships) or in a
-  permissively licensed one, LGPL statically linked, a missing or unknown licence, a licence that
+- Flag: in a proprietary project, AGPL anywhere or GPL in shipped code (a client bundle, a desktop
+  app), a blocker since it forbids how the project ships; GPL or AGPL in a permissively licensed one, LGPL statically linked, a missing or unknown licence, a licence that
   changed since the last audit.
 
 ## Supply-chain rules for the deep-mode recommendations

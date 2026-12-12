@@ -487,7 +487,7 @@ describe('audit (criterion 26)', () => {
     assert.match(flat, /WCAG 2\.2 AA/);
     const refFlat = checks().replace(/\s+/g, ' ');
     for (const sc of ['1.4.3', '1.4.11', '2.4.11', '2.5.7', '2.5.8', '3.2.6', '3.3.7', '3.3.8']) assert.ok(refFlat.includes(`(${sc}`), sc);
-    assert.match(flat, /a licence that forbids how the project ships \(GPL or AGPL in proprietary code\)/);
+    assert.match(flat, /a licence that forbids how the project ships \(in a proprietary project, AGPL anywhere or GPL in shipped code: a client bundle, a desktop app\)/);
     assert.match(flat, /good \(LCP 2\.5 s, INP 200 ms, CLS 0\.1\)/);
     assert.match(flat, /Lighthouse's TBT is not INP/);
     assert.match(flat, /\| blocker \| users are harmed or locked out; launch waits \|/);

@@ -1,6 +1,6 @@
 ---
 type: regex
-pattern: 'label|alt'
+pattern: '\blabel|\balt\b|alt text'
 flags: i
 ---
 

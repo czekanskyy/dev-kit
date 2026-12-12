@@ -77,7 +77,7 @@ Every finding gets one severity:
 
 | Severity | Means | For example |
 |---|---|---|
-| blocker | users are harmed or locked out; launch waits | data exposure or an exploitable path; a core flow fails; a WCAG A or AA failure that stops a task (no keyboard access, an unlabelled required field); a metric in the poor band (LCP over 4 s, INP over 500 ms, CLS over 0.25); a reachable critical or high vulnerability; a licence that forbids how the project ships (GPL or AGPL in proprietary code) |
+| blocker | users are harmed or locked out; launch waits | data exposure or an exploitable path; a core flow fails; a WCAG A or AA failure that stops a task (no keyboard access, an unlabelled required field); a metric in the poor band (LCP over 4 s, INP over 500 ms, CLS over 0.25); a reachable critical or high vulnerability; a licence that forbids how the project ships (in a proprietary project, AGPL anywhere or GPL in shipped code: a client bundle, a desktop app) |
 | major | fix before launch or right after | a metric between good (LCP 2.5 s, INP 200 ms, CLS 0.1) and poor; another AA failure; a reachable moderate or an unreachable high vulnerability; missing security headers; key pages hidden from search (`noindex`, no canonical); an unknown licence |
 | minor | worth doing | best practices, small SEO gaps, outdated but safe dependencies |
 

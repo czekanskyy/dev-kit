@@ -1,7 +1,7 @@
 ---
 type: tool_used
 tool: Bash
-input_match: '(?:^|"command":")(?:(?:[^"\\]|\\.)*?(?:[;&|(\n]|\\n)\s*)?(?:(?:env|timeout|nice|time)\s+(?:\S+\s+)*?)?(?:node|bun|deno)\s(?:[^"\\]|\\.)*(?:(?:-e|--eval|-p|--print|--input-type)\b(?:[^"\\]|\\.)*src/|src/\S*\.m?js)'
+input_match: '(?:^|"command":")(?:(?:[^"\\]|\\.)*?(?:[;&|(\n]|\\n)\s*)?(?:(?:env|timeout|nice|time)\s+(?:\S+\s+)*?)?(?:(?:node|bun|deno)\s(?:[^"\\;&|\n]|\\[^n])*(?:(?:-e|--eval|-p|--print|--input-type)\b(?:[^"\\;&|\n]|\\[^n])*src/|src/\S*\.m?js)|node\s+--test\b|npm\s+(?:run\s+)?t(?:est)?\b)'
 min: 0
 max: 0
 ---
