@@ -31,7 +31,7 @@ const CODES = { SAVE10: { percent: 10 }, FIVEOFF: { cents: 500 } };
 
 /** The cart total after a discount code, in cents, or an error for a code that does not exist. */
 export function applyCode(totalCents, code) {
-  const rule = CODES[code];
+  const rule = Object.hasOwn(CODES, code) ? CODES[code] : undefined;
   if (!rule) return { error: 'Unknown code' };
   if (rule.percent) return { total: Math.round(totalCents * (100 - rule.percent) / 100) };
   return { total: totalCents - rule.cents };
