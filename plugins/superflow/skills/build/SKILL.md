@@ -26,8 +26,10 @@ their environment and need it to run `config.mjs` and `risk.mjs`.
 - No tier given: classify with the `/superflow:triage` rules. T0 belongs in `/superflow:tweak`.
 - Stack skills: read the stack skill of each stack the task touches (the `paths` in its frontmatter
   match the task's files) and follow it in every step: `${CLAUDE_PLUGIN_ROOT}/skills/nextjs/SKILL.md`
-  for Next.js and `${CLAUDE_PLUGIN_ROOT}/skills/payload/SKILL.md` for Payload. Agents cannot load a
-  skill, so their briefs name these files to read.
+  for Next.js, `${CLAUDE_PLUGIN_ROOT}/skills/payload/SKILL.md` for Payload,
+  `${CLAUDE_PLUGIN_ROOT}/skills/rust/SKILL.md` for Rust, and
+  `${CLAUDE_PLUGIN_ROOT}/skills/tauri/SKILL.md` for Tauri (with the Rust one). Agents cannot load
+  a skill, so their briefs name these files to read.
 - Models: implementer from `models.implementer` (T1, T2) or `models.implementerT3` (T3); reviewer
   from `models.reviewerT1` (T1) or `models.reviewer` (T2, T3). Pass `model` (alias) and `effort` on
   each Agent call when they differ from the agent's default.

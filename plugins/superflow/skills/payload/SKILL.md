@@ -40,7 +40,7 @@ installed; say so and take the major version from `package.json`).
 
 1. Change the collection, global, block or field config.
 2. Regenerate the types (`payload generate:types`) and, when admin components changed, the import
-   map (`payload generate:importmap`); commit both. Never edit a generated file by hand
+   map (`payload generate:importmap`); commit both. Never edit these generated files by hand
    (`payload-types.ts`, the import map, a migration's `.json` snapshot): the next generation
    overwrites it, and a hand edit hides a schema that drifted. Cannot run them here (no
    dependencies, no database): leave the generated files as they are and say both commands are owed.

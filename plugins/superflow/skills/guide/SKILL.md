@@ -86,6 +86,8 @@ When the question is which skill fits, pick from the whole set:
 | `/superflow:learn` | a lesson turned into drafted doc, skill or Superflow changes, each with an eval; drafts only, never posts (starts only when you type it) |
 | `/superflow:nextjs` | Next.js work from the installed version's docs: rendering, metadata, caching, dev-server checks (Claude loads it when it works on Next.js files) |
 | `/superflow:payload` | Payload schema work: migrations, generated types, access control, hooks, scripts, and the official Payload skill to pair it with (Claude loads it when it works on Payload files) |
+| `/superflow:rust` | Rust work for the toolchain in use: errors, lints, tests, the cargo gate steps (Claude loads it when it works on Rust files) |
+| `/superflow:tauri` | Tauri v2 apps: capabilities and permissions, commands and state, CSP, updater, signing, tests (Claude loads it when it works on Tauri files) |
 | `/superflow:guide` | this guide: where the work stands and what to run next |
 
 A night run can also start on its own from a trigger in the desktop app. Its prompt is written in
