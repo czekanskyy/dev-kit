@@ -24,7 +24,7 @@ pushes. Answer in English until the config names `languages.chat`.
   `MIGRATION.md` for removed keys, and stop; replacing that config is offered only when the user
   asks for it. A missing config is the case this skill is for.
 - The stack, from the files: `package.json` with `next` and `payload` (preset `nextjs-payload`),
-  `src-tauri/tauri.conf.json` (`tauri`), `Cargo.toml` (`rust`).
+  `src-tauri/tauri.conf.json`, `tauri.conf.json5` or `Tauri.toml` (`tauri`), `Cargo.toml` (`rust`).
 - The presets there are: `<init> --list` (`nextjs-payload`, `rust`, `tauri`). A preset can also be
   a path to a preset JSON file.
 
@@ -90,9 +90,10 @@ lines; never edit the config to make it pass without telling the user.
   pushes) or sets `branches.integration` and `branches.protected` to the branches the project has
   (a `master` project protects `master`).
 - `rust` and `tauri`: the gate runs Cargo with `--locked`, so `Cargo.lock` is committed and not
-  ignored. An older library crate lists it in `.gitignore`, or there is none: tell the user to drop
-  that line and to run `cargo generate-lockfile` once (with `--manifest-path src-tauri/Cargo.toml`
-  for `tauri`).
+  ignored. An older library crate lists it in `.gitignore`: tell the user to drop that line. There
+  is no `Cargo.lock`: tell the user to run `cargo generate-lockfile` once (with `--manifest-path
+  src-tauri/Cargo.toml` for `tauri`); an existing one is kept as it is. Either way it is committed
+  (step 6).
 - `tauri`: the gate runs `npm run lint` and `npm test`, which fail on a missing script (the
   create-tauri-app templates have neither). Read `package.json`; for each one missing, tell the user
   to add the script or to drop its gate step.
@@ -113,9 +114,10 @@ Recommended: <each recommend line, or none>
 ```
 
 Then the steps for the user: commit `.claude/workflow.json`, `.claude/settings.json`, `AGENTS.md`,
-`CLAUDE.md`, `.gitignore` and the project skills on a branch (night task worktrees and gates read
-the committed config; an uncommitted one is missing there); merge any kept `AGENTS.md` or
-`CLAUDE.md` with the skeleton by hand; each teammate installs the plugin once.
+`CLAUDE.md`, `.gitignore`, the project skills and, for `rust` and `tauri`, `Cargo.lock` on a branch
+(night task worktrees and gates read the committed config; an uncommitted one is missing there);
+merge any kept `AGENTS.md` or `CLAUDE.md` with the skeleton by hand; each teammate installs the
+plugin once.
 
 **Next step:** size the first task with the new setup.
 Prompt: `/superflow:triage <describe the first task>`

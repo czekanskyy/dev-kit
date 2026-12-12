@@ -19,11 +19,33 @@
       "codeGlobs": ["**/*.rs"]
     },
     "riskPaths": {
-      "globs": ["**/Cargo.toml", "Cargo.lock", "**/build.rs", "rust-toolchain.toml", ".cargo/**", ".github/**"],
+      "globs": [
+        ".claude/**",
+        ".github/**",
+        ".gitattributes",
+        ".gitmodules",
+        ".husky/**",
+        ".env.example",
+        "**/Dockerfile*",
+        "**/docker-compose*.y*ml",
+        "**/compose*.y*ml",
+        "nixpacks.toml",
+        "**/Cargo.toml",
+        "**/Cargo.lock",
+        "**/build.rs",
+        "**/rust-toolchain",
+        "**/rust-toolchain.toml",
+        "**/.cargo/**",
+        "**/clippy.toml",
+        "**/.clippy.toml",
+        "**/deny.toml",
+        "migrations/**"
+      ],
       "contentPatterns": ["\\bunsafe\\b", "std::process::Command"],
       "alwaysT3": ["new unsafe code", "a breaking change to the public API of a published crate"]
     },
     "guard": {
+      "immutableOnceMerged": ["migrations/**/*.sql"],
       "removableDirs": ["node_modules", ".next", "dist", "build", "coverage", ".turbo", "tmp", ".cache", "target"]
     },
     "worktree": { "root": ".claude/worktrees" }

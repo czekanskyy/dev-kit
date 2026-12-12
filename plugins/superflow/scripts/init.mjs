@@ -44,8 +44,8 @@ const readOrEmpty = (file) => {
   }
 };
 
-/** A `slint` dependency line or table in a Cargo.toml. */
-const SLINT_DEP = /^\s*(?:slint\s*=|\[(?:workspace\.|target\.(?:'[^'\n]*'|"[^"\n]*"|[\w.-]+)\.)?dependencies\.slint\])/m;
+/** A `slint` dependency line (`slint = ...`, or a dotted key such as `slint.workspace = true`) or table in a Cargo.toml. */
+const SLINT_DEP = /^\s*(?:slint\s*[=.]|\[(?:workspace\.|target\.(?:'[^'\n]*'|"[^"\n]*"|[\w.-]+)\.)?dependencies\.slint\])/m;
 
 /**
  * Whether the project uses Slint: a `.slint` file, or a Cargo.toml with a `slint` dependency, within
