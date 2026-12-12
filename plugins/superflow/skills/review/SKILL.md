@@ -85,6 +85,12 @@ For a PR, post one comment with `gh pr comment <n> --body-file <temp file>` in t
 suggested fix), rejected findings with their evidence, and "single-family review" when applicable. No tool or model attribution, no
 em-dash, no praise. For a branch without a PR, only report.
 
+End the comment with this hidden line, on a line of its own:
+`<!-- superflow-review verdict=<APPROVE|CHANGES> head=<full head SHA reviewed> codex=<yes|no|unavailable> -->`.
+`codex=yes` when Codex reviewed this head, `unavailable` when step 4 applied and Codex could not run
+or failed, `no` when step 4 did not apply. A night run merges a task PR only when the latest such
+line for its current head says APPROVE, so a new commit needs a new review comment.
+
 ## 7. Report
 
 ```

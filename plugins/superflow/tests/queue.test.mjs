@@ -1257,3 +1257,91 @@ describe('R5 ownership, recovery, terminal runs, plan identity', () => {
     assert.equal(runCli(cliRepo(), 'plan').status, 0);
   });
 });
+
+describe('an earlier night without its final pull request (D22)', () => {
+  const unfinished = (root, finish = { target: { moved: false, merged: false, conflict: false } }) => {
+    const file = path.join(root, 'queue/night-state.json');
+    const st = JSON.parse(fs.readFileSync(file, 'utf8'));
+    Object.assign(st, { nightBranch: 'night/2026-12-11', target: 'dev', finish });
+    fs.writeFileSync(file, JSON.stringify(st));
+  };
+
+  test('busy names the night branch while its finish is not done, also after the run finished', () => {
+    const root = cliRepo();
+    runCli(root, 'run', 'finished');
+    ageHeartbeat(root);
+    unfinished(root);
+    const r = runCli(root, 'busy');
+    assert.equal(r.status, 1, r.stdout);
+    assert.match(jsonOut(r).reason, /night\/2026-12-11 is not finished/);
+  });
+
+  test('busy names it too for a run that died between tasks (stale heartbeat, no task running)', () => {
+    const root = cliRepo();
+    runCli(root, 'run', 'running', '--session', 'A');
+    ageHeartbeat(root);
+    unfinished(root);
+    const r = runCli(root, 'busy');
+    assert.equal(r.status, 1, r.stdout);
+    assert.match(jsonOut(r).reason, /night\/2026-12-11 is not finished/);
+  });
+
+  test('busy for a paused run names the way to finish its night too (a paused run past its end never resumes)', () => {
+    const root = cliRepo();
+    runCli(root, 'run', 'paused', '--session', 'A');
+    ageHeartbeat(root);
+    unfinished(root);
+    const r = runCli(root, 'busy');
+    assert.equal(r.status, 1, r.stdout);
+    assert.match(jsonOut(r).reason, /^run paused and not yet resumed or reported; if its end time has passed, the night on night\/2026-12-11 is not finished/);
+  });
+
+  test('plan refuses and archives nothing while the finish is not done', () => {
+    const root = cliRepo();
+    runCli(root, 'run', 'finished');
+    ageHeartbeat(root);
+    unfinished(root);
+    const before = fs.readFileSync(path.join(root, 'queue/night-state.json'), 'utf8');
+    const r = runCli(root, 'plan');
+    assert.equal(r.status, 1, r.stdout);
+    assert.match(r.stderr, /night\/2026-12-11 is not finished/);
+    assert.equal(fs.readFileSync(path.join(root, 'queue/night-state.json'), 'utf8'), before);
+    assert.deepEqual(fs.readdirSync(path.join(root, 'queue')).sort(), ['night-state.json', 'night.md']);
+  });
+
+  test('a changed queue does not reset the state of a crashed night that has no final pull request', () => {
+    const root = cliRepo();
+    runCli(root, 'set', 'a', 'running');
+    ageHeartbeat(root);
+    unfinished(root, undefined);
+    write(root, 'queue/night.md', queueText(task('a', 'brief: new')));
+    const r = runCli(root, 'next');
+    assert.equal(r.status, 1, r.stdout);
+    assert.match(r.stderr, /not finished/);
+    assert.equal(readState(root).nightBranch, 'night/2026-12-11');
+  });
+
+  test('a done finish, and a state without a night branch, block nothing', () => {
+    const root = cliRepo();
+    runCli(root, 'run', 'finished');
+    ageHeartbeat(root);
+    assert.equal(runCli(root, 'busy').status, 0);
+    unfinished(root, { done: true, released: true });
+    assert.equal(runCli(root, 'busy').status, 0);
+    assert.equal(runCli(root, 'plan').status, 0);
+  });
+
+  test('summary carries the night branch, the target, the finish record and the final pull request', () => {
+    const root = cliRepo();
+    runCli(root, 'run', 'finished');
+    const file = path.join(root, 'queue/night-state.json');
+    const st = JSON.parse(fs.readFileSync(file, 'utf8'));
+    const finalPr = { number: 7, url: 'https://example.test/pull/7', draft: false };
+    Object.assign(st, { nightBranch: 'night/x', target: 'dev', finish: { done: true, released: true }, finalPr });
+    fs.writeFileSync(file, JSON.stringify(st));
+    const s = jsonOut(runCli(root, 'summary'));
+    assert.deepEqual(s.night, { branch: 'night/x', target: 'dev', finish: { done: true, released: true }, finalPr });
+    const fresh = jsonOut(runCli(cliRepo(), 'summary'));
+    assert.deepEqual(fresh.night, { branch: null, target: null, finish: null, finalPr: null });
+  });
+});

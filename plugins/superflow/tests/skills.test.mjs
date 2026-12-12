@@ -267,3 +267,85 @@ describe('eval prompts (D23)', () => {
     }
   }
 });
+
+describe('night skills on one night branch (criteria 18, 19, 23)', () => {
+  const read = (name) => fs.readFileSync(path.join(SKILLS, name, 'SKILL.md'), 'utf8');
+
+  test('the hidden line review posts is the one night-branch.mjs merge reads, for each Codex value', async () => {
+    const { latestReview } = await import('../scripts/night-branch.mjs');
+    const template = read('review').match(/`(<!-- superflow-review [^`]*-->)`/)?.[1];
+    assert.ok(template, 'review has no hidden review line');
+    const head = 'a'.repeat(40);
+    for (const codex of ['yes', 'no', 'unavailable']) {
+      const body = `Verdict: APPROVE\n\n${template.replace('<APPROVE|CHANGES>', 'APPROVE').replace(/head=<[^>]+>/, `head=${head}`).replace('<yes|no|unavailable>', codex)}\n`;
+      assert.deepEqual(latestReview([{ user: { login: 'dev' }, body }], head, 'dev'), { verdict: 'APPROVE', head, codex });
+    }
+  });
+
+  test('night runs every step through night-branch.mjs and keeps none of the 0.5 merge route', () => {
+    const night = read('night');
+    for (const cmd of ['start', 'task <id>', 'window', 'merge <pr>', 'finish']) assert.ok(night.includes(`<nb> ${cmd}`), `night does not run night-branch.mjs ${cmd}`);
+    assert.ok(night.includes('`<nb>` below is `node "${CLAUDE_PLUGIN_ROOT}/scripts/night-branch.mjs"`'));
+    assert.doesNotMatch(night, /queue\.mjs" route|<q> route|night\.merge|--squash --match-head-commit <sha>`/);
+    assert.match(night, /never `gh pr merge`/);
+    assert.match(night, /`gh pr create --base <night>`/);
+  });
+
+  test('an armed call completes an earlier night that ended before its final PR, before it reopens the run (D22)', () => {
+    const night = read('night');
+    const step3 = night.slice(night.indexOf('## 3. Preconditions'), night.indexOf('## 4. Night branch'));
+    const check = step3.indexOf('`night.finish.done` is not true');
+    assert.ok(check > 0, 'step 3 does not look for an unfinished night');
+    assert.ok(check < step3.indexOf('`<q> run running --session'), 'the check comes after run running, which refuses a finished run');
+    const flat = step3.replace(/\s+/g, ' ');
+    assert.match(flat, /`runStatus` is `finished` or `stopped`, or `paused` while this call armed the run in step 1/);
+    assert.match(flat, /if it is `paused`, `<q> run finished --session \$\{CLAUDE_SESSION_ID\}` first; run `<nb> finish`/);
+    assert.match(flat, /This night runs no task/);
+  });
+
+  test('the routed skills take the night branch as their base and never rebase', () => {
+    const night = read('night').replace(/\s+/g, ' ');
+    assert.match(night, /wherever those skills use `<remote>\/<integration>`[^.]*use `<remote>\/<night>`/);
+    assert.match(night, /Never rebase the task branch/);
+  });
+
+  test('the isolated implementer starts from the task branch and its commits reach it by a fast-forward (spec risk)', () => {
+    const night = read('night').replace(/\s+/g, ' ');
+    assert.match(night, /run `git reset --hard <branch>` \(the task branch/);
+    assert.match(night, /`git -C "<worktree>" merge --ff-only <its last commit>`/);
+    assert.doesNotMatch(night, /no `isolation: worktree` for it/);
+    // A later round by SendMessage resets only: the guard refuses a second .agent-scope write.
+    assert.match(night, /A later round sent to the same implementer \(SendMessage[^)]*\) starts with `git reset --hard <branch>` only/);
+    // Its worktree lives until the task ends; removals run from the main checkout and never defer.
+    assert.match(night, /Keep its worktree until the task ends: step 7 removes it/);
+    assert.match(night, /`cd "<main checkout>"` \(the guard refuses a removal from inside a task worktree\)/);
+    assert.match(night, /A refused removal is never a deferral/);
+    // The return checks run on the implementer's own commits, so a send-back can still rewrite them.
+    assert.match(night, /run the routed skill's return checks \(commits, test first\) on its own commits/);
+    // A deferral removes the implementer worktrees whose work came over; the report names what is left.
+    const report = read('report').replace(/\s+/g, ' ');
+    assert.match(report, /Leftovers: `git worktree list`\. The run's leftovers are the linked worktrees whose `\.agent-scope` holds a `run:` line/);
+    assert.match(report, /give its worktree, its local branch and its remote branch/);
+    assert.match(report, /`git push <remote> --delete <branch>` also closes its PR/);
+    // The check comes before the set, so the reason can name the branch that holds the only copy.
+    const defer = night.slice(night.indexOf('5. Defer.'));
+    assert.ok(defer.indexOf('git merge-base --is-ancestor <its last commit> <branch>') < defer.indexOf('<q> set <id> deferred'), 'the ancestor check comes after the set');
+    assert.match(defer, /holds the only copy of its work, so name its branch in the reason/);
+    assert.match(defer, /Remove only those implementer worktrees whose last commit is on the task branch/);
+  });
+
+  test('report links the final pull request from the shared body and never releases the marker itself', () => {
+    const report = read('report');
+    assert.match(report, /night-branch\.mjs" body/);
+    assert.match(report, /finalPr\.held/);
+    assert.match(report, /finish\.empty/);
+    assert.doesNotMatch(report, /^#+ .*Release/m);
+    assert.match(report, /This skill never removes the marker or the sleep lock/);
+  });
+
+  test('queue writes no merge, base or hotfix line, which validate refuses', () => {
+    const block = read('queue').match(/```\nPlanned:[\s\S]*?```/)?.[0];
+    assert.ok(block, 'queue shows no queue format');
+    assert.doesNotMatch(block, /^- (merge|base|hotfix):/m);
+  });
+});

@@ -324,9 +324,18 @@ function heartbeatAge(state, now = Date.now()) {
 
 /** Why a stored state must not be replaced (a heartbeat under 15 minutes old on an unended run), or null. */
 export function resetBlocker(stored, now = Date.now()) {
-  if (stored?.run?.status === 'stopped' || stored?.run?.status === 'finished') return null;
-  if (heartbeatAge(stored, now) < HEARTBEAT_FRESH_MS) return 'a heartbeat under 15 minutes old exists';
-  return null;
+  const terminal = stored?.run?.status === 'stopped' || stored?.run?.status === 'finished';
+  if (!terminal && heartbeatAge(stored, now) < HEARTBEAT_FRESH_MS) return 'a heartbeat under 15 minutes old exists';
+  return unfinishedNight(stored);
+}
+
+/**
+ * D22: a night branch whose finish is not done has no final pull request yet; the next night call on
+ * it completes it. Its state is never archived or reset before that. Returns the reason, or null.
+ */
+export function unfinishedNight(stored) {
+  if (!stored?.nightBranch || stored.finish?.done) return null;
+  return `the night on ${stored.nightBranch} is not finished: it has no final pull request yet. Complete it with night-branch.mjs finish and then /superflow:report (or the next armed night run on this queue), on the queue file that night ran on; to drop that night instead, move ${STATE_FILE} aside by hand`;
 }
 
 /**
@@ -351,12 +360,16 @@ export function abandonStale(state, now = Date.now()) {
 export function busyReason(stored, now = Date.now()) {
   if (!stored || typeof stored !== 'object') return null;
   const status = stored.run?.status ?? 'running';
-  if (status === 'stopped' || status === 'finished') return null;
+  if (status === 'stopped' || status === 'finished') return unfinishedNight(stored);
   if (heartbeatAge(stored, now) < HEARTBEAT_FRESH_MS) return `run ${status} with a heartbeat under 15 minutes old`;
-  if (status === 'paused') return 'run paused and not yet resumed or reported';
+  if (status === 'paused') {
+    // A paused run past its end never resumes by itself: name the way out with the wait.
+    const unfinished = unfinishedNight(stored);
+    return `run paused and not yet resumed or reported${unfinished ? `; if its end time has passed, ${unfinished}` : ''}`;
+  }
   const open = Object.entries(stored.tasks ?? {}).find(([, e]) => e?.status === 'running' || e?.status === 'interrupted');
   if (open) return `run ${status} with task ${open[0]} ${open[1].status} and not reported`;
-  return null;
+  return unfinishedNight(stored);
 }
 
 /**
@@ -641,6 +654,8 @@ export function summarize({ tasks, state }) {
     counts,
     tasks: rows,
     notStarted: rows.filter((r) => r.status === 'pending').map((r) => r.id),
+    // The night branch and its end (night-branch.mjs): report reads the final pull request here.
+    night: { branch: state?.nightBranch ?? null, target: state?.target ?? null, finish: state?.finish ?? null, finalPr: state?.finalPr ?? null },
   };
 }
 
@@ -691,7 +706,7 @@ function readState(ctx, tasks) {
     const why = resetBlocker(state);
     if (why) {
       throw new CliError(
-        `the queue changed but the stored run state is live (${why}); refusing to reset ${ctx.stateFile}. Wait for the run to end or let the heartbeat go stale`,
+        `the queue changed but the stored run state is live (${why}); refusing to reset ${ctx.stateFile}${why === unfinishedNight(state) ? '' : '. Wait for the run to end or let the heartbeat go stale'}`,
         1,
       );
     }
