@@ -22,7 +22,9 @@ need no tool; list the rest under "Not run" with the reason. Use the project's o
 ## Accessibility (WCAG 2.2 AA)
 
 - Automated: `axe <url> --save <artefacts folder>/axe-<page>.json` or
-  `pa11y --standard WCAG2AA --reporter json <url>` (output saved to the artefacts folder),
+  `pa11y --config <artefacts folder>/pa11y.json --standard WCAG2AA --reporter json <url>` (that
+  file holding `{}`, so the project's own `pa11y.json`, whose actions can click and submit, is never
+  read; output saved to the artefacts folder),
   Lighthouse's accessibility category, `impeccable detect --json` for design-level issues (count
   findings by rule). These tools, `npm audit` and `cargo audit` exit non-zero when they find
   something: parseable findings are findings; only a crash or output that does not parse is not run.
@@ -71,7 +73,7 @@ need no tool; list the rest under "Not run" with the reason. Use the project's o
   secrets or tokens in tracked files (one `git grep -n -I -E '<pattern of one kind>' -- .
   ':!*.env*' | cut -d: -f1,2` per kind, such as a cloud key, a private key, an API token or a
   password, so only file and line reach the output and the kind is known; tracked env files by name
-  only, `git ls-files -- '.env' '*.env' '.env.*'`, where anything but an example file is a finding;
+  only, `git ls-files -- '*.env' '*.env.*'` (any folder), where anything but an example file is a finding;
   never open `.env` files; the evidence is file, line and kind with the value masked, as
   `sk_live_****`, never the value), error pages that leak stack traces.
 - Response headers: `Content-Security-Policy`, `Strict-Transport-Security`,

@@ -101,8 +101,9 @@ this project. The quick checks of step 3 still run.
 
 ## 5. Write the report
 
-One file: `<paths.reports>/audit-YYYY-MM-DD.md` (today; a numeric suffix if it exists, and the same
-name for its folder), in the `languages.docs` language:
+One file, written with the Write tool (never a shell heredoc): `<paths.reports>/audit-YYYY-MM-DD.md`
+(today; a numeric suffix if it exists, and the same name for its folder), in the `languages.docs`
+language:
 
 ```
 # Audit of <project>, <YYYY-MM-DD>

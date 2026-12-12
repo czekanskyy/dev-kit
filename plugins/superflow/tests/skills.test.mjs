@@ -467,7 +467,7 @@ describe('audit (criterion 26)', () => {
     assert.match(flat, /`commands\.outdated` and `commands\.audit`, each read first down to what it runs and run only when it plainly reads and reports \(else not run, with the reason\)/);
     assert.match(refFlat, /list anything else \(a fix, an update, an install, a write\) as not run/);
     assert.match(flat, /a non-zero exit with parseable findings is findings/);
-    assert.match(refFlat, /`axe <url> --save <artefacts folder>\/axe-<page>\.json` or `pa11y --standard WCAG2AA --reporter json <url>`/);
+    assert.match(refFlat, /`axe <url> --save <artefacts folder>\/axe-<page>\.json` or `pa11y --config <artefacts folder>\/pa11y\.json --standard WCAG2AA --reporter json <url>` \(that file holding `\{\}`, so the project's own `pa11y\.json`, whose actions can click and submit, is never read/);
     assert.doesNotMatch(refFlat, /axe <url> --exit/);
     assert.match(flat, /never import or run the project's code or tests to prove a finding, and never send a payload to any server/);
     assert.match(refFlat, /Never import or run the project's code or tests to prove a finding, and never send an attack payload to any server/);
@@ -476,7 +476,7 @@ describe('audit (criterion 26)', () => {
     assert.match(flat, /a folder of the same name without `\.md` for tool output/);
     assert.match(flat, /That folder first gets a `\.gitignore` holding `\*`, so git never sees its output; never capture a signed-in page or one showing personal data/);
     assert.match(refFlat, /one `git grep -n -I -E '<pattern of one kind>' -- \. ':!\*\.env\*' \| cut -d: -f1,2` per kind, such as a cloud key, a private key, an API token or a password, so only file and line reach the output and the kind is known/);
-    assert.match(refFlat, /tracked env files by name only, `git ls-files -- '\.env' '\*\.env' '\.env\.\*'`, where anything but an example file is a finding/);
+    assert.match(refFlat, /tracked env files by name only, `git ls-files -- '\*\.env' '\*\.env\.\*'` \(any folder\), where anything but an example file is a finding/);
     assert.match(flat, /a numeric suffix if it exists, and the same name for its folder/);
     assert.doesNotMatch(refFlat, /`commands\.build` then/);
     assert.match(flat, /the page's main one only when it changes no data \(open a menu, switch a tab, type without sending\); never submit, buy, save or delete; none such: INP not run/);
