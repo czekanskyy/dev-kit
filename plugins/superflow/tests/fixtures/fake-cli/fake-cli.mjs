@@ -177,7 +177,19 @@ if (mode === 'pathgit') {
 }
 if (mode === 'chmod') fs.chmodSync(path.join(process.cwd(), 'src', 'a.js'), process.platform === 'win32' ? 0o444 : 0o755);
 if (mode === 'hardlink') fs.linkSync(path.join(process.cwd(), process.env.FAKE_CLI_FILE), process.env.FAKE_CLI_TEXT);
-if (mode === 'writefile') fs.writeFileSync(path.join(process.cwd(), process.env.FAKE_CLI_FILE), process.env.FAKE_CLI_TEXT);
+if (mode === 'writefile') {
+  // Opened r+ and cut: Git for Windows marks a .git file hidden, which a plain write refuses.
+  const file = path.join(process.cwd(), process.env.FAKE_CLI_FILE);
+  let fd;
+  try {
+    fd = fs.openSync(file, 'r+');
+    fs.ftruncateSync(fd);
+  } catch {
+    fd = fs.openSync(file, 'w');
+  }
+  fs.writeSync(fd, process.env.FAKE_CLI_TEXT);
+  fs.closeSync(fd);
+}
 if (mode === 'swapdir') {
   // Moves src/ away and links src to an identical copy: every file reads the same through the link.
   const kept = path.join(path.dirname(process.env.FAKE_CLI_MARKER), 'kept-src');

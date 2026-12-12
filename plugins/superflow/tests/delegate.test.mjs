@@ -472,6 +472,41 @@ describe('Grok (a temporary detached worktree, read-only flags, the tree checked
     assert.equal(r.status, 0, `the scratch folder of delegate itself is no change: ${r.out}`);
   });
 
+  test('a rewritten .git file, or a config or hook written in a nested repository, a submodule\'s git folder or another checkout, fails the call', () => {
+    const dir = repo();
+    write(dir, '.gitignore', '.claude/worktrees/\nvendor/\n');
+    git(dir, 'add', '.gitignore');
+    git(dir, 'commit', '-q', '-m', 'ignore');
+    const nested = path.join(dir, 'vendor', 'lib');
+    fs.mkdirSync(nested, { recursive: true });
+    git(nested, 'init', '-q');
+    write(nested, 'x.txt', 'x\n');
+    git(nested, 'add', '.');
+    git(nested, 'commit', '-q', '-m', 'lib');
+    const subRepo = initRepo('superflow-sub-');
+    write(subRepo, 'f.txt', 'f\n');
+    git(subRepo, 'add', '.');
+    git(subRepo, 'commit', '-q', '-m', 'sub');
+    git(dir, '-c', 'protocol.file.allow=always', 'submodule', '-q', 'add', subRepo.replace(/\\/g, '/'), 'sub');
+    git(dir, 'commit', '-q', '-m', 'add sub');
+    git(dir, 'worktree', 'add', '-q', '--detach', '.claude/worktrees/w1', 'HEAD');
+    const quiet = delegate(dir, ['diff', '--base', 'base']);
+    assert.equal(quiet.status, 0, `unchanged, they raise nothing: ${quiet.out}`);
+    const other = fs.readFileSync(path.join(dir, '.claude', 'worktrees', 'w1', '.git'), 'utf8');
+    const planted = '[core]\n\tfsmonitor = planted\n';
+    for (const [file, text] of [
+      ['sub/.git', 'gitdir: ../elsewhere\n'],
+      ['vendor/lib/.git/config', planted],
+      ['vendor/lib/.git/hooks/pre-commit', '#!/bin/sh\nexit 0\n'],
+      ['.git/modules/sub/config', planted],
+      ['.claude/worktrees/w1/.git', other.replace(/w1(\s*)$/, 'w2$1')],
+    ]) {
+      const r = delegate(dir, ['diff', '--base', 'base'], { mode: 'writefile', env: { FAKE_CLI_FILE: file, FAKE_CLI_TEXT: text } });
+      assert.equal(r.status, 1, `${file}: ${r.out}`);
+      assert.match(r.out, new RegExp(`changed [^\\n]*${file.replace(/[./]/g, (c) => `\\${c}`)}`), file);
+    }
+  });
+
   test('a Grok diff over 1 MiB is refused whole (exit 1), never sent cut', () => {
     const dir = repo();
     write(dir, 'big.txt', `${'x'.repeat(100)}\n`.repeat(11 * 1024));
