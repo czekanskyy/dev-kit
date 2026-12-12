@@ -40,8 +40,8 @@ signing secret, and never builds a bundle by hand.
    by default) is `success` on `<tip>` itself, or on the head of the pull request merged as `<tip>`
    when both have the same tree (`git rev-parse <tip>^{tree}` and `<head>^{tree}`). Read them with
    `gh api repos/{owner}/{repo}/commits/<tip>/status` and `gh api repos/{owner}/{repo}/commits/<tip>/pulls`
-   (`gh` fills in `{owner}` and `{repo}`). Neither: say the gate is owed on `<tip>` and stop; never
-   run it here.
+   (`gh` fills in `{owner}` and `{repo}`). Neither: stop and say the gate is owed on `<tip>`: the
+   developer runs superflow's `gate.mjs --tier T3 --post-status` on a checkout of it. Never run it here.
 3. `git tag app-v<version> <tip>`, then `git push <remote> app-v<version>`: the push starts the
    workflow, which builds that tag into a draft release.
 

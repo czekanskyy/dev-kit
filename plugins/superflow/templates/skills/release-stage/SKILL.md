@@ -27,8 +27,8 @@ Say which one failed and what would fix it; never work around it.
    when both have the same tree (`git rev-parse <tip>^{tree}` and `<head>^{tree}`; the merge rule
    takes only a head that holds `{integration}`, so a squash merge keeps its tree). Read them with
    `gh api repos/{owner}/{repo}/commits/<tip>/status` and `gh api repos/{owner}/{repo}/commits/<tip>/pulls`
-   (`gh` fills in `{owner}` and `{repo}`). Neither: say the gate is owed on `<tip>` and stop; never
-   run it here.
+   (`gh` fills in `{owner}` and `{repo}`). Neither: stop and say the gate is owed on `<tip>`: the
+   developer runs superflow's `gate.mjs --tier T3 --post-status` on a checkout of it. Never run it here.
 
 A release pull request for this range already open (`gh pr list --base <protected> --head
 {integration} --state open`) is updated in step 3 instead of opening another.

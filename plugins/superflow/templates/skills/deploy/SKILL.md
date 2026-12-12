@@ -40,8 +40,8 @@ Fill this in once, then keep it current (the values below are placeholders):
    (`git rev-parse <sha>^{tree}` and `<head>^{tree}`; the merge rule takes only a head that holds
    the target branch, so a squash merge keeps its tree). Read them with
    `gh api repos/{owner}/{repo}/commits/<sha>/status` and `gh api repos/{owner}/{repo}/commits/<sha>/pulls`
-   (`gh` fills in `{owner}` and `{repo}`). Neither: say the gate is owed on `<sha>` and stop; never
-   run it here.
+   (`gh` fills in `{owner}` and `{repo}`). Neither: stop and say the gate is owed on `<sha>`: the
+   developer runs superflow's `gate.mjs --tier T3 --post-status` on a checkout of it. Never run it here.
 3. The deployed commit is known: the `commit` of the newest `finished` entry in
    `GET $COOLIFY_URL/api/v1/deployments/applications/<uuid>` (`read`). It is the rollback target.
 4. Migrations in this release: list them (`git diff --name-only <deployed>..<sha>` under the
