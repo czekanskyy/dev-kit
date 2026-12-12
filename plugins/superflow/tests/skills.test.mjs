@@ -388,7 +388,7 @@ describe('build and prove (criterion 25)', () => {
     const prove = fs.readFileSync(path.join(SKILLS, 'prove', 'SKILL.md'), 'utf8').replace(/\s+/g, ' ');
     assert.match(prove, /`verified`: output produced in this run shows the criterion holds/);
     assert.match(prove, /Never `verified` from a report/);
-    assert.match(prove, /Never install a tool, a browser or a package/);
+    assert.match(prove, /never install a tool, a browser or a package/);
     for (const s of ['verified', 'failed', 'manual-untested']) assert.ok(prove.includes(`\`${s}\``), s);
     assert.match(prove, /\| # \| Criterion \| Command or artefact \| Result \| Status \|/);
   });
@@ -404,11 +404,13 @@ describe('build and prove (criterion 25)', () => {
     assert.match(build, /When `prove` hands back uncommitted files instead, give them to the implementer to commit or remove, then gate, review and prove again; never discard them yourself/);
   });
 
-  test('prove keeps its evidence out of git, fetches a PR head it lacks, never runs a setup that installs, and removes its own worktree', () => {
+  test('prove keeps its evidence out of git, fetches a PR head it lacks, runs only the project setup in a worktree it adds, and removes that worktree', () => {
     const prove = fs.readFileSync(path.join(SKILLS, 'prove', 'SKILL.md'), 'utf8').replace(/\s+/g, ' ');
     assert.match(prove, /First write `<main checkout>\/<paths\.reports>\/proof\/\.gitignore` holding `\*` when it is missing/);
     assert.match(prove, /`git fetch <branches\.remote> pull\/<n>\/head` \(a `FETCH_HEAD` other than `headRefOid` means the PR moved: read it again\)/);
-    assert.match(prove, /Do not run `worktree\.setup` in it, since setups install packages/);
+    assert.match(prove, /run `worktree\.setup` there if set \(`\{slot\}` is `proof-<n>`, `\{path\}` the worktree\)/);
+    assert.match(prove, /the only command here that may fetch the project's locked dependencies/);
+    assert.match(prove, /Beyond `worktree\.setup` in a worktree this skill adds \(step 1\), never install a tool, a browser or a package to get evidence/);
     assert.match(prove, /`git -C <path> status --porcelain` lists nothing but `\?\? \.agent-scope`, with `git worktree remove --force <path>`/);
   });
 
