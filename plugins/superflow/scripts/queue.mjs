@@ -335,7 +335,7 @@ export function resetBlocker(stored, now = Date.now()) {
  */
 export function unfinishedNight(stored) {
   if (!stored?.nightBranch || stored.finish?.done) return null;
-  return `the night on ${stored.nightBranch} is not finished: it has no final pull request yet. Complete it with the next armed night run on this queue or with night-branch.mjs finish, on the queue file that night ran on; to drop that night instead, move ${STATE_FILE} aside by hand`;
+  return `the night on ${stored.nightBranch} is not finished: it has no final pull request yet. Complete it with night-branch.mjs finish and then /superflow:report (or the next armed night run on this queue), on the queue file that night ran on; to drop that night instead, move ${STATE_FILE} aside by hand`;
 }
 
 /**

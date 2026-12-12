@@ -56,8 +56,9 @@ command of its own: the guard registers this session in the marker when it sees 
 applies the night rules and turns every later `ask` into a `deny`. Do not chain it with other
 commands. It fails with no valid marker, before the start time, after the end time or for another
 run id: then write nothing, report the reason and stop. A resumable run still paused at its end time
-is not finished by a resume call (it cannot claim): the next armed run on this queue continues it on
-its night branch and finishes it, and `night-branch.mjs finish` in a day session does too.
+is not finished by a resume call (it cannot claim): the next armed run on this queue finishes it
+(step 3.4) and runs no task, so its remaining tasks are planned again; in a day session
+`night-branch.mjs finish` and then `/superflow:report` do the same.
 
 ## 3. Preconditions
 
@@ -69,12 +70,13 @@ its night branch and finishes it, and `night-branch.mjs finish` in a day session
 2. If the session visibly runs in a bypass permission mode, stop: the guard must be able to refuse.
 3. `<q> heartbeat --session ${CLAUDE_SESSION_ID}`: exit 1 means another session holds a fresh
    heartbeat. Write nothing, send nothing, and stop.
-4. Read `<q> summary`. When `runStatus` is `finished` or `stopped` while `night.branch` is set and
-   `night.finish.done` is not true, an earlier night ended before its final PR. If this call armed the
-   run (step 1), run `<nb> finish` (it completes that night and leaves this call's marker, which then
-   stays until it expires), then the `superflow:report` skill, and stop (the queue is planned again
-   before another run). Without arguments, say so and stop. Otherwise run
-   `<q> run running --session ${CLAUDE_SESSION_ID}`. A refusal (the run is stopped or finished) ends
+4. Read `<q> summary`. An earlier night ended before its final PR when `night.branch` is set,
+   `night.finish.done` is not true and `runStatus` is `finished` or `stopped`, or `paused` while this
+   call armed the run in step 1 (the arm succeeded, so that night's marker is gone). Then: if it is
+   `paused`, `<q> run finished --session ${CLAUDE_SESSION_ID}` first; run `<nb> finish` (it completes
+   that night and leaves this run's marker, which stays until it expires), then the
+   `superflow:report` skill, and stop. This night runs no task; the queue is planned again before
+   another run. Otherwise run `<q> run running --session ${CLAUDE_SESSION_ID}`. A refusal (the run is stopped or finished) ends
    the session with that message. A paused run (armed `--resumable`) continues here.
 5. The session folder is the main checkout. Never edit there: every task gets its own worktree.
 
@@ -146,14 +148,17 @@ into the night branch ("depends on <id>"), and turned a stale `running` task int
      there: every command as `cd "<worktree>" && ...`, every file by its absolute path under it.
    - The implementer always runs in a worktree of its own (its definition sets `isolation: worktree`).
      Claude Code cuts that from the repository's default branch, never from the night head, on a
-     branch of its own, and refuses its git commands anywhere else. So its brief says, before anything
-     else: write `.agent-scope` there with the line `run: <runId>`, run `git reset --hard <branch>`
-     (the task branch: the repository shares it, but it is checked out in the task worktree, so never
-     switch to it), and run `worktree.setup` if set; then implement and commit there, and never push.
-     When it returns, bring its commits onto the task branch with
+     branch of its own, and refuses its git commands anywhere else. So its first brief says, before
+     anything else: write `.agent-scope` there with the line `run: <runId>`, run
+     `git reset --hard <branch>` (the task branch: the repository shares it, but it is checked out in
+     the task worktree, so never switch to it), and run `worktree.setup` if set; then implement and
+     commit there, and never push. When it returns, bring its commits onto the task branch with
      `git -C "<worktree>" merge --ff-only <its last commit>`; anything but a fast-forward: defer
-     (category blocked). Every later implementer round does the same. Remove its worktree with
-     `git worktree remove <path>` when the guard allows it; otherwise leave it.
+     (category blocked). A later round sent to the same implementer (SendMessage: a red gate, review
+     findings) starts with `git reset --hard <branch>` only, since the task branch may have moved
+     (the docs step, a merge of the night branch); its `.agent-scope` stays, and the guard refuses a
+     second write. A new implementer (the escalation model) does the whole start. Its commits come
+     over the same way. Keep its worktree until the task ends: step 7 removes it.
    - Push the task branch with its destination spelled out, `git push -u <remote> <branch>:<branch>`
      (a push without one may be refused while a night is live). The PR base is `<night>`:
      `gh pr create --base <night>`. Never a PR into the target, the integration branch or a
@@ -199,8 +204,11 @@ A refusal (exit 1) names what failed. Act once, then run `merge` again; refused 
 - The base, the task or the queue: defer with the message. Exit 2: defer with the error.
 
 After a merge, delete the remote task branch (`git push <remote> --delete <branch>`; a failure here
-is no error), remove the task worktree (`git worktree remove <path>`; never move it) and go on with
-the next task. No push per task: the end of the run sends one.
+is no error). Then, each as a command of its own, `cd "<main checkout>"` (the guard refuses a
+removal from inside a task worktree) and `git worktree remove <path>` for the task worktree and for
+each implementer worktree of the task; never move one. A refused removal is never a deferral (the
+task is merged): leave that worktree for the developer and name it in step 9. Then go on with the
+next task. No push per task: the end of the run sends one.
 
 ## 8. End of the run
 
@@ -215,8 +223,9 @@ non-resumable `pause` or unreadable usage ended it, or `start` was refused (neve
    the target (a draft when `night.finalPr` is `draft`, the gate is red or the target merge
    conflicted; with nothing merged it opens none), and releases the marker and the sleep lock. It
    must end within the marker's 30 minutes of grace after the end time. A refusal that says to run
-   it again: run it once more. If it fails or is cut off,
-   the state records how far it got and the next night call on this branch completes it (step 4).
+   it again: run it once more. If it fails or is cut off, the state records how far it got: the
+   next armed night run on this queue completes it (step 3.4), and `night-branch.mjs finish` in a
+   day session does too.
 3. Run the `superflow:report` skill. It writes the report from the final PR body and sends the one
    closing push. Send no other notification at the end.
 
@@ -227,6 +236,7 @@ Run: <runId>   Night branch: <night> into <target>   Final PR: <url | none, noth
 Tasks: merged <n>, deferred <n>, interrupted <n>, not started <n>
 Usage at end: window <pct>, weekly <pct>   Ended by: <no task left | window | end time | stop | pause | unreadable | start refused>
 Report: <path>
+Left for the developer: <worktrees the guard did not let the run remove | none>
 ```
 
 **Next step:** read the final pull request, do its manual checks and merge it yourself.
