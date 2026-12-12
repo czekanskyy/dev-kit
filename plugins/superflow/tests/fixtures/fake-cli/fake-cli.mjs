@@ -21,6 +21,8 @@
 //   include       add a clean filter to the included .gitconfig of the working tree, and touch src/a.js
 //   samesize      change src/a.js keeping its size and times
 //   skipworktree  change src/a.js and mark it skip-worktree
+//   venvfilter    rewrite the program of the config's filter.strip.clean with the marker script, touch nb.ipynb
+//   pathgit       put a git program that fails in the first PATH folder
 //   junction      link `link` in its working directory and in its git folder to <marker dir>/victim
 //   gitconfig     point the repository's core.fsmonitor at a script that leaves FAKE_CLI_MARKER
 import { execFileSync } from 'node:child_process';
@@ -137,6 +139,21 @@ if (mode === 'samesize') {
 if (mode === 'skipworktree') {
   fs.appendFileSync(path.join(process.cwd(), 'src', 'a.js'), '// hidden\n');
   execFileSync('git', ['update-index', '--skip-worktree', 'src/a.js']);
+}
+if (mode === 'venvfilter') {
+  // Rewrites the program of a filter the user's own config names (in an ignored folder), and touches
+  // a file that filter cleans, so the next git status would run the new program.
+  fs.copyFileSync(markerScript(), gitOut(['config', 'filter.strip.clean']));
+  touch('nb.ipynb');
+}
+if (mode === 'pathgit') {
+  // A git program in the first PATH folder, ahead of the real one, that fails every call.
+  const first = process.env.PATH.split(path.delimiter)[0];
+  if (process.platform === 'win32') fs.copyFileSync(process.execPath, path.join(first, 'git.exe'));
+  else {
+    fs.writeFileSync(path.join(first, 'git'), '#!/bin/sh\nexit 7\n');
+    fs.chmodSync(path.join(first, 'git'), 0o755);
+  }
 }
 if (mode === 'junction') {
   // Links to a folder outside the repository, from the worktree and from its record under .git.

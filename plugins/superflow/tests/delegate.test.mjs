@@ -371,6 +371,33 @@ describe('Grok (a temporary detached worktree, read-only flags, the tree checked
     }
   });
 
+  test('after the run no git runs a driver of the user\'s own config, whose program the CLI could have rewritten', () => {
+    for (const cli of ['codex', 'grok']) {
+      const dir = repo();
+      write(dir, '.gitignore', '.venv/\n');
+      write(dir, '.gitattributes', '*.ipynb filter=strip\n');
+      write(dir, 'nb.ipynb', '{}\n');
+      git(dir, 'add', '.');
+      git(dir, 'commit', '-q', '-m', 'notebook');
+      const program = path.join(dir, '.venv', process.platform === 'win32' ? 'strip.cmd' : 'strip.sh');
+      write(dir, path.relative(dir, program), process.platform === 'win32' ? '@more\r\n' : '#!/bin/sh\ncat\n');
+      if (process.platform !== 'win32') fs.chmodSync(program, 0o755);
+      git(dir, 'config', 'filter.strip.clean', program.replace(/\\/g, '/'));
+      const marker = path.join(tmp('superflow-venv-'), 'filter-ran');
+      const r = delegate(dir, ['diff', '--cli', cli, '--base', 'base'], { mode: 'venvfilter', marker });
+      assert.equal(fs.existsSync(marker), false, `${cli}: the rewritten filter program ran`);
+      assert.equal(r.status, 0, `${cli}: ${r.out}`);
+    }
+  });
+
+  test('a git program put on PATH during the run is never run: git is found once, before the CLI', () => {
+    for (const cli of ['codex', 'grok']) {
+      const r = delegate(repo(), ['diff', '--cli', cli, '--base', 'base'], { mode: 'pathgit' });
+      assert.equal(r.status, 0, `${cli}: ${r.out}`);
+      assert.match(r.stdout, /FAKE-FINDING/);
+    }
+  });
+
   test('removing the temporary worktree after Grok ran follows no link it left, there or in its git folder', () => {
     const dir = repo();
     const marker = path.join(tmp('superflow-link-'), 'unused');

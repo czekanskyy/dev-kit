@@ -15,9 +15,12 @@
 // Grok runs `grok -p` with only `--tools read_file,grep,list_dir`, `--sandbox read-only` and
 // `--permission-mode dontAsk` in a temporary detached worktree at HEAD, with the request (the diff,
 // or the plan or decision file) in a temporary file, so a write lands outside this checkout.
-// The git files (config, hooks, info, the worktree links) and the working trees are read before and
-// after the call, the git files from disk and before any git runs, and every git call has fsmonitor
-// and hooks off: a CLI that changed one fails the call, the files are named and the opinion dropped.
+// Before and after the call: the git files (the repository's config, config.worktree, hooks and info,
+// the worktree links, every global, system and included config) are read from disk before any git
+// runs; then the working trees, from git's lists (index, untracked, ignored) and each file's content
+// on disk, with no status or diff, so no driver of a config runs. git is found on PATH once, before
+// the CLI, and every call has fsmonitor, hooks and replace refs off. A CLI that changed one fails the
+// call, the files are named and the opinion dropped. Once Grok ran, its worktree goes without git.
 // Exit codes: 0 opinion printed, 3 the CLI is unavailable (a `<CLI>_UNAVAILABLE: <why>` line; the
 // caller goes on single-family), 1 bad usage, an error, or a changed tree.
 import { execFileSync, spawnSync } from 'node:child_process';
@@ -84,7 +87,10 @@ export function parseArgs(argv) {
  * compared by reading them alone (gitFiles), and a change there fails the call before any git runs.
  */
 const SAFE = ['--no-replace-objects', '-c', 'core.fsmonitor=false', '-c', `core.hooksPath=${os.devNull}`];
-const git = (cwd, args) => execFileSync('git', [...SAFE, ...args], { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 256 * 1024 * 1024 });
+/** git's own program, found on PATH at the first call (before any CLI runs) and kept: a git.exe planted on PATH later is never run. */
+let gitBin = null;
+const gitProgram = () => (gitBin ??= [which('git')].find((p) => p && !/\.(cmd|bat)$/i.test(p)) ?? 'git');
+const git = (cwd, args) => execFileSync(gitProgram(), [...SAFE, ...args], { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 256 * 1024 * 1024 });
 
 /** True when child is a path below parent (not parent itself, not on another drive). */
 function inside(parent, child) {
@@ -92,13 +98,25 @@ function inside(parent, child) {
   return rel !== '' && !rel.startsWith('..') && !path.isAbsolute(rel);
 }
 
+/** A file's content hash, read in 1 MiB parts (no size limit, little memory), or what the path is instead. */
 function hashOf(abs) {
+  let fd;
   try {
     const st = fs.statSync(abs);
     if (!st.isFile()) return st.isDirectory() ? 'dir' : 'other';
-    return createHash('sha256').update(fs.readFileSync(abs)).digest('hex');
+    fd = fs.openSync(abs, 'r');
   } catch {
     return 'missing';
+  }
+  try {
+    const hash = createHash('sha256');
+    const buf = Buffer.alloc(1024 * 1024);
+    for (let n; (n = fs.readSync(fd, buf, 0, buf.length, null)) > 0; ) hash.update(buf.subarray(0, n));
+    return hash.digest('hex');
+  } catch (e) {
+    return `unreadable: ${e.code ?? e.message}`;
+  } finally {
+    fs.closeSync(fd);
   }
 }
 
@@ -123,10 +141,20 @@ function configHash(abs) {
  * global paths it would read if they appeared, and the targets of include paths, even missing ones.
  */
 function configFiles(root) {
-  const home = os.homedir();
+  const home = process.env.HOME || os.homedir();
   const files = new Set();
-  for (const h of new Set([home, process.env.HOME].filter(Boolean))) files.add(path.join(h, '.gitconfig'));
-  files.add(path.join(process.env.XDG_CONFIG_HOME || path.join(home, '.config'), 'git', 'config'));
+  for (const name of ['GIT_CONFIG_GLOBAL', 'GIT_CONFIG_SYSTEM']) {
+    try {
+      for (const line of git(root, ['var', name]).split('\n')) if (line.trim()) files.add(path.resolve(root, line.trim()));
+    } catch {
+      // git before 2.42: the paths below
+    }
+  }
+  for (const h of new Set([home, os.homedir()])) {
+    files.add(path.join(h, '.gitconfig'));
+    files.add(path.join(h, '.config', 'git', 'config'));
+  }
+  if (process.env.XDG_CONFIG_HOME) files.add(path.join(process.env.XDG_CONFIG_HOME, 'git', 'config'));
   const parts = git(root, ['config', '--list', '--show-origin', '-z']).split('\0');
   for (let i = 0; i + 1 < parts.length; i += 2) {
     if (!parts[i].startsWith('file:')) continue;
@@ -156,10 +184,10 @@ function gitPaths(root, name = '') {
 function gitFiles(places) {
   const state = new Map();
   for (const { root, gitDir, common, name, configs } of places) {
-    for (const abs of configs) {
-      state.set((inside(root, abs) ? path.relative(root, abs) : abs).replace(/\\/g, '/'), configHash(abs));
-    }
-    const key = (abs) => `.git/${path.relative(common, abs).replace(/\\/g, '/')}`;
+    // One name per file: under .git/ in the repository's git folder, relative in the checkout, else absolute.
+    const key = (abs) =>
+      (inside(common, abs) ? `.git/${path.relative(common, abs)}` : inside(root, abs) ? path.relative(root, abs) : abs).replace(/\\/g, '/');
+    for (const abs of configs) state.set(key(abs), configHash(abs));
     state.set(name ? `${name}/.git` : '.git', hashOf(path.join(root, '.git')));
     for (const f of ['commondir', 'gitdir', 'config.worktree']) {
       const abs = path.join(gitDir, f);
@@ -188,11 +216,11 @@ function gitFilesChanged(before, after) {
 const GIT_FILES = "the repository's git files (no git ran after that)";
 
 /**
- * What a working tree holds: each changed, untracked or ignored path (an ignored folder as one entry)
- * with its git status and a hash of its content, the content of every tracked file read from disk
- * (git's own view can be told to look away: the same size and an old mtime, skip-worktree), and HEAD.
- * Not seen: writes inside an ignored folder (one entry) or a submodule's work tree. Run it after a
- * CLI only once gitFiles is unchanged.
+ * What a working tree holds, from git's lists alone and no status or diff, so no filter or other
+ * driver of any config runs (its program could be a file the CLI rewrote): each index entry (mode,
+ * object, stage) with the content of its file read from disk, each untracked file and each ignored
+ * path (an ignored folder as one entry) with its content hash, and HEAD. Not seen: writes inside an
+ * ignored folder or inside a submodule. Run it after a CLI only once gitFiles is unchanged.
  */
 export function treeState(root) {
   let head = '';
@@ -201,35 +229,23 @@ export function treeState(root) {
   } catch {
     // no commit yet
   }
-  // No status inside a submodule: its config and attributes are not compared, so its drivers could run.
-  const parts = git(root, ['status', '--porcelain=v1', '-z', '--untracked-files=all', '--ignored=matching', '--ignore-submodules=dirty']).split('\0');
   const entries = new Map();
-  for (let i = 0; i < parts.length; i++) {
-    const e = parts[i];
-    if (!e) continue;
-    const code = e.slice(0, 2);
-    const rel = e.slice(3);
-    if (code[0] === 'R' || code[0] === 'C') i++; // the next field is the old path
-    entries.set(rel, { code, hash: hashOf(path.join(root, rel)) });
+  const list = (args) => git(root, ['ls-files', '-z', ...args]).split('\0').filter(Boolean);
+  for (const e of list(['-s'])) {
+    const tab = e.indexOf('\t');
+    const rel = e.slice(tab + 1);
+    entries.set(rel, `${e.slice(0, tab)} ${hashOf(path.join(root, rel))}`);
   }
-  const tracked = new Map();
-  for (const rel of git(root, ['ls-files', '-z']).split('\0')) if (rel) tracked.set(rel, hashOf(path.join(root, rel)));
-  return { head, entries, tracked };
+  for (const rel of list(['-o', '--exclude-standard'])) entries.set(rel, `untracked ${hashOf(path.join(root, rel))}`);
+  for (const rel of list(['-o', '-i', '--exclude-standard', '--directory'])) entries.set(rel, `ignored ${hashOf(path.join(root, rel))}`);
+  return { head, entries };
 }
 
 /** The paths that differ between two treeState results (and HEAD, when it moved). */
 export function treeChanges(before, after) {
-  const changed = new Set();
-  for (const [rel, e] of before.entries) {
-    const a = after.entries.get(rel);
-    if (!a || a.code !== e.code || a.hash !== e.hash) changed.add(rel);
-  }
-  for (const rel of after.entries.keys()) if (!before.entries.has(rel)) changed.add(rel);
-  for (const rel of new Set([...before.tracked.keys(), ...after.tracked.keys()])) {
-    if (before.tracked.get(rel) !== after.tracked.get(rel)) changed.add(rel);
-  }
-  if (before.head !== after.head) changed.add(`HEAD (${before.head.slice(0, 12) || 'none'} to ${after.head.slice(0, 12) || 'none'})`);
-  return [...changed];
+  const changed = [...new Set([...before.entries.keys(), ...after.entries.keys()])].filter((k) => before.entries.get(k) !== after.entries.get(k));
+  if (before.head !== after.head) changed.push(`HEAD (${before.head.slice(0, 12) || 'none'} to ${after.head.slice(0, 12) || 'none'})`);
+  return changed;
 }
 
 /** The Codex plugin's companion script, from ~/.claude/plugins/installed_plugins.json, or null. */
@@ -352,6 +368,7 @@ function runGrok(opts, root, range, text) {
   let added = false;
   let ran = false;
   let places = [];
+  let records = null;
   try {
     fs.writeFileSync(file, `${request(opts, { range, file: true })}\n\n${text}`);
     const rootPaths = gitPaths(root);
@@ -359,6 +376,7 @@ function runGrok(opts, root, range, text) {
     git(root, ['worktree', 'add', '--detach', '-q', tree, 'HEAD']);
     added = true;
     places = [rootPaths, gitPaths(tree, '<temporary worktree>')];
+    records = fs.realpathSync(path.join(places[1].common, 'worktrees'));
     const filesBefore = gitFiles(places);
     const treeBefore = treeState(tree);
     const args = ['-p', `Read the review request in ${file} and answer it. Review only: change no file.`];
@@ -391,12 +409,22 @@ function runGrok(opts, root, range, text) {
       }
     }
     // Once Grok ran, no git touches the worktree: git's removal follows a junction it left there.
-    // The files go with rmSync, which removes a link and never what it points at.
-    fs.rmSync(scratch, { recursive: true, force: true });
+    // The files go with rmSync, which removes a link and never what it points at; the record only
+    // while its folder is still the real .git/worktrees of before the run, not a link put there.
     const record = places[1]?.gitDir;
-    if (ran && record && inside(path.join(places[1].common, 'worktrees'), record)) {
-      fs.rmSync(record, { recursive: true, force: true });
-    } else if (added && !ran) {
+    if (ran && record && records) {
+      try {
+        if (fs.realpathSync(path.dirname(record)) === records) fs.rmSync(record, { recursive: true, force: true });
+      } catch {
+        // gone, or not the folder it was: left alone
+      }
+    }
+    try {
+      fs.rmSync(scratch, { recursive: true, force: true });
+    } catch {
+      // a process the CLI left may still hold a file; the OS temp folder keeps it
+    }
+    if (added && !ran) {
       try {
         git(root, ['worktree', 'prune']);
       } catch {
