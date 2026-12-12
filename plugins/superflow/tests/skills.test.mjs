@@ -267,3 +267,42 @@ describe('eval prompts (D23)', () => {
     }
   }
 });
+
+describe('night skills on one night branch (criteria 18, 19, 23)', () => {
+  const read = (name) => fs.readFileSync(path.join(SKILLS, name, 'SKILL.md'), 'utf8');
+
+  test('the hidden line review posts is the one night-branch.mjs merge reads, for each Codex value', async () => {
+    const { latestReview } = await import('../scripts/night-branch.mjs');
+    const template = read('review').match(/`(<!-- superflow-review [^`]*-->)`/)?.[1];
+    assert.ok(template, 'review has no hidden review line');
+    const head = 'a'.repeat(40);
+    for (const codex of ['yes', 'no', 'unavailable']) {
+      const body = `Verdict: APPROVE\n\n${template.replace('<APPROVE|CHANGES>', 'APPROVE').replace(/head=<[^>]+>/, `head=${head}`).replace('<yes|no|unavailable>', codex)}\n`;
+      assert.deepEqual(latestReview([{ user: { login: 'dev' }, body }], head, 'dev'), { verdict: 'APPROVE', head, codex });
+    }
+  });
+
+  test('night runs every step through night-branch.mjs and keeps none of the 0.5 merge route', () => {
+    const night = read('night');
+    for (const cmd of ['start', 'task <id>', 'window', 'merge <pr>', 'finish']) assert.ok(night.includes(`<nb> ${cmd}`), `night does not run night-branch.mjs ${cmd}`);
+    assert.ok(night.includes('`<nb>` below is `node "${CLAUDE_PLUGIN_ROOT}/scripts/night-branch.mjs"`'));
+    assert.doesNotMatch(night, /queue\.mjs" route|<q> route|night\.merge|--squash --match-head-commit <sha>`/);
+    assert.match(night, /never `gh pr merge`/);
+    assert.match(night, /`gh pr create --base <night>`/);
+  });
+
+  test('report links the final pull request from the shared body and never releases the marker itself', () => {
+    const report = read('report');
+    assert.match(report, /night-branch\.mjs" body/);
+    assert.match(report, /finalPr\.held/);
+    assert.match(report, /finish\.empty/);
+    assert.doesNotMatch(report, /^#+ .*Release/m);
+    assert.match(report, /This skill never removes the marker or the sleep lock/);
+  });
+
+  test('queue writes no merge, base or hotfix line, which validate refuses', () => {
+    const block = read('queue').match(/```\nPlanned:[\s\S]*?```/)?.[0];
+    assert.ok(block, 'queue shows no queue format');
+    assert.doesNotMatch(block, /^- (merge|base|hotfix):/m);
+  });
+});

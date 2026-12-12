@@ -266,46 +266,94 @@ project, not in the kit.
 ## Night mode
 
 A planned, time-boxed run that works a queue unattended. It asks nothing: whatever would need you is
-deferred with a reason and the run moves on. It needs the `night` config key (`merge`, `rules`,
-`maxRunHours`) and a rules doc at `night.rules` listing what must be true before a run and what a run
-must not touch.
+deferred with a reason and the run moves on. It builds on one night branch and ends with one pull
+request into the target, which you read and merge in the morning. Nothing is ever merged into the
+target, the integration branch or a protected branch by a run.
+
+It needs the `night` config key and a rules doc at `night.rules` listing what must be true before a
+run and what a run must not touch:
+- `branch`: the night branch pattern, default `night/{date}` (the local date at run start; `-2`,
+  `-3` when the name is taken);
+- `target`: where the final pull request goes, default `branches.integration`; with neither set,
+  `night` stops at its first step;
+- `finalPr`: `ready` (default) or `draft`;
+- `tiers`: the tiers a run takes, default T0 to T3;
+- `rules` and `maxRunHours`, as before. `night.merge` and the queue's `merge:` lines are gone:
+  `MIGRATION.md` says what to delete.
 
 1. **Plan (evening).** `/superflow:queue <requests>` triages each request, asks every open
    question in one round and writes the queue file (`paths.queue`). T2 and T3 items are queued only
    with an accepted spec that has no `Needs decision` row; T0 and T1 need a brief or a spec task. It
-   refuses while another run is busy and writes nothing else.
+   refuses a task outside `night.tiers`, a hotfix and a base other than the target, records the
+   order and `dependsOn`, and writes nothing else. It refuses while another run is busy or an
+   earlier night has no final pull request yet.
 2. **Arm and run.** `/superflow:night --until 06:00` (or `--for 8`, optionally `--start <time>`)
    arms the run (a marker plus a sleep lock; the box may not exceed `night.maxRunHours`), claims it
-   and works the queue. Every task gets its own worktree and goes through `tweak` or
-   `build`. Start it from a trigger or by hand. A trigger's prompt is written in plain words,
-   because a scheduled fire runs only skills Claude may invoke itself:
+   and works the queue. Start it from a trigger or by hand. A trigger's prompt is written in plain
+   words, because a scheduled fire runs only skills Claude may invoke itself:
    `Run the superflow night skill with --until 06:00`.
-3. **Resumable runs.** With `--resumable` a run that hits the 5-hour window pauses, writes a handoff
+3. **The night branch.** The run fetches the target, cuts the night branch from it and pushes it.
+   Each task gets a worktree and a task branch (named from `branches.work`) from the current night
+   head, runs through `tweak` (T0), `build` (T1 to T3) or `fix` (a bug), and opens a PR into the night
+   branch. Tasks run one at a time, so migrations are created in order.
+4. **Merging into the night branch.** `night-branch.mjs merge <pr>` merges a task PR (squash, pinned
+   to its head) only when the PR base is the live night branch, `local-gate` is green on its head,
+   the latest review comment for that head says APPROVE (with Codex where `review.codex` asks for
+   it, or "single-family review" when Codex is unavailable), and the head contains the current night
+   head. T3 and risk-path tasks merge on the same terms and are marked in the final pull request.
+5. **Deferred tasks.** A task whose gate is red twice, whose review still has blocking findings after
+   `review.maxRounds`, or that needs you, is deferred with a reason; its PR stays open. Tasks that
+   depend on it are deferred with "depends on <id>"; independent tasks go on. A task whose
+   dependency was merged into the night branch runs.
+6. **End of the run.** When the queue is empty, the window is too short or usage pauses the run, no
+   new task starts. A task starts only while the last full gate time plus 15 minutes (30 when
+   unknown) is left. `night-branch.mjs finish` then merges a target that moved into the night branch
+   (a merge commit, never a rebase; on a conflict it aborts and resolves nothing), runs the full gate
+   as for T3 on the night head, and creates or updates exactly one pull request from the night branch
+   into the target: ready, or a draft when `night.finalPr` is `draft`, the gate is red or the target
+   merge conflicted. Its body holds the task table (tier, PR, risk paths, migrations with the
+   destructive ones marked, review verdict, proof), the deferred tasks with their reasons, the gate
+   result and a manual check list. Where GitHub has no draft pull requests, it stays ready with the
+   title `Do not merge: Night run <branch>`. It then releases the marker and the sleep lock. A finish
+   that did not complete is recorded and completed by the next night call on the same branch.
+7. **Resumable runs.** With `--resumable` a run that hits the 5-hour window pauses, writes a handoff
    to `paths.handoff` and keeps the marker. A second, separate trigger with the prompt
-   `Run the superflow night skill` (no bound) fires every hour; it only continues an armed run and
-   does nothing otherwise.
-4. **Usage thresholds.** Before each task the run reads usage and `queue.mjs usage` answers from
+   `Run the superflow night skill` (no bound) fires every hour; it only continues an armed run on
+   its recorded night branch and does nothing otherwise.
+8. **Usage thresholds.** Before each task the run reads usage and `queue.mjs usage` answers from
    `limits`: 75 lowers subagent effort; 90 weekly leaves only T0 and T1 tasks and sends one `high`
-   push; 90 of the 5-hour window (`nightWindowPauseAt`) pauses; 95 weekly stops the run.
-5. **Merge policy.** `night.merge: none` (default): every PR stays open. `lowRisk`: a T0 or T1 task
-   with no risk path, a green gate on the PR head and an APPROVE review is merged into the
-   integration branch. A T3 spec or a risk path is never merged at night, at any setting:
-   its PR waits for you, with one quiet push.
-6. **Files.** The queue is `paths.queue`, written by you or the `queue` skill only. Run state is
-   `night-state.json` next to it, written through `queue.mjs`. The marker lives in
-   `<git-common-dir>/superflow/night.json`. Reports are `paths.reports/YYYY-MM-DD-HHMM.md`.
-7. **What the guard defers.** For a session registered in the marker every `ask` becomes a `deny`
-   with a `Night mode:` reason (package installs, `.claude/` and hook edits, risk-path merges). The
-   session may not write the queue or the marker, whatever the path form (long-path, device and UNC
-   forms, symlinks, short names). The run defers the task instead of working around it.
-8. **Morning.** `/superflow:report` ends every run: it writes the report (merged, waiting for
-   merge, other open PRs, deferred and interrupted with the action to take, not started, usage, next
-   steps), sends one counts-only push and releases the marker and the sleep lock.
-   `/superflow:report --digest` writes one digest of the runs since the previous digest.
-9. **Recovery after a crash.** `node scripts/queue.mjs busy` prints whether a run is live or
-   unreported (exit 1 while it is). A stale `running` task of a dead session becomes `interrupted` on
-   the next `queue.mjs next`. Close the run by hand with `queue.mjs run stopped` or
-   `queue.mjs run finished`, then `/superflow:report` to write the report and release the marker.
+   push; 90 of the 5-hour window (`nightWindowPauseAt`) pauses; 95 weekly stops the run. Reading
+   usage needs the desktop app's usage tool; elsewhere the run treats it as unreadable.
+9. **Files.** The queue is `paths.queue`, written by you or the `queue` skill only. Run state is
+   `night-state.json` next to it, written through `queue.mjs` and `night-branch.mjs`. The marker
+   lives in `<git-common-dir>/superflow/night.json`. Reports are `paths.reports/YYYY-MM-DD-HHMM.md`.
+10. **What the guard does at night.** For a session registered in the marker every `ask` becomes a
+    `deny` with a `Night mode:` reason (package installs, `.claude/` and hook edits), and the run
+    defers the task instead of working around it. Merges into the night branch go only through
+    `night-branch.mjs merge`; merges and pushes into the target, the integration branch or a
+    protected branch are refused, and so are a force push, a deletion or a `:` refspec of the night
+    branch, `git branch -D` of it, `night-lock.mjs release`, and writes to the queue, the night
+    state, the marker and git config files, whatever the shell form or path form. An internal guard
+    error denies at night. In a day session a push, a merge or `gh pr merge` into the live night
+    branch is refused.
+11. **Known limits.** The guard sees only sessions of this clone: another developer's clone, or a
+    script outside Claude Code, can still push to a live night branch. A GitHub branch rule on
+    `night/*` is your choice. While a night is live, a push that names a branch without a
+    destination is refused when a remote has a push refspec or a mirror set (as a Gerrit setup does,
+    `remote.origin.push = refs/heads/*:refs/for/*`) or when `push.default` is `upstream` and the
+    branch tracks another branch: push with `git push <remote> <branch>:<branch>`. The run pushes
+    its task branches that way, so its own pushes are not affected.
+12. **Morning.** `/superflow:report` ends every run (the run calls it): it writes the report (the
+    final pull request and its table, deferred and interrupted tasks with the action to take, not
+    started, usage, next steps) and sends one counts-only push. It does not release the marker:
+    `finish` does. `/superflow:report --digest` writes one digest of the runs since the previous
+    digest. Read the final pull request, do its manual checks and merge it yourself.
+13. **Recovery after a crash.** `node scripts/queue.mjs busy` prints whether a run is live, not
+    reported, or an earlier night has no final pull request (exit 1 while it is). A stale `running`
+    task of a dead session becomes `interrupted` on the next `queue.mjs next`, and a resumed run
+    continues it from its pushed branch. A night without its final pull request is completed by the
+    next night call on this queue, or by `node scripts/night-branch.mjs finish` in a day session;
+    then `/superflow:report` writes the report.
 
 ## Typical scenarios
 
