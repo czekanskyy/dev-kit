@@ -139,7 +139,7 @@ remove, then gate, review and prove again; never discard them yourself. Once the
 `gh pr create --base <integration> --head <branch>` with:
 - title: `pullRequest.titleFormat`, in `languages.pullRequests`;
 - body: one `## <heading>` per `pullRequest.sections` entry, in order and language. Include the gate
-  summary and the green `local-gate` status, the plan (T1: 3 to 5 points), the spec path (T2/T3),
+  summary and the green `local-gate` status, the plan (T1: 3 to 5 points), the spec path and task id (T2/T3),
   risk paths and migrations, every assumption, the review verdict, each accepted finding with its
   fix commit, every rejected finding with its evidence, and "single-family review" when Codex was
   skipped. Tests: the tests added (or "none, because ..."), for test-first work the red run of the

@@ -408,8 +408,13 @@ describe('build and prove (criterion 25)', () => {
     const prove = fs.readFileSync(path.join(SKILLS, 'prove', 'SKILL.md'), 'utf8').replace(/\s+/g, ' ');
     assert.match(prove, /First make `<main checkout>\/<paths\.reports>\/proof\/\.gitignore` hold exactly `\*` \(write it when missing or different\)/);
     assert.match(prove, /a PR: read `body` and `headRefOid` again now \(another head: post nothing, prove it again\), replace only the Proof section/);
-    assert.match(prove, /`git fetch <branches\.remote> pull\/<n>\/head` \(a `FETCH_HEAD` other than `headRefOid` means the PR moved: read it again\)/);
-    assert.match(prove, /run `worktree\.setup` there if set \(`\{slot\}` `proof-<n>`, `\{path\}` the worktree;/);
+    assert.match(prove, /`git fetch <branches\.remote> pull\/<n>\/head` \(a `FETCH_HEAD` other than `headRefOid`: the PR moved, read it again\)/);
+    // A PR is proved on the criteria of its own task, as build proves a task.
+    assert.match(prove, /the criteria of the spec task the body names \(selected as above\), else of the brief it links, else of the body/);
+    assert.match(fs.readFileSync(path.join(SKILLS, 'build', 'SKILL.md'), 'utf8').replace(/\s+/g, ' '), /the spec path and task id \(T2\/T3\)/);
+    // The config of the checkout being proven is loaded before its setup runs.
+    assert.ok(prove.indexOf('run step 0 again and use its config') < prove.indexOf('run `worktree.setup` if set'), 'setup runs before the config reload');
+    assert.match(prove, /in a worktree added here, run `worktree\.setup` if set \(`\{slot\}` `proof-<n>`, `\{path\}` the worktree\)/);
     assert.match(prove, /the only command here that may fetch the locked dependencies/);
     assert.match(prove, /In the checkout chosen, run step 0 again and use its config, spec and brief \(no config there: keep this one's\)/);
     assert.match(prove, /Requests to a local server only \(a host in `guard\.localHosts`\) that runs from this checkout, as for the browser below/);
