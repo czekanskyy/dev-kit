@@ -23,7 +23,9 @@ This skill reviews only. It never edits, commits or pushes code.
 - Diff: `gh pr diff <n>` for a PR, otherwise `git diff <remote>/<integration>...<branch>`.
   Also note the head SHA (`gh pr view <n> --json headRefOid,baseRefName,title,body,url`).
 - Evidence: the PR body (for a branch, the description `build` hands over or the user points to,
-  if any) and the commit list with each commit's files (`git log --reverse --stat <base>..<head>`).
+  if any; for a PR whose proof is a comment, as on the final PR of a night run, also its latest
+  comment headed `## Proof`, from `gh pr view <n> --comments`; a Proof table for another head is
+  stale) and the commit list with each commit's files (`git log --reverse --stat <base>..<head>`).
   The reviewer needs them for the red-to-green check.
 - Spec: the path given, or the one linked in the PR body, or the task brief. None: review against the
   PR description and say so.

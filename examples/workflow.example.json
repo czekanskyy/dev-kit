@@ -38,6 +38,7 @@
     "testFiles": "pnpm exec vitest run {files}",
     "build": "pnpm build",
     "e2e": "pnpm exec playwright test",
+    "dev": "pnpm dev",
     "docs": "pnpm check:docs",
     "migrate": "pnpm payload migrate",
     "generate": "pnpm payload generate:types && pnpm payload generate:importmap",

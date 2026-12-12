@@ -36,7 +36,8 @@ Collect, with read-only commands only, and skip a line when its source does not 
 - branch and tree: `git branch --show-current`, `git status --short` (count of changed files);
 - open pull requests: `gh pr list --state open --json number,title,headRefName,baseRefName` (if `gh`
   fails, say it is unavailable);
-- the newest file in `paths.reports` and in `paths.specs`, by modified time;
+- the newest file directly in `paths.reports` (not the `proof/` folder) and in `paths.specs`, by
+  modified time;
 - the night queue at `paths.queue` and the handoff at `paths.handoff`, when they exist.
 
 Print it as a short block: stage, branch, tree clean or N files changed, PRs (number, title, base),
@@ -67,6 +68,7 @@ When the question is which skill fits, pick from the whole set:
 | `/superflow:build` | a T1 task, or one task of an accepted spec |
 | `/superflow:fix` | a bug, in any tier: failing regression test first |
 | `/superflow:review` | an independent review of a PR or branch |
+| `/superflow:prove` | fresh evidence for each acceptance criterion, in a table for the PR (`build` runs it for T2 and T3) |
 | `/superflow:specify` | the spec of a T2 or T3 feature (starts only when you type it) |
 | `/superflow:align` | docs and agent setup out of step with the code (starts only when you type it) |
 | `/superflow:upgrade` | the periodic dependency review (starts only when you type it) |
