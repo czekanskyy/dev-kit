@@ -11,7 +11,7 @@ import { fileURLToPath } from 'node:url';
 import { validateProject } from '../scripts/config.mjs';
 import { InitError, applyInit, ignoreLines, planInit, projectId } from '../scripts/init.mjs';
 import { readJson } from '../scripts/lib/config.mjs';
-import { unquote, yamlProblem } from './helpers.mjs';
+import { denyList, denyPattern, unquote, yamlProblem } from './helpers.mjs';
 
 const TESTS = path.dirname(fileURLToPath(import.meta.url));
 const PLUGIN = path.resolve(TESTS, '..');
@@ -448,14 +448,13 @@ const HOSTS = /^(?:(?:[\w-]+\.)*example\.com|nodejs\.org|vitest\.dev|playwright\
 /** Every file under a templates folder that a project receives, relative path to text. */
 function templateFiles() {
   const out = {};
-  for (const sub of ['skills', 'runners', 'presets']) {
-    const dir = path.join(TEMPLATES, sub);
+  for (const dir of [path.join(TEMPLATES, 'skills'), path.join(TEMPLATES, 'runners'), path.join(PLUGIN, 'presets')]) {
     if (!fs.existsSync(dir)) continue;
     const walk = (d) => {
       for (const e of fs.readdirSync(d, { withFileTypes: true })) {
         const p = path.join(d, e.name);
         if (e.isDirectory()) walk(p);
-        else out[path.relative(TEMPLATES, p).replaceAll('\\', '/')] = fs.readFileSync(p, 'utf8');
+        else out[path.relative(dir === path.join(PLUGIN, 'presets') ? PLUGIN : TEMPLATES, p).replaceAll('\\', '/')] = fs.readFileSync(p, 'utf8');
       }
     };
     walk(dir);
@@ -463,14 +462,16 @@ function templateFiles() {
   return out;
 }
 
-/** A SKILL.md frontmatter: keys to raw values, or null without one. */
+/** A SKILL.md frontmatter of one-line `key: value` pairs: keys to raw values, or null without one. Throws on any other line or a repeated key. */
 function templateFrontmatter(text) {
   const block = text.match(/^---\r?\n([\s\S]*?)\r?\n---\r?\n/);
   if (!block) return null;
   const fields = new Map();
   for (const line of block[1].split(/\r?\n/)) {
-    const m = line.match(/^([\w-]+):\s*(.*)$/);
-    if (m) fields.set(m[1], m[2].trim());
+    const m = line.match(/^([\w-]+):[ \t]*(\S.*)$/);
+    if (!m) throw new Error(`not a one-line key: value: ${JSON.stringify(line)}`);
+    if (fields.has(m[1])) throw new Error(`repeated key: ${m[1]}`);
+    fields.set(m[1], m[2].trim());
   }
   return fields;
 }
@@ -478,16 +479,6 @@ function templateFrontmatter(text) {
 /** The `uses:` lines of a workflow text that are not pinned to a full commit SHA with its tag in a comment. */
 const unpinned = (text) =>
   [...text.matchAll(/^\s*-?\s*uses:\s*(.+)$/gm)].map((m) => m[1].trim()).filter((u) => !/^[\w.-]+\/[\w./-]+@[0-9a-f]{40} # \S+/.test(u));
-
-/** A deny-list line as a pattern: case-insensitive, any separator (or none) between its parts. */
-const denyPattern = (name) => new RegExp('(?<![a-z0-9])' + name.trim().split(/[\s._-]+/).map((p) => p.replace(/[.*+?^$|()[\]{}\\]/g, (c) => '\\' + c)).join('[\\s._-]?') + '(?![a-z0-9])', 'i');
-
-/** The client and pilot names kept out of tracked files, from the untracked `.local/` folder. */
-const DENY_FILE = path.resolve(PLUGIN, '..', '..', '.local', 'client-names.txt');
-const denyList = () =>
-  fs.existsSync(DENY_FILE)
-    ? fs.readFileSync(DENY_FILE, 'utf8').split(/\r?\n/).map((l) => l.trim()).filter((l) => l && !l.startsWith('#'))
-    : null;
 
 describe('the project skill templates (criterion 30)', () => {
   const files = templateFiles();
@@ -499,7 +490,10 @@ describe('the project skill templates (criterion 30)', () => {
     assert.ok(HOSTS.test('staging.example.com') && HOSTS.test('nodejs.org'));
     assert.ok(!HOSTS.test('example.com.evil.test') && !HOSTS.test('client.pl'));
     assert.ok(denyPattern('acme-shop').test('the Acme Shop site') && denyPattern('acme-shop').test('acmeshop.pl') && denyPattern('acme shop').test('ACME_SHOP'));
-    assert.ok(!denyPattern('acme-shop').test('acmeshopping'));
+    assert.ok(denyPattern('acme-shop').test('myAcmeShops2') && !denyPattern('acme-shop').test('acme and shop'));
+    assert.throws(() => templateFrontmatter('---\nname: x\n  more\n---\n'), /one-line/);
+    assert.throws(() => templateFrontmatter('---\nname: x\nname: y\n---\n'), /repeated/);
+    assert.throws(() => templateFrontmatter('---\nname:\n---\n'), /one-line/);
   });
 
   for (const [name, flagged] of Object.entries(TEMPLATE_SKILLS)) {
@@ -520,7 +514,8 @@ describe('the project skill templates (criterion 30)', () => {
 
   test('every placeholder is one init fills or `gh api` fills', () => {
     for (const [rel, text] of Object.entries(files)) {
-      for (const m of text.matchAll(/\{(\w+)\}/g)) assert.ok(PLACEHOLDERS.has(m[1]), `${rel}: {${m[1]}}`);
+      // Git's `<rev>^{tree}` is not a placeholder.
+      for (const m of text.matchAll(/(?<!\^)\{(\w+)\}/g)) assert.ok(PLACEHOLDERS.has(m[1]), `${rel}: {${m[1]}}`);
     }
   });
 

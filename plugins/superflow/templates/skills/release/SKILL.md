@@ -16,23 +16,36 @@ signing secret, and never builds a bundle by hand.
 
 ## 1. Preconditions, in order; stop at the first that fails
 
-1. The version is new and follows semver: higher than the last `app-v*` tag (`git tag --list 'app-v*'
-   --sort=-v:refname`).
-2. On `{integration}`, clean tree, level with the remote; the gate status of its tip on GitHub
-   (`gate.statusContext` in `.claude/workflow.json`, `local-gate` by default) is success (read it,
-   never run the gate again here).
-3. The secrets the workflow names exist (`gh secret list`): names only, never values.
+1. `git fetch --tags`; the version is new and follows semver: higher than the last `app-v*` tag
+   (`git tag --list 'app-v*' --sort=-v:refname`).
+2. A clean tree, and the secrets the workflow names exist (`gh secret list`): names only, never
+   values.
 
 ## 2. Prepare the version
 
-1. Set the version in `src-tauri/tauri.conf.json`, `src-tauri/Cargo.toml` and `package.json` (all
-   three the same), and let `cargo` update `Cargo.lock` (`cargo check --locked` fails until it is).
+1. On a work branch from `{integration}`, set the version in `src-tauri/tauri.conf.json`,
+   `src-tauri/Cargo.toml` and `package.json` (all three the same), and run `cargo check` in
+   `src-tauri/` so `Cargo.lock` takes it (`--locked` fails until it does).
 2. Write the release notes (`CHANGELOG.md`, newest first): what changed for the user, not commit
    titles.
-3. Commit through the normal flow (a PR into `{integration}`, gate, review, merge), then tag the
-   merged commit `app-v<version>` and push the tag: the push starts the workflow.
+3. Merge it through the normal flow (a pull request into `{integration}`, gate, review, merge).
+   Releases ship from the release branch: the protected branch when the project has one (the bump
+   reaches it through `release-stage`, merged by the user), else `{integration}`.
 
-## 3. The workflow
+## 3. Tag the tested tip
+
+1. `git fetch`, then `<tip>` = `git rev-parse <remote>/<release branch>`. The three files at `<tip>`
+   hold the version (`git show <tip>:src-tauri/tauri.conf.json` and the others).
+2. `<tip>` is tested: the gate status (`gate.statusContext` in `.claude/workflow.json`, `local-gate`
+   by default) is `success` on `<tip>` itself, or on the head of the pull request merged as `<tip>`
+   when both have the same tree (`git rev-parse <tip>^{tree}` and `<head>^{tree}`). Read them with
+   `gh api repos/{owner}/{repo}/commits/<tip>/status` and `gh api repos/{owner}/{repo}/commits/<tip>/pulls`
+   (`gh` fills in `{owner}` and `{repo}`). Neither: say the gate is owed on `<tip>` and stop; never
+   run it here.
+3. `git tag app-v<version> <tip>`, then `git push <remote> app-v<version>`: the push starts the
+   workflow, which builds that tag into a draft release.
+
+## 4. The workflow
 
 Every action is pinned by commit SHA, with the tag or branch it matches in a comment: a tag can
 move, a SHA cannot. Bump one only to a SHA you checked against the action's release, and update the
@@ -43,7 +56,6 @@ name: release
 on:
   push:
     tags: ['app-v*']
-  workflow_dispatch:
 
 jobs:
   release:
@@ -97,14 +109,14 @@ The macOS signing and notarization secrets (`APPLE_CERTIFICATE`, `APPLE_ID` and 
 Tauri macOS signing guide lists) and the Windows signing setup go into `env` the same way, as
 secrets only.
 
-## 4. Check the draft
+## 5. Check the draft
 
 When every job is green (`gh run watch`, `gh run view <id> --json jobs`): the draft release holds a
 bundle for each OS of the matrix and, with the updater on, `latest.json` listing every platform.
 Report what is there and what is missing; the user publishes it. A failed job: report its log
 lines; never rerun with changed secrets or settings.
 
-## 5. Report
+## 6. Report
 
 ```
 Version: <version>   Tag: app-v<version>   Run: <url>

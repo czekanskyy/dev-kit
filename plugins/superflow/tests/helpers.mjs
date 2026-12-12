@@ -4,6 +4,7 @@ import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { loadConfig } from '../scripts/lib/config.mjs';
 
 /**
@@ -125,4 +126,22 @@ export function unquote(value) {
   if (/^".*"$/.test(value)) return JSON.parse(value);
   if (/^'.*'$/.test(value)) return value.slice(1, -1).replace(/''/g, "'");
   return value;
+}
+
+/**
+ * A deny-list name as a pattern: case-insensitive, any separator or none between its parts, and no
+ * word boundary, so a plural, a suffix or camelCase still matches.
+ */
+export function denyPattern(name) {
+  const parts = name.trim().split(/[\s._-]+/).map((p) => p.replace(/[.*+?^$|()[\]{}\\]/g, (c) => '\\' + c));
+  return new RegExp(parts.join('[\\s._-]?'), 'i');
+}
+
+/** The repository root: helpers.mjs sits in plugins/superflow/tests. */
+const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', '..');
+
+/** The client and pilot names kept out of tracked files, from the untracked `.local/client-names.txt`, or null. */
+export function denyList(file = path.join(REPO_ROOT, '.local', 'client-names.txt')) {
+  if (!fs.existsSync(file)) return null;
+  return fs.readFileSync(file, 'utf8').split(/\r?\n/).map((l) => l.trim()).filter((l) => l && !l.startsWith('#'));
 }

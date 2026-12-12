@@ -5,5 +5,5 @@
 - `expect(value).toBe(literal)` for primitives, `toEqual` for objects, `toMatchObject` or
   `expect.any(String)` for output that is not ours; `await expect(promise).rejects.toThrow(...)`.
 - Mocks only at the boundary (network, clock, file system): `vi.mock` for a module,
-  `vi.useFakeTimers()` for time, restored in `afterEach` (`vi.restoreAllMocks()`).
+  `vi.useFakeTimers()` for time, restored in `afterEach` (`vi.useRealTimers()`, `vi.restoreAllMocks()`).
 - Docs: https://vitest.dev/guide/
