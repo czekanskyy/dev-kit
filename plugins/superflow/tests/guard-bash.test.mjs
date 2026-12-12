@@ -545,8 +545,23 @@ describe('night rules (criterion 22, safety)', () => {
     ['night: pushd, popd then rm', 'pushd plugins; popd; rm queue/night-state.json', { night: NIGHT }, 'deny'],
     ['night: an absolute write after cd - stays allowed', 'cd -; rm /tmp/x.log', { night: NIGHT }, 'allow'],
     ['day: cd - then rm stays as in 0.5', 'cd plugins; cd -; rm queue/night-state.json', { night: DAY }, 'allow'],
+    ['day: rm with an abbreviated option stays as in 0.5', 'rm --rec build', { night: DAY }, 'allow'],
     ['night: cp --t= abbreviated', 'cp --t=queue night-state.json', { night: NIGHT }, 'deny'],
     ['day: HOME on a push while a night is live', 'HOME=/tmp/h git push origin', { night: DAY }, 'deny'],
+    ['night: an unknown directory stays unknown after a relative cd', 'cd .git/sup?rflow/..; cd superflow; rm night.json', { night: NIGHT }, 'deny'],
+    ['night: cd - then a relative cd', 'cd -; cd superflow; rm night.json', { night: NIGHT }, 'deny'],
+    ['night: an absolute cd after an unknown one is followed', `cd -; cd ${root.split(path.sep).join('/')}; printf x > notes.txt`, { night: NIGHT }, 'allow'],
+    ['night: a cd home after an unknown one is followed', 'cd -; cd; printf x > notes.txt', { night: NIGHT }, 'allow'],
+    ['night: pushd without a directory', 'pushd .git/superflow; pushd /tmp; pushd; rm night.json', { night: NIGHT }, 'deny'],
+    ['night: pushd +1', 'pushd .git/superflow; pushd /tmp; pushd +1; rm night.json', { night: NIGHT }, 'deny'],
+    ['night: a nested pushd without a directory', "bash -c 'pushd .git/superflow; pushd /tmp; pushd; rm night.json'", { night: NIGHT }, 'deny'],
+    ['night: cd ~-', 'cd ~-; rm night.json', { night: NIGHT }, 'deny'],
+    ['night: CDPATH on cd', 'CDPATH=.git cd superflow && rm night.json', { night: NIGHT }, 'deny'],
+    ['night: setting CDPATH', 'export CDPATH=.git', { night: NIGHT }, 'deny'],
+    ['night: cp with an abbreviated option', 'cp --o x .git/superflow/night.json', { night: NIGHT }, 'deny'],
+    ['night: rm with an abbreviated --recursive', 'rm --rec queue', { night: NIGHT }, 'deny'],
+    ['night: cp with long options spelled out stays allowed', 'cp --recursive --preserve=mode src build/', { night: NIGHT }, 'allow'],
+    ['night: a recursive glob reaches the marker', 'rm -f **/night.json', { night: NIGHT }, 'deny'],
     ['night: git status after a cd inside a subshell stays allowed', "bash -c 'cd src && git status'", { night: NIGHT }, 'allow'],
     ['night: cp --parents into a parent directory', "bash -c 'cd plugins && cp --parents queue/night-state.json ../'", { night: NIGHT }, 'deny'],
     ['night: cp --parents elsewhere stays allowed', 'cp --parents src/a.ts build/', { night: NIGHT }, 'allow'],
@@ -631,6 +646,20 @@ describe('night rules (criterion 22, safety)', () => {
     ['day: writing the queue stays as in 0.5', 'echo x > queue/night.md', { night: DAY }, 'allow'],
     ['day: a marker without a branch has no night branch', 'git push origin HEAD:night/2026-12-11', { night: { session: false, branch: null, target: null } }, 'allow'],
   ];
+  test('day: cd - and a cd to a glob are read as in 0.5', () => {
+    const day = (cmd) => evaluateBash(cmd, { cwd: root, config, exec: mockExec(), branch: 'feature/x', tmpDir: FAKE_TMP, env: {}, night: DAY });
+    assert.doesNotMatch(day('cd -; git commit -m x')?.reason ?? '', /unknown-directory/);
+    // src* is read literally, inside the repository, so the commit is allowed as in 0.5.
+    assert.equal(day('cd src*; git commit -m x'), null);
+  });
+  test('night: git merge and git pull on a branch the guard cannot read are refused; the day is as in 0.5', () => {
+    // No branch override: the mock fails the branch lookup, so the branch is unknown.
+    const run = (cmd, night) => evaluateBash(cmd, { cwd: root, config, exec: mockExec(), tmpDir: FAKE_TMP, env: {}, night })?.decision ?? 'allow';
+    assert.equal(run('git merge e1/a', NIGHT), 'deny');
+    assert.equal(run('git pull origin e1/a', NIGHT), 'deny');
+    assert.equal(run('git pull --ff-only', NIGHT), 'allow');
+    assert.equal(run('git merge e1/a', DAY), 'allow');
+  });
   test('night: a git command fed by xargs is named in the refusal', () => {
     const v = evaluateBash('ls queue/* | xargs git restore', { cwd: root, config, exec: mockExec(), branch: 'feature/x', tmpDir: FAKE_TMP, env: {}, night: NIGHT });
     assert.match(v?.reason ?? '', /git restore run by xargs/);

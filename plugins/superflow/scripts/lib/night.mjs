@@ -326,7 +326,11 @@ function globRegex(glob) {
   let re = '';
   for (let i = 0; i < g.length; i++) {
     const c = g[i];
-    if (c === '*') re += '[^/]*';
+    // ** (globstar) may cross directories; read it so, which is the safe side.
+    if (c === '*' && g[i + 1] === '*') {
+      re += '.*';
+      while (g[i + 1] === '*') i++;
+    } else if (c === '*') re += '[^/]*';
     else if (c === '?') re += '[^/]';
     else if (c === '[' && g.indexOf(']', i + 2) !== -1) {
       const end = g.indexOf(']', i + 2);

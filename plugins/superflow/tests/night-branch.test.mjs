@@ -145,7 +145,7 @@ function pushCommit(env, branch, { from = branch, file = 'app.txt', text = `${br
 }
 
 /** Pushes one commit with several files on `branch` (created from `from`); returns its sha. */
-function pushFiles(env, branch, from, files) {
+function pushFiles(env, branch, from, files, message = 'Change files') {
   git(env.seed, 'fetch', '-q', 'origin');
   git(env.seed, 'checkout', '-q', '-B', branch, `origin/${from}`);
   for (const [file, text] of Object.entries(files)) {
@@ -153,7 +153,7 @@ function pushFiles(env, branch, from, files) {
     fs.writeFileSync(path.join(env.seed, file), text);
   }
   git(env.seed, 'add', '.');
-  git(env.seed, 'commit', '-q', '-m', 'Change files');
+  git(env.seed, 'commit', '-q', '-m', message);
   git(env.seed, 'push', '-q', '-f', 'origin', `HEAD:refs/heads/${branch}`);
   return git(env.seed, 'rev-parse', 'HEAD').trim();
 }
@@ -745,7 +745,9 @@ describe('merge: marks and migrations (D21)', () => {
     ghWrite(env, (s) => {
       s.prs[0].state = 'MERGED';
     });
-    pushFiles(env, `night/${DATE}`, `night/${DATE}`, drop);
+    // Its own message: with the task commit's parent, tree and message, a commit made in the same
+    // second would have the same id, and the range would be empty.
+    pushFiles(env, `night/${DATE}`, `night/${DATE}`, drop, 'Squash merge of PR 7');
     const out = nb.merge('7', {}, ctx(env));
     assert.equal(out.recovered, true);
     assert.deepEqual(state(env).tasks.a.migrations, [{ path: 'migrations/002_drop.sql', destructive: true }]);

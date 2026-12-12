@@ -458,7 +458,7 @@ function evalGit(cmd, ctx, state, out) {
     case 'pull': {
       // Night (criterion 22): the live night branch, and at night the target and the integration
       // branch, take only a fast-forward pull, like a protected branch.
-      const where = onProtected ? 'protected branch' : nightPullPlace(ctx, current, isInteg);
+      const where = onProtected ? 'protected branch' : nightPullPlace(ctx, current, isInteg) ?? (nightSession(ctx) && current == null ? 'a branch the guard cannot read' : null);
       if (!where || abortLike) break;
       const o = parseOpts(args, { short: 'sXoj', long: ['strategy', 'strategy-option', 'depth', 'deepen', 'shallow-since', 'shallow-exclude', 'upload-pack', 'jobs', 'recurse-submodules'] });
       // The last of --ff-only / --ff / --no-ff wins in git; any rebase option overrides fast-forward-only.
@@ -470,9 +470,9 @@ function evalGit(cmd, ctx, state, out) {
         else if (a === '--ff' || a === '--no-ff') ffMode = a;
         else if (/^--(no-)?rebase(=.*)?$/.test(a) || (/^-[a-zA-Z]+$/.test(a) && a.includes('r'))) rebase = true;
       }
-      if (o.pos.length >= 2) deny(`git pull with an explicit refspec on ${where} "${current}" refused. Use git pull --ff-only, or work on a task branch.`);
-      else if (rebase) deny(`git pull with a rebase option on ${where} "${current}" refused. Use plain git pull --ff-only.`);
-      else if (ffMode !== 'only') deny(`git pull on ${where} "${current}" refused unless --ff-only is the effective fast-forward option: it could create a local merge commit. Use git pull --ff-only.`);
+      if (o.pos.length >= 2) deny(`git pull with an explicit refspec on ${where}${current == null ? '' : ` "${current}"`} refused. Use git pull --ff-only, or work on a task branch.`);
+      else if (rebase) deny(`git pull with a rebase option on ${where}${current == null ? '' : ` "${current}"`} refused. Use plain git pull --ff-only.`);
+      else if (ffMode !== 'only') deny(`git pull on ${where}${current == null ? '' : ` "${current}"`} refused unless --ff-only is the effective fast-forward option: it could create a local merge commit. Use git pull --ff-only.`);
       break;
     }
     case 'rebase': {
@@ -690,7 +690,8 @@ function resetMovesRef(args, cwd) {
 
 /** Night rule for git merge: never into the live night branch; at night never into the target or the integration branch. */
 function nightMerge(ctx, current, op, deny, isInteg) {
-  if (isNightBranch(ctx, current)) deny(`git ${op} into the live night branch "${current}" refused: ${NIGHT_BRANCH_WAY}.`);
+  if (nightSession(ctx) && current == null) deny(`git ${op} refused in a night run: the guard cannot tell which branch it runs on, so it may be the night branch or the target.`);
+  else if (isNightBranch(ctx, current)) deny(`git ${op} into the live night branch "${current}" refused: ${NIGHT_BRANCH_WAY}.`);
   else if (nightSession(ctx) && current != null && (current === ctx.night.target || isInteg(current))) {
     deny(`git ${op} into "${current}" refused in a night run: the target and the integration branch never change at night.`);
   }
@@ -1615,7 +1616,16 @@ const NIGHT_RENAMERS = new Set(['rename-item', 'ren', 'rni']);
 const GNU_VALUE_SHORT = new Set(['t', 'S']);
 const GNU_INSTALL_SHORT = new Set(['t', 'S', 'm', 'o', 'g']);
 const GNU_VALUE_LONG = new Set(['target-directory', 'suffix', 'mode', 'owner', 'group', 'strip-program']);
-const GNU_LONG_NAMES = [...GNU_VALUE_LONG, 'no-target-directory', 'parents', 'link', 'symbolic-link'];
+// Every long option of GNU cp, mv, ln, install and rm. GNU also takes a unique prefix of one, which
+// depends on the command (cp --o is --one-file-system); at night such a prefix is refused instead.
+const GNU_KNOWN_LONG = new Set([
+  'archive', 'attributes-only', 'backup', 'copy-contents', 'debug', 'dereference', 'force', 'interactive', 'link',
+  'no-dereference', 'no-preserve', 'preserve', 'parents', 'recursive', 'reflink', 'remove-destination', 'sparse',
+  'strip-trailing-slashes', 'symbolic-link', 'suffix', 'target-directory', 'no-target-directory', 'update', 'verbose',
+  'keep-directory-symlink', 'one-file-system', 'context', 'no-clobber', 'help', 'version', 'exchange', 'no-copy',
+  'directory', 'logical', 'physical', 'relative', 'symbolic', 'compare', 'group', 'mode', 'owner', 'preserve-timestamps',
+  'preserve-context', 'strip', 'strip-program', 'dir', 'preserve-root', 'no-preserve-root',
+]);
 
 /** True when a command writes files: a writer, remover, mover, copier or renamer, sed or perl -i, dd of=. */
 function writesFiles(argv) {
@@ -1641,6 +1651,7 @@ function nightArgs(argv, powershell) {
   let links = false;
   let noTarget = false;
   let parents = false;
+  let unknownLong = false;
   const shortValues = baseName(argv[0] ?? '') === 'install' ? GNU_INSTALL_SHORT : GNU_VALUE_SHORT;
   let afterDashes = false;
   const list = (v) => (powershell ? String(v).split(',').filter(Boolean) : [v]);
@@ -1669,10 +1680,8 @@ function nightArgs(argv, powershell) {
       continue;
     }
     if (!powershell && a.startsWith('--')) {
-      const [given, value] = a.slice(2).split(/=(.*)/s);
-      // GNU takes an unambiguous prefix of a long option (--target=DIR, --parent).
-      const prefixed = GNU_LONG_NAMES.filter((n) => given.length > 0 && n.startsWith(given));
-      const name = GNU_LONG_NAMES.includes(given) ? given : prefixed.length === 1 ? prefixed[0] : given;
+      const [name, value] = a.slice(2).split(/=(.*)/s);
+      if (!GNU_KNOWN_LONG.has(name)) unknownLong = true;
       if (name === 'link' || name === 'symbolic-link' || name === 'symbolic') links = true;
       if (name === 'no-target-directory') noTarget = true;
       if (name === 'parents') parents = true;
@@ -1700,7 +1709,7 @@ function nightArgs(argv, powershell) {
     const r = role(a.slice(1));
     if (r && i + 1 < argv.length) put(r, argv[++i]);
   }
-  return { pos, target, dest, newName, links, noTarget, parents };
+  return { pos, target, dest, newName, links, noTarget, parents, unknownLong };
 }
 
 const trimSlash = (p) => normalizePath(p).replace(/(.)\/+$/, '$1');
@@ -1725,7 +1734,9 @@ function nightTargets(cmd, cwd) {
   const file = (p) => out.push({ path: p, tree: false });
   const tree = (p) => out.push({ path: p, tree: true });
   const powershell = cmd.dialect === 'powershell';
-  const { pos, target, dest, newName, links, noTarget, parents } = nightArgs(cmd.argv, powershell);
+  const { pos, target, dest, newName, links, noTarget, parents, unknownLong } = nightArgs(cmd.argv, powershell);
+  // A long option the guard does not know may take a value or change the mode (rm --rec, cp --o).
+  if (unknownLong && [NIGHT_REMOVERS, NIGHT_MOVERS, NIGHT_COPIERS, NIGHT_RENAMERS].some((set) => set.has(b))) out.unknownOption = true;
   if (NIGHT_WRITERS.has(b)) pos.forEach(file);
   else if (NIGHT_REMOVERS.has(b)) {
     // GNU rm without -r removes no directory; the others (rmdir, rd /s, Remove-Item) may.
@@ -1821,6 +1832,15 @@ function gitWorktreePaths(sub, args, gitCwd) {
   return { paths, fromCommit: pos.some((p) => !isPath(p)) };
 }
 
+/**
+ * True when a cd (target t, '-' for cd -, pushd with no directory or with -N) goes where the guard
+ * cannot follow: cd -, pushd +N or -N or with no directory, ~- or ~+ or ~user, a variable, a command
+ * substitution, a glob, or CDPATH set on the cd.
+ */
+function nightCdLost(cmd, t) {
+  return t === '-' || /^\+\d+$/.test(t) || /[$`*?[]/.test(t) || /^~[^/\\]/.test(t) || cmd.envAssignments?.CDPATH !== undefined;
+}
+
 /** Git commands whose night rules depend on the branch of the checkout they run in. */
 const NIGHT_BRANCH_GIT = new Set(['merge', 'pull', 'push', 'commit', 'rebase', 'cherry-pick', 'revert', 'am', 'reset', 'switch', 'checkout', 'restore', 'stash']);
 
@@ -1903,8 +1923,9 @@ function expandBraces(s) {
     if (!changed) break;
   }
   if (cut || words.some((w) => LIST.test(w))) {
+    // Adjacent lists become one * (a run of them still names one path part, not a globstar).
     let glob = s;
-    while (/\{[^{}]*\}/.test(glob)) glob = glob.replace(/\{[^{}]*\}/g, '*');
+    while (/\{[^{}]*\}/.test(glob)) glob = glob.replace(/(\{[^{}]*\})+/g, '*');
     words.push(glob);
   }
   return words;
@@ -1924,9 +1945,13 @@ function evalNightFiles(cmd, ctx, state, out) {
   }
   const dirs = [state.cwd, ...(state.nightCwds ?? [])];
   const targets = nightTargets(cmd, state.cwd);
+  if (targets.unknownOption) {
+    out.push({ decision: 'deny', reason: `Night mode: ${cmd.label ?? b} with an abbreviated or unknown long option is refused at night: the guard cannot tell which paths it writes. Spell the option out in full.` });
+    return;
+  }
   // After cd -, popd, or a cd to a variable, a glob or a command substitution, a relative path lands
   // where the guard cannot tell.
-  const unknownHere = state.cwd === '/unknown-directory' || (state.nightCwdUnknown && (cmd.depth > 0 || state.nightPushed));
+  const unknownHere = state.cwdUnknown || state.cwd === '/unknown-directory' || (state.nightCwdUnknown && (cmd.depth > 0 || state.nightPushed));
   const relative = (p) => {
     const e = expandHome(String(p));
     return !(path.isAbsolute(e) || /^[A-Za-z]:[\\/]/.test(e));
@@ -2032,7 +2057,10 @@ export function evaluateBash(command, ctxOpts = {}) {
       if (nightSession(ctx) && (b === 'popd' || b === 'pop-location')) {
         // The directory stack is not followed: after popd the working directory is unknown.
         if (cmd.depth > 0 || b === 'pop-location') state.nightCwdUnknown = true;
-        else state.cwd = '/unknown-directory';
+        else {
+          state.cwd = '/unknown-directory';
+          state.cwdUnknown = true;
+        }
       }
       if (nightSession(ctx) && ((isCd && cmd.depth > 0) || b === 'push-location')) {
         // A nested cd moves only its subshell, and Push-Location is not followed by the day rules. At
@@ -2040,8 +2068,9 @@ export function evaluateBash(command, ctxOpts = {}) {
         // working directory or from one entered before (sibling subshells each start afresh).
         if (b === 'push-location') state.nightPushed = true;
         // A bare cd goes home; cd - and a cd to a variable go where the guard cannot follow.
-        const t = cmd.argv.slice(1).find((a) => !a.startsWith('-')) ?? (cmd.argv.includes('-') ? '-' : '~');
-        if (t === '-' || /[$`*?[]/.test(t)) state.nightCwdUnknown = true;
+        const given = cmd.argv.slice(1).find((a) => !a.startsWith('-'));
+        const t = given ?? (cmd.argv.includes('-') || b === 'pushd' || cmd.argv.slice(1).some((a) => /^-\d+$/.test(a)) ? '-' : '~');
+        if (nightCdLost(cmd, t)) state.nightCwdUnknown = true;
         else {
           const from = [state.cwd, ...(state.nightCwds ?? [])];
           const dirs = [...new Set([...(state.nightCwds ?? []), ...from.map((d) => toAbsolute(expandHome(t), d))])];
@@ -2054,9 +2083,23 @@ export function evaluateBash(command, ctxOpts = {}) {
         // A redirect on cd itself writes against the directory it starts in.
         if (nightSession(ctx)) evalNightFiles(cmd, ctx, state, out);
         const target = cmd.argv.slice(1).find((a) => !a.startsWith('-'));
-        // cd - goes back to a directory the guard does not keep; in the day it is read as home, as in 0.5.
-        if (target === undefined) state.cwd = nightSession(ctx) && cmd.argv.includes('-') ? '/unknown-directory' : ctx.homeDir;
-        else if (target !== '-' && !target.includes('$') && !(nightSession(ctx) && /[`*?[]/.test(target))) state.cwd = toAbsolute(expandHome(target), state.cwd);
+        if (nightSession(ctx)) {
+          // At night a directory the guard cannot follow stays unknown until an absolute cd or a cd home.
+          const t = target ?? (cmd.argv.includes('-') || b === 'pushd' || cmd.argv.slice(1).some((a) => /^-\d+$/.test(a)) ? '-' : '~');
+          const e = expandHome(t);
+          const absolute = t === '~' || path.isAbsolute(e) || /^[A-Za-z]:[\\/]/.test(e);
+          if (nightCdLost(cmd, t) || (state.cwdUnknown && !absolute)) {
+            state.cwd = '/unknown-directory';
+            state.cwdUnknown = true;
+          } else {
+            state.cwd = t === '~' ? ctx.homeDir : toAbsolute(e, state.cwd);
+            state.cwdUnknown = false;
+          }
+          continue;
+        }
+        // In the day cd - is read as home, as in 0.5.
+        if (target === undefined) state.cwd = ctx.homeDir;
+        else if (target !== '-' && !target.includes('$')) state.cwd = toAbsolute(expandHome(target), state.cwd);
         else state.cwd = '/unknown-directory';
         continue;
       }
@@ -2074,6 +2117,9 @@ export function evaluateBash(command, ctxOpts = {}) {
         evalNightNode(cmd, out);
         evalNightFiles(cmd, ctx, state, out);
         evalNightGitConfig(cmd, out);
+        if (setsShellVariable(cmd, b, 'CDPATH')) {
+          out.push({ decision: 'deny', reason: 'Setting CDPATH refused in a night run: it sends a later cd where the guard cannot follow.' });
+        }
         // env with an option (-C, -S, a cluster such as -vC, an abbreviation such as --ch=) can run a
         // command in a directory or a string the guard cannot follow; env NAME=value cmd stays allowed.
         if (cmd.chdir !== undefined || cmd.envSplit || cmd.envOptions) {
