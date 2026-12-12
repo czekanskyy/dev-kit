@@ -85,8 +85,8 @@ or the tier is T3 (`review.codex.T3`).
 - Exit 3 (`CODEX_UNAVAILABLE`: not installed, not logged in, or out of limits): continue with Claude
   only and record "single-family review" for the PR comment and the report. Exit 1: report the error
   and continue single-family. Whether this step applies is decided by the config of step 0 alone:
-  the script does not read `review.codex.enabled`, so neither the head under review nor a config
-  missing from the worktree can turn it off.
+  given `--effort`, the script does not read `review.codex.enabled`, so neither the head under
+  review nor a config missing from the worktree can turn it off.
 
 ## 5. Merge findings
 
