@@ -532,9 +532,9 @@ describe('night skills on one night branch (criteria 18, 19, 23)', () => {
     assert.match(collect, /The diff, of that SHA and never of the moving PR \(`gh pr diff` can show a later push\): `git diff <base>\.\.\.<SHA>`/);
     // The base is read once as a SHA, so a fetch elsewhere cannot change the range between passes.
     assert.match(collect, /`<base>` is the SHA of `<remote>\/<baseRefName>` for a PR, else of `<remote>\/<integration>`, read once with `git rev-parse` after `git fetch <remote> \+<base branch>:refs\/remotes\/<remote>\/<base branch>` and used in every pass/);
-    assert.match(collect, /Risk, in that worktree: `node "\$\{CLAUDE_PLUGIN_ROOT\}\/scripts\/risk\.mjs" --base <base> --json`/);
+    // The head's config is compared before risk.mjs runs, so its patterns never run when it differs.
+    assert.match(collect, /Risk, in that worktree, which classifies with its own `\.claude\/workflow\.json`: compare that file with the one step 0 loaded first\. When it is missing \(the config is not committed\) or differs \(`git diff --no-index --quiet` exits 1: the diff changes it, or the branch forked before a change to it\), run no classification with it \(its patterns are the head's\), take `touchesRisk` as true, say so, and give step 3 the whole diff\. Else: `node "\$\{CLAUDE_PLUGIN_ROOT\}\/scripts\/risk\.mjs" --base <base> --json`/);
     assert.doesNotMatch(collect, /risk\.mjs" --pr/);
-    assert.match(collect, /That worktree classifies with its own `\.claude\/workflow\.json`\. When it lacks one \(the config is not committed\) or it differs from the one step 0 loaded \(`git diff --no-index --quiet` exits 1: the diff changes it, or the branch forked before a change to it\), take `touchesRisk` as true, say so, and give step 3 the whole diff/);
     assert.match(collect, /with `\.agent-scope` there holding `review: <SHA>` \(untracked; add `\/\.agent-scope` to `git rev-parse --git-path info\/exclude` when that file lacks it, so no pass counts it\)/);
     assert.match(review, /run a focused security review of the risk-path hunks of the step 1 diff \(all of it when step 1 took `touchesRisk` as true\)/);
     assert.match(review, /For a branch without a PR, post nothing; the clean-up below still applies/);
