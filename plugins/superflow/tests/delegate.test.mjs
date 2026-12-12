@@ -647,6 +647,19 @@ describe('Grok (a temporary detached worktree, read-only flags, the tree checked
     const recordWrite = delegate(dir, ['diff', '--base', 'base'], { mode: 'writefile', env: { ...env, FAKE_CLI_FILE: path.join(underRecords, 'config'), FAKE_CLI_TEXT: planted } });
     assert.equal(recordWrite.status, 1, recordWrite.out);
     assert.ok(recordWrite.out.includes('.git/worktrees/private-repo/config'), recordWrite.out);
+    // One made inside a submodule's git folder beside its modules folder, and one inside a worktree record.
+    git(dir, 'init', '-q', '--bare', path.join(dir, '.git', 'modules', 'lib').replace(/\\/g, '/'));
+    git(dir, 'worktree', 'add', '-q', '--detach', '.claude/worktrees/w9', 'HEAD');
+    for (const [inner, at] of [
+      [path.join(dir, '.git', 'modules', 'lib', 'private'), 'vendor/r'],
+      [path.join(dir, '.git', 'worktrees', 'w9', 'private'), 'vendor/s'],
+    ]) {
+      git(dir, 'init', '-q', `--separate-git-dir=${inner.replace(/\\/g, '/')}`, at);
+      assert.equal(delegate(dir, ['diff', '--base', 'base'], { env }).status, 0);
+      const w = delegate(dir, ['diff', '--base', 'base'], { mode: 'writefile', env: { ...env, FAKE_CLI_FILE: path.join(inner, 'config'), FAKE_CLI_TEXT: planted } });
+      assert.equal(w.status, 1, `${at}: ${w.out}`);
+      assert.ok(w.out.includes(`${path.relative(dir, inner).replace(/\\/g, '/')}/config`), w.out);
+    }
   });
 
   test('another session\'s worktree added, written or removed during the call is not blamed, whether its folder is ignored or not', (t) => {

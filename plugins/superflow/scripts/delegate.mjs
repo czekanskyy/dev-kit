@@ -663,17 +663,34 @@ function nestedGit(root, r, abs, st, entries, { common, gitEntries }) {
   // Left to gitFiles: this repository's git folder, its submodules' under modules/, and the worktree
   // records (another checkout's submodules are not watched). Any other git folder is read here, one
   // inside .git made with --separate-git-dir too.
-  // A folder under worktrees/ counts as a record only with its commondir (not one made there with
-  // --separate-git-dir, which is read here).
+  // Only what gitFiles reads counts as read: a folder under worktrees/ that is a record itself (with
+  // its commondir), a folder under modules/ that moduleDirs finds. One made with --separate-git-dir
+  // there, or deeper (beside a submodule's modules folder, inside a record), is read here.
   const records = path.join(common, 'worktrees');
   const record = gitDir && inside(records, gitDir) && path.join(records, path.relative(records, gitDir).split(path.sep)[0]);
   const covered =
     path.relative(common, gitDir || common) === '' ||
-    inside(path.join(common, 'modules'), gitDir) ||
-    Boolean(record && fs.existsSync(path.join(record, 'commondir')));
+    (gitDir && moduleDirOf(path.join(common, 'modules'), gitDir)) ||
+    Boolean(record && path.relative(record, gitDir) === '' && fs.existsSync(path.join(record, 'commondir')));
   // A git folder that is not there gives git nothing to run (a worktree's .git file left when another
   // session's removal of its folder failed names a record git already deleted).
   if (gitDir && !covered && fs.existsSync(gitDir)) nestedGitDir(root, gitDir, gitEntries);
+}
+
+/** True when gitDir is a submodule git folder moduleDirs finds below base: past a submodule's folder (one with a HEAD), only its modules folder. */
+function moduleDirOf(base, gitDir) {
+  if (!inside(base, gitDir)) return false;
+  const parts = path.relative(base, gitDir).split(path.sep);
+  let cur = base;
+  for (let i = 0; i < parts.length; i++) {
+    cur = path.join(cur, parts[i]);
+    if (!fs.existsSync(path.join(cur, 'HEAD'))) continue;
+    if (i === parts.length - 1) return true;
+    if (parts[i + 1] !== 'modules') return false;
+    cur = path.join(cur, 'modules');
+    i++;
+  }
+  return false;
 }
 
 /** The real path of p (links and junctions resolved), or p when it is missing. */
