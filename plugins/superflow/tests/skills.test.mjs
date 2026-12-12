@@ -397,8 +397,18 @@ describe('build and prove (criterion 25)', () => {
     const prove = fs.readFileSync(path.join(SKILLS, 'prove', 'SKILL.md'), 'utf8').replace(/\s+/g, ' ');
     assert.match(prove, /Evidence folder: `<main checkout>\/<paths\.reports>\/proof\/<id>-<YYYYMMDD-HHMM>\/`/);
     assert.doesNotMatch(prove, /`[^`]*\.claude\/state\/proof/);
-    assert.match(prove, /prove nothing, hand back the list of files/);
+    assert.match(prove, /prove nothing and hand back the list of files/);
     assert.match(prove, /A server that answers on the port but runs from another checkout or branch proves nothing here/);
+    const build = fs.readFileSync(path.join(SKILLS, 'build', 'SKILL.md'), 'utf8').replace(/\s+/g, ' ');
+    assert.match(build, /When `prove` hands back uncommitted files instead, give them to the implementer to commit or remove, then gate, review and prove again; never discard them yourself/);
+  });
+
+  test('prove keeps its evidence out of git, fetches a PR head it lacks, never runs a setup that installs, and removes its own worktree', () => {
+    const prove = fs.readFileSync(path.join(SKILLS, 'prove', 'SKILL.md'), 'utf8').replace(/\s+/g, ' ');
+    assert.match(prove, /First write `<main checkout>\/<paths\.reports>\/proof\/\.gitignore` holding `\*` when it is missing/);
+    assert.match(prove, /`git fetch <branches\.remote> pull\/<n>\/head` \(a `FETCH_HEAD` other than `headRefOid` means the PR moved: read it again\)/);
+    assert.match(prove, /Do not run `worktree\.setup` in it, since setups install packages/);
+    assert.match(prove, /`git -C <path> status --porcelain` lists nothing but `\?\? \.agent-scope`, with `git worktree remove --force <path>`/);
   });
 
   test('prove comments its table on the final night PR, whose body the guard would refuse to edit, and build never merges a failed row', () => {

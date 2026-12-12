@@ -129,8 +129,9 @@ goes into the PR body's Proof section (step 8); its manual-untested rows are the
 person, and the report names them. A failed row is a blocker finding: give it to the implementer
 (SendMessage), then gate, review and prove again, within `review.maxRounds`; a row still failed
 after that: ask the user (a night run defers, category review), and never merge with a failed row.
-Once the PR is open, run `prove` with the PR number instead: it replaces the Proof section itself.
-T0 and T1 skip this step.
+When `prove` hands back uncommitted files instead, give them to the implementer to commit or
+remove, then gate, review and prove again; never discard them yourself. Once the PR is open, run
+`prove` with the PR number instead: it replaces the Proof section itself. T0 and T1 skip this step.
 
 ## 8. Pull request
 

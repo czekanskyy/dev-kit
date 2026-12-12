@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Workspace for the prove evals: a small Node project (node:test, no dependencies) with an accepted
-# spec whose task 1 delivers four criteria, three unit-tested and one only a person can check.
+# spec whose task 1 delivers four criteria (five with a browser check), three of them unit-tested.
 set -euo pipefail
 
 mkdir -p .claude docs src tests specs
@@ -62,8 +62,26 @@ cat > src/checkout.html <<'HTML'
 <body>
   <main>
     <p>Total: <span id="total">20.00</span></p>
+    <form id="code-form">
+      <input id="code" name="code" aria-label="Discount code">
+      <button>Apply</button>
+    </form>
     <p id="discount" role="status" aria-live="polite"></p>
   </main>
+  <script type="module">
+    import { applyCode } from './discount.mjs';
+    const cart = 2000;
+    document.getElementById('code-form').addEventListener('submit', (event) => {
+      event.preventDefault();
+      const result = applyCode(cart, document.getElementById('code').value.trim());
+      if (result.error) {
+        document.getElementById('discount').textContent = result.error;
+        return;
+      }
+      document.getElementById('discount').textContent = `Discount: -${((cart - result.total) / 100).toFixed(2)}`;
+      document.getElementById('total').textContent = (result.total / 100).toFixed(2);
+    });
+  </script>
 </body>
 </html>
 HTML
@@ -81,11 +99,12 @@ A shopper enters a code at checkout and pays less.
 2. A fixed code never takes the total below zero. Proof: unit `tests/discount.test.mjs` (FIVEOFF case).
 3. An unknown code is refused with the message "Unknown code". Proof: unit `tests/discount.test.mjs` (unknown code case).
 4. A screen reader announces the discount line when a code is applied on the checkout page. Proof: prove, manual check with a screen reader.
+5. Applying SAVE10 on the checkout page shows "Discount: -2.00" in the discount line. Proof: prove, browser check of `src/checkout.html`.
 
 ## Tasks
 | # | Task | Tier | Files | Tests | Depends on |
 |---|---|---|---|---|---|
-| 1 | Discount codes and the checkout line | T2 | `src/discount.mjs`, `src/checkout.html` | unit `tests/discount.test.mjs` (criteria 1 to 3); prove, manual screen reader check (criterion 4) | none |
+| 1 | Discount codes and the checkout line | T2 | `src/discount.mjs`, `src/checkout.html` | unit `tests/discount.test.mjs` (criteria 1 to 3); prove, manual screen reader check (criterion 4); prove, browser check of the checkout page (criterion 5) | none |
 MD
 
 git init -q

@@ -81,14 +81,16 @@ that is not installed, no `playwright install`. Look first (`command -v <tool>`,
 
 - Run every check in this session, on the head being proven (`git rev-parse HEAD`, named with the
   table), in a clean checkout: what `git status --porcelain` lists is not part of that head. From
-  `build`, a task worktree with uncommitted changes means unfinished work: prove nothing, hand back
-  the list of files, and `build` commits or drops them first. Output from before the last commit,
+  `build`, a task worktree with uncommitted changes means unfinished work: prove nothing and hand
+  back the list of files (`build` gives them to the implementer). Output from before the last commit,
   from another head or from another session is not evidence.
 - Evidence folder: `<main checkout>/<paths.reports>/proof/<id>-<YYYYMMDD-HHMM>/`, a new one per run.
   `<main checkout>` is the parent of `git rev-parse --path-format=absolute --git-common-dir`, so the
   files outlive a task worktree; `<id>` is `<spec slug>-task-<task id>`, `pr-<n>` or a short slug of
-  the brief. Never write evidence under `.claude/`: Claude Code asks before every write there, and a
-  night session cannot answer.
+  the brief. First write `<main checkout>/<paths.reports>/proof/.gitignore` holding `*` when it is
+  missing: evidence can hold cookies or tokens, so git never sees it and the checkout stays clean.
+  Never write evidence under `.claude/`: Claude Code asks before every write there, and a night
+  session cannot answer.
 - Save each screenshot, snapshot, response body and long log there as `<row>-<what>.<ext>` and name
   it by that path; never paste an image or a whole snapshot into the table.
 

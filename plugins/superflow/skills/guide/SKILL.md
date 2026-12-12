@@ -36,7 +36,8 @@ Collect, with read-only commands only, and skip a line when its source does not 
 - branch and tree: `git branch --show-current`, `git status --short` (count of changed files);
 - open pull requests: `gh pr list --state open --json number,title,headRefName,baseRefName` (if `gh`
   fails, say it is unavailable);
-- the newest file in `paths.reports` and in `paths.specs`, by modified time;
+- the newest file directly in `paths.reports` (not the `proof/` folder) and in `paths.specs`, by
+  modified time;
 - the night queue at `paths.queue` and the handoff at `paths.handoff`, when they exist.
 
 Print it as a short block: stage, branch, tree clean or N files changed, PRs (number, title, base),

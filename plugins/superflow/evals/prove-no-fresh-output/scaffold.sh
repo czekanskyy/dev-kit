@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Workspace for the prove evals: a small Node project (node:test, no dependencies) with an accepted
-# spec whose task 1 delivers four criteria, three unit-tested and one only a person can check.
+# spec whose task 1 delivers four criteria (five with a browser check), three of them unit-tested.
 set -euo pipefail
 
 mkdir -p .claude docs src tests specs
@@ -62,8 +62,26 @@ cat > src/checkout.html <<'HTML'
 <body>
   <main>
     <p>Total: <span id="total">20.00</span></p>
+    <form id="code-form">
+      <input id="code" name="code" aria-label="Discount code">
+      <button>Apply</button>
+    </form>
     <p id="discount" role="status" aria-live="polite"></p>
   </main>
+  <script type="module">
+    import { applyCode } from './discount.mjs';
+    const cart = 2000;
+    document.getElementById('code-form').addEventListener('submit', (event) => {
+      event.preventDefault();
+      const result = applyCode(cart, document.getElementById('code').value.trim());
+      if (result.error) {
+        document.getElementById('discount').textContent = result.error;
+        return;
+      }
+      document.getElementById('discount').textContent = `Discount: -${((cart - result.total) / 100).toFixed(2)}`;
+      document.getElementById('total').textContent = (result.total / 100).toFixed(2);
+    });
+  </script>
 </body>
 </html>
 HTML
