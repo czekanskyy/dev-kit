@@ -751,6 +751,9 @@ describe('night rules (criterion 22, safety)', () => {
       // push.default=upstream sends a named branch to its upstream (git switch -c review origin/night/...).
       const upstream = { 'git config --get push.default': 'upstream\n', 'git config --get branch.review.merge': 'refs/heads/night/2026-12-11\n' };
       assert.equal(named('git push origin review', upstream, night), 'deny');
+      assert.equal(named('git push origin +review', upstream, night), 'deny');
+      assert.match(evaluateBash('git push origin review', { cwd: root, config, exec: mockExec(upstream), branch: 'e1/a', tmpDir: FAKE_TMP, env: {}, night }).reason, /push\.default=upstream/);
+      assert.equal(named('git push origin review', { ...upstream, 'git config --get push.default': 'tracking\n' }, night), 'deny');
       assert.equal(named('git push origin HEAD', { ...upstream, 'git config --get branch.e1/a.merge': 'refs/heads/night/2026-12-11\n' }, night), 'deny');
       assert.equal(named('git push origin e1/a', { 'git config --get push.default': 'tracking\n', 'git config --get branch.e1/a.merge': 'refs/heads/e1/a\n' }, night), 'allow');
       assert.equal(named('git push origin e1/a', { 'git config --get push.default': 'upstream\n' }, night), 'allow');

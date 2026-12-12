@@ -761,7 +761,10 @@ function evalPush(args, ctx, current, known, gitCwd, out) {
   } else {
     // A source without :<destination> goes where a push refspec configured for the remote maps it.
     const sources = specs.filter((sp) => !sp.includes(':')).map((sp) => sp.replace(/^\+/, ''));
-    if (ctx.night?.branch && !del && sources.length && implicitPushIsWide(ctx, gitCwd, { sources, current })) {
+    const wide = ctx.night?.branch && !del && sources.length ? implicitPushIsWide(ctx, gitCwd, { sources, current }) : false;
+    if (wide === 'upstream') {
+      deny('git push of a source without a destination refused while a night is live: push.default=upstream (or tracking) sends it to its branch.<name>.merge, which is another branch and may be the night branch. Push with source and destination, e.g. git push origin <task-branch>:<task-branch>.');
+    } else if (wide) {
       deny('git push of a source without a destination refused while a night is live: a push refspec or mirror configured for a remote may map it to another branch, the night branch included. Push with source and destination, e.g. git push origin <task-branch>:<task-branch>.');
     }
     for (const spec of specs) {
@@ -800,7 +803,8 @@ function evalPush(args, ctx, current, known, gitCwd, out) {
 
 /**
  * True when a push without a refspec may send more than the current branch: push.default is matching,
- * or a remote has a push refspec or mirror set. A lookup that git could not run counts as true.
+ * or a remote has a push refspec or mirror set. A lookup that git could not run counts as true. For
+ * named sources, 'upstream' when push.default=upstream (or tracking) sends one to another branch.
  */
 function implicitPushIsWide(ctx, cwd, { sources = null, current = null } = {}) {
   const get = (args) => {
@@ -821,7 +825,7 @@ function implicitPushIsWide(ctx, cwd, { sources = null, current = null } = {}) {
       for (const s of sources) {
         const name = (s === 'HEAD' || s === '@' ? current ?? '' : s).replace(/^refs\/heads\//, '');
         const merge = name ? get(['--get', `branch.${name}.merge`]) : null;
-        if (merge === null || (merge !== '' && merge !== `refs/heads/${name}`)) return true;
+        if (merge === null || (merge !== '' && merge !== `refs/heads/${name}`)) return 'upstream';
       }
     }
   } else if (mode === 'matching') return true;
