@@ -398,7 +398,7 @@ describe('build and prove (criterion 25)', () => {
     assert.match(prove, /Evidence folder: `<main checkout>\/<paths\.reports>\/proof\/<id>-<YYYYMMDD-HHMM>\/`, a new one per run \(when it exists, add `-2`, `-3` and so on; never write into an earlier run's folder\)/);
     assert.match(prove, /`<main checkout>` is the path on the first `worktree` line of `git worktree list --porcelain`/);
     assert.doesNotMatch(prove, /`[^`]*\.claude\/state\/proof/);
-    assert.match(prove, /prove nothing and hand back the list of files/);
+    assert.match(prove, /Uncommitted changes from `build`, or any a check leaves \(both read again after the last check\): prove nothing and hand back the files/);
     assert.match(prove, /A server that answers on the port but runs from another checkout or branch proves nothing here/);
     const build = fs.readFileSync(path.join(SKILLS, 'build', 'SKILL.md'), 'utf8').replace(/\s+/g, ' ');
     assert.match(build, /When `prove` hands back uncommitted files instead, give them to the implementer to commit or remove, then gate, review and prove again; never discard them yourself/);

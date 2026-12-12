@@ -83,10 +83,10 @@ package to get evidence: no `npm install`, no `npx` of a package that is not ins
 ## 3. Run fresh and keep the artefacts
 
 - Run every check in this session, on the head being proven (`git rev-parse HEAD`, named with the
-  table), in a clean checkout: what `git status --porcelain` lists is not part of that head. From
-  `build`, a task worktree with uncommitted changes means unfinished work: prove nothing and hand
-  back the list of files (`build` gives them to the implementer). Output from before the last commit,
-  from another head or from another session is not evidence.
+  table), in a clean checkout: what `git status --porcelain` lists is not part of that head. Uncommitted
+  changes from `build`, or any a check leaves (both read again after the last check): prove nothing
+  and hand back the files (`build` gives them to the implementer). Output from before the last
+  commit, from another head or from another session is not evidence.
 - Evidence folder: `<main checkout>/<paths.reports>/proof/<id>-<YYYYMMDD-HHMM>/`, a new one per run
   (when it exists, add `-2`, `-3` and so on; never write into an earlier run's folder).
   `<main checkout>` is the path on the first `worktree` line of `git worktree list --porcelain`, so
