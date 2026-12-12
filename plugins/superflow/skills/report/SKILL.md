@@ -100,8 +100,9 @@ and the target, and a one line count. Then these sections, each present even whe
    snapshot baseline that needs review, and the run's other leftover worktrees from step 1.1.
 4. **Not started**: ids from `notStarted`, and why (time box, usage, dependency).
 5. **Usage**: at start, at each pause and at the end, window and weekly percent.
-6. **Next steps**: ready-to-copy prompts, for example `/superflow:review <final PR number>` for the
-   final pull request, or `/superflow:build ...` for a deferred task whose cause is fixed.
+6. **Next steps**: ready-to-copy prompts, for example `/superflow:prove <final PR number>` and
+   `/superflow:review <final PR number>` for the final pull request, or `/superflow:build ...` for a
+   deferred task whose cause is fixed.
 
 ### 1.3 Push
 
@@ -139,6 +140,7 @@ the push went out. List what needs the
 developer first: the final pull request (read it, name its T3 and risk-path rows and its manual
 checks, then merge it yourself), then the deferred tasks with their action.
 
-**Next step:** read the final pull request, do its manual checks and merge it yourself, then act on
-the deferred tasks.
+**Next step:** prove the final pull request on the night head, read it, do its manual checks and
+merge it yourself, then act on the deferred tasks.
+Prompt: `/superflow:prove <final PR number>`
 Prompt: `/superflow:review <final PR number>`

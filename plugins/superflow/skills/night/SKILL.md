@@ -247,5 +247,7 @@ Report: <path>
 Left for the developer: <linked worktrees whose .agent-scope reads run: <runId> (git worktree list) | none>
 ```
 
-**Next step:** read the final pull request, do its manual checks and merge it yourself.
+**Next step:** prove the final pull request on the night head, read it, do its manual checks and
+merge it yourself.
+Prompt: `/superflow:prove <final PR number>`
 Prompt: `/superflow:review <final PR number>`

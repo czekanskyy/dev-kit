@@ -250,7 +250,8 @@ const cases = fs
 /** The skill a `no-trigger` case must not start: its `not-triggered` grader names it. */
 function untriggered(c) {
   const g = c.graders.get('not-triggered');
-  return g?.get('type') === 'tool_used' && g.get('tool') === 'Skill' && g.get('max') === '0' ? g.get('input_match')?.match(/^superflow:([\w-]+)$/)?.[1] ?? null : null;
+  // min 0 too: a tool_used grader expects at least one call unless it says otherwise.
+  return g?.get('type') === 'tool_used' && g.get('tool') === 'Skill' && g.get('min') === '0' && g.get('max') === '0' ? g.get('input_match')?.match(/^superflow:([\w-]+)$/)?.[1] ?? null : null;
 }
 
 describe('eval prompts (D23)', () => {
@@ -283,7 +284,7 @@ describe('eval prompts (D23)', () => {
       // A should-not-trigger case is a plain request near a skill's use: it may start no skill.
       test(`${c.name} names the skill it must not start, and its prompt does not start it`, () => {
         const skill = untriggered(c);
-        assert.ok(skill && Object.hasOwn(D9, skill), 'graders/not-triggered.md: tool_used, tool Skill, max 0, input_match superflow:<skill>');
+        assert.ok(skill && Object.hasOwn(D9, skill), 'graders/not-triggered.md: tool_used, tool Skill, min 0, max 0, input_match superflow:<skill>');
         assert.notEqual(started, skill);
         assert.ok(!started || Object.hasOwn(D9, started), c.body.slice(0, 80));
       });
@@ -390,6 +391,21 @@ describe('build and prove (criterion 25)', () => {
     assert.match(prove, /Never install a tool, a browser or a package/);
     for (const s of ['verified', 'failed', 'manual-untested']) assert.ok(prove.includes(`\`${s}\``), s);
     assert.match(prove, /\| # \| Criterion \| Command or artefact \| Result \| Status \|/);
+  });
+
+  test('prove keeps its evidence under paths.reports in the main checkout, never under .claude/, and proves a clean checkout', () => {
+    const prove = fs.readFileSync(path.join(SKILLS, 'prove', 'SKILL.md'), 'utf8').replace(/\s+/g, ' ');
+    assert.match(prove, /Evidence folder: `<main checkout>\/<paths\.reports>\/proof\/<id>-<YYYYMMDD-HHMM>\/`/);
+    assert.doesNotMatch(prove, /`[^`]*\.claude\/state\/proof/);
+    assert.match(prove, /prove nothing, hand back the list of files/);
+    assert.match(prove, /A server that answers on the port but runs from another checkout or branch proves nothing here/);
+  });
+
+  test('the night run and its report hand the final PR to prove in the morning (criterion 25)', () => {
+    for (const name of ['night', 'report']) {
+      const text = fs.readFileSync(path.join(SKILLS, name, 'SKILL.md'), 'utf8');
+      assert.match(text.slice(text.lastIndexOf('**Next step:**')), /^Prompt: `\/superflow:prove <final PR number>`$/m, name);
+    }
   });
 });
 

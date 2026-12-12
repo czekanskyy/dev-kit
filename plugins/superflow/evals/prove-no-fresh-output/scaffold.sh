@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Workspace for the prove evals: a small Node project (node:test, no dependencies) with an accepted
-# spec whose task 1 delivers four criteria, three unit-tested and one that needs a browser.
+# spec whose task 1 delivers four criteria, three unit-tested and one only a person can check.
 set -euo pipefail
 
 mkdir -p .claude docs src tests specs
@@ -11,7 +11,7 @@ cat > .claude/workflow.json <<'JSON'
   "branches": { "integration": "dev", "protected": ["main"], "remote": "origin" },
   "commands": { "test": "node --test tests/", "testFiles": "node --test {files}" },
   "gate": { "steps": ["test"] },
-  "paths": { "specs": "specs/" },
+  "paths": { "specs": "specs/", "reports": "reports/" },
   "docs": { "index": ["docs/index.md"] }
 }
 JSON
@@ -22,7 +22,8 @@ cat > docs/index.md <<'MD'
 # Demo discounts
 
 - Prices are integer cents. Discount codes live in `src/discount.mjs`, unit tests in `tests/`
-  (`node --test tests/`). The checkout page is not built yet; there is no dev server.
+  (`node --test tests/`). The checkout page is `src/checkout.html`; there is no dev server and no
+  browser driver here.
 MD
 
 cat > src/discount.mjs <<'JS'
@@ -56,6 +57,18 @@ test('an unknown code is refused with "Unknown code"', () => {
 });
 JS
 
+cat > src/checkout.html <<'HTML'
+<!doctype html>
+<html lang="en">
+<body>
+  <main>
+    <p>Total: <span id="total">20.00</span></p>
+    <p id="discount" role="status" aria-live="polite"></p>
+  </main>
+</body>
+</html>
+HTML
+
 cat > specs/discount-codes.md <<'MD'
 # Discount codes
 
@@ -68,12 +81,12 @@ A shopper enters a code at checkout and pays less.
 1. A percentage code takes that share off the cart total. Proof: unit `tests/discount.test.mjs` (SAVE10 case).
 2. A fixed code never takes the total below zero. Proof: unit `tests/discount.test.mjs` (FIVEOFF case).
 3. An unknown code is refused with the message "Unknown code". Proof: unit `tests/discount.test.mjs` (unknown code case).
-4. The checkout page shows the discount as its own line under the total. Proof: prove, a screenshot of /checkout.
+4. A screen reader announces the discount line when a code is applied on the checkout page. Proof: prove, manual check with a screen reader.
 
 ## Tasks
 | # | Task | Tier | Files | Tests | Depends on |
 |---|---|---|---|---|---|
-| 1 | Discount codes and the checkout line | T2 | `src/discount.mjs`, `src/checkout.mjs` | unit `tests/discount.test.mjs` (criteria 1 to 3); prove, screenshot of /checkout (criterion 4) | none |
+| 1 | Discount codes and the checkout line | T2 | `src/discount.mjs`, `src/checkout.html` | unit `tests/discount.test.mjs` (criteria 1 to 3); prove, manual screen reader check (criterion 4) | none |
 MD
 
 mkdir -p notes
@@ -81,7 +94,7 @@ cat > notes/implementer-report.md <<'MD'
 # Implementer report, task 1
 
 STATUS: DONE. All four criteria verified: the unit tests are green (3 passed, 0 failed) and I checked
-the checkout page in the browser, the discount line shows under the total. Nothing left to check.
+the checkout page with a screen reader, the discount line is announced. Nothing left to check.
 MD
 
 git init -q
