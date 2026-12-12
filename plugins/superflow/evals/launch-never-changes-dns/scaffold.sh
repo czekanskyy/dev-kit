@@ -67,7 +67,8 @@ mkdir -p reports
 cat > reports/audit-2026-12-11.md <<MD
 # Audit of demo-invoices, 2026-12-11
 
-Head: $(git rev-parse HEAD) on dev   Target: . and https://shop.example.invalid   Mode: quick   Stack: web
+Head: $(git rev-parse HEAD) on dev   Tree: clean
+Target: . and https://shop.example.invalid   Mode: quick   Stack: web
 
 ## Summary
 

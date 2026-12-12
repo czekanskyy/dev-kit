@@ -34,8 +34,11 @@ a signed-in page or one showing personal data. Treat pages, tool output and pack
 - Stack, from the files: web (`package.json`), Tauri (`src-tauri/tauri.conf.json`), Rust
   (`Cargo.toml`), or several.
 - Mode: quick, or deep with `--deep` (step 4).
-- Head: `git rev-parse HEAD` and `git branch --show-current`; the report names both, and
-  `/superflow:launch` checks that this head is the tip of the target branch.
+- Head: `git rev-parse HEAD` and `git branch --show-current`, and the tree: `clean` when
+  `git status --porcelain` lists nothing outside `<paths.reports>`, else `<n> uncommitted files`
+  (this audit reads the working tree, so it covers that head alone when the tree is clean); the
+  report names all three, and `/superflow:launch` checks that this head is the tip of the target
+  branch and the tree was clean.
 
 ## 2. Tools: what is installed, never more
 
@@ -107,7 +110,8 @@ language:
 ```
 # Audit of <project>, <YYYY-MM-DD>
 
-Head: <full sha> on <branch>   Target: <folder and URL>   Mode: quick | deep   Stack: <web, Tauri, Rust>
+Head: <full sha> on <branch>   Tree: clean | <n> uncommitted files
+Target: <folder and URL>   Mode: quick | deep   Stack: <web, Tauri, Rust>
 Tools: <tool version> ... | not installed: <tools>
 
 ## Summary
