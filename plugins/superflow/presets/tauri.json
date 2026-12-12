@@ -35,8 +35,10 @@
       "globs": [
         "src-tauri/capabilities/**",
         "src-tauri/permissions/**",
-        "src-tauri/tauri.conf.json",
-        "src-tauri/tauri.*.conf.json",
+        "src-tauri/tauri.conf.{json,json5}",
+        "src-tauri/tauri.*.conf.{json,json5}",
+        "src-tauri/Tauri.toml",
+        "src-tauri/Tauri.*.toml",
         "src-tauri/Cargo.toml",
         "src-tauri/Cargo.lock",
         "src-tauri/build.rs",

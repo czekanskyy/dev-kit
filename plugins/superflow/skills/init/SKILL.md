@@ -85,13 +85,14 @@ lines; never edit the config to make it pass without telling the user.
   filled in, and `write-tests` holding a section for each test runner the preset names; adapt them
   to the project (the URLs, environments and smoke checks `deploy` lists).
 - The branches: every preset integrates into `dev` and protects `main`. Check both with
-  `git ls-remote --heads <remote> dev main`. One is missing, or there is no remote: tell the user,
+  `git ls-remote --heads <remote> refs/heads/dev refs/heads/main`. One is missing, or there is no remote: tell the user,
   who either creates it (`git push <remote> <default branch>:refs/heads/dev`; this skill never
   pushes) or sets `branches.integration` and `branches.protected` to the branches the project has
   (a `master` project protects `master`).
 - `rust` and `tauri`: the gate runs Cargo with `--locked`, so `Cargo.lock` is committed and not
-  ignored (an older library crate lists it in `.gitignore`: that line goes). With none,
-  `cargo generate-lockfile` makes it once (with `--manifest-path src-tauri/Cargo.toml` for `tauri`).
+  ignored. An older library crate lists it in `.gitignore`, or there is none: tell the user to drop
+  that line and to run `cargo generate-lockfile` once (with `--manifest-path src-tauri/Cargo.toml`
+  for `tauri`).
 - `tauri`: the gate runs `npm run lint` and `npm test`, which fail on a missing script (the
   create-tauri-app templates have neither). Read `package.json`; for each one missing, tell the user
   to add the script or to drop its gate step.

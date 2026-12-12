@@ -629,7 +629,7 @@ describe('the presets (criterion 27, task 5.4)', () => {
     const { config } = presetPlan('tauri');
     for (const key of ['lint', 'test']) assert.doesNotMatch(config.commands[key], /--if-present/, key);
     const root = project();
-    for (const f of ['src-tauri/capabilities/default.json', 'src-tauri/permissions/fs.toml', 'src-tauri/tauri.conf.json', 'src-tauri/src/lib.rs', 'src-tauri/src/commands/files.rs']) assert.ok(anyGlob(config.riskPaths.globs, f, { root }), f);
+    for (const f of ['src-tauri/capabilities/default.json', 'src-tauri/permissions/fs.toml', 'src-tauri/tauri.conf.json', 'src-tauri/tauri.conf.json5', 'src-tauri/tauri.macos.conf.json', 'src-tauri/tauri.linux.conf.json5', 'src-tauri/Tauri.toml', 'src-tauri/Tauri.windows.toml', 'src-tauri/src/lib.rs', 'src-tauri/src/commands/files.rs']) assert.ok(anyGlob(config.riskPaths.globs, f, { root }), f);
     assert.ok(!anyGlob(config.riskPaths.globs, 'src-tauri/src/util/format.rs', { root }), 'a helper module is not a risk path by itself');
     const patterns = config.riskPaths.contentPatterns.map((p) => new RegExp(p));
     for (const line of ['#[tauri::command]', '#[tauri::command(rename_all = "snake_case")]', '.invoke_handler(tauri::generate_handler![greet, read_file])']) assert.ok(patterns.some((re) => re.test(line)), line);
@@ -710,6 +710,7 @@ describe('init recommends the official Slint plugin for a Slint project (criteri
       [{ 'Cargo.toml': "[target.'cfg(unix)'.dependencies.slint]\nversion = \"1.9\"\n" }, true],
       [{ 'Cargo.toml': '[target."cfg(windows)".dependencies.slint]\nversion = "1.9"\n' }, true],
       [{ 'Cargo.toml': '[dev-dependencies.slint]\nversion = "1.9"\n' }, false],
+      [{ 'Cargo.toml': '[workspace.dependencies.slint]\nversion = "1.9"\n' }, true],
       [{ '.hidden/ui.slint': '' }, false],
       [{ 'a/b/c/d/ui.slint': '' }, false],
       [{ 'a/b/c/ui.slint': '' }, true],
