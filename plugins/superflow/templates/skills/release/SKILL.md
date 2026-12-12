@@ -124,7 +124,7 @@ lines; never rerun with changed secrets or settings.
 ## 6. Report
 
 ```
-Version: <version>   Tag: app-v<version>   Run: <url>
+Version: <version>   Tag: app-v<version>   Gate: <tier> on <short sha>   Run: <url>
 Draft release: <url>   Bundles: <OS list>   latest.json: <ok | missing platforms>
 Next: the user reads and publishes the draft.
 ```

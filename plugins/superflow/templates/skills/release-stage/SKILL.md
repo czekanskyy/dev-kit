@@ -60,15 +60,18 @@ The body: destructive migrations first, then risk paths, the pull request table,
 with its commit, the range `<base>..<tip>` it describes, and the manual checks. Delete the temporary
 file afterwards.
 
-Then read `gh pr view <n> --json headRefOid,baseRefOid`. A head that is not `<tip>` or a base that
-is not `<base>` (a task merged, or the protected branch moved, while this ran): go back to step 1.2
-and write the body again for the new range. The report tells the user to merge only while the
-head is still `<tip>`, and to run this skill again after any later merge into `{integration}`.
+Then check that the range still holds: `gh pr view <n> --json headRefOid` is `<tip>`, and
+`git ls-remote <remote> refs/heads/<protected>` is `<base>` (the pull request's own `baseRefOid`
+is where the base stood when it was opened, so it is not read). Either one moved (a task merged,
+or the protected branch moved, while this ran): go back to step 1.2 once and write the body again
+for the new range; a second move: stop and report both ranges. The report tells the user to merge
+only while the head is still `<tip>`, and to run this skill again after any later merge into
+`{integration}`.
 
 ## 4. Report
 
 ```
-Stage: <stage>   PR: <url>   Commits: <n>   Gate: success on <short sha>
+Stage: <stage>   PR: <url>   Commits: <n>   Gate: <tier> on <short sha>
 Destructive migrations: <list, or none>   Manual checks: <n>
 Next: the user reads and merges the pull request, then runs the deploy.
 ```

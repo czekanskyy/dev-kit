@@ -48,7 +48,8 @@ Fill this in once, then keep it current (the values below are placeholders):
 3. The deployed commit is known: the `commit` of the newest entry with `status` `finished` and
    `pull_request_id` 0 (previews of pull requests are left out) in
    `GET $COOLIFY_URL/api/v1/deployments/applications/<uuid>?take=50` (`read`; newest first, page
-   with `skip`). It is the rollback target and the base of step 1.4.
+   with `skip`). It is the rollback target and the base of step 1.4. None (the first deploy of the
+   application): say there is no rollback target, and step 1.4 lists every migration.
 4. Migrations in this release: list them (`git diff --name-only <deployed>..<sha>` under the
    migrations folder). A destructive one (drop, rename, type change, new required column on a table
    with rows) needs its expand step deployed first; otherwise stop and say so.
@@ -62,19 +63,26 @@ Fill this in once, then keep it current (the values below are placeholders):
    `commit` is a full SHA, compare it with `<sha>`: Coolify builds the branch tip it resolves
    itself, so a branch that moved since step 1 gives another commit. Another commit: cancel it
    (`POST $COOLIFY_URL/api/v1/deployments/<deployment_uuid>/cancel`, `deploy`), report both SHAs and
-   stop; if it already finished, roll back (step 4). A commit that never becomes a full SHA counts
-   as another commit.
+   stop; if it already finished, roll back (step 4). A commit that is still not a full SHA when
+   the deployment ends counts as another commit; when the wait of step 2.3 ends first, step 2.3
+   applies.
 3. `queued` and `in_progress` go on; `finished` ends it; `failed`, `cancelled-by-user` and
    `skipped` are failures (step 4). Wait at most the time the last deploy took plus 10 minutes (30
    minutes with no earlier deploy); past that, stop and report the last status, with no cancel and
    no rollback. Record each status change with its time.
-4. Migrations run when the new container starts (the app's start command, or `prodMigrations` for
+4. More than one server (`GET $COOLIFY_URL/api/v1/applications/<uuid>/destinations`, `read`, lists
+   more than the primary): after the main deployment finishes, Coolify queues one deployment per
+   additional server, each with `parent_deployment_uuid` set to the main one. Find them in
+   `GET $COOLIFY_URL/api/v1/deployments/applications/<uuid>` and wait for each as in step 2.3. The
+   deploy is done only when every one is `finished`; one that fails is a failure (step 4).
+5. Migrations run when the new container starts (the app's start command, or `prodMigrations` for
    Payload), so a failed migration shows as a failed deployment or a failing health check.
 
 ## 3. Prove it
 
 1. The deployment's `commit` is `<sha>`.
-2. Health check: the URL answers 200 within 2 minutes of `finished`.
+2. Health check: the URL answers 200 within 2 minutes of `finished` (of the last server's
+   deployment, with more than one).
 3. Smoke test: the pages and API calls that matter most answer as expected (list them here); read
    only, no form sent, no data written in production.
 
@@ -88,7 +96,9 @@ step 1.3.
 `POST $COOLIFY_URL/api/v1/applications/<uuid>/rollback` (`deploy`) with the body
 `{"commit": "<a tag from that list, or the commit of a successful deployment>"}` queues it and
 answers `deployment_uuid` at the top level (none, only a `message`: stop and report it). Poll that
-deployment as in step 2 with the rollback commit in place of `<sha>`, then run step 3 against it.
+deployment as in step 2, additional servers included, with the rollback commit in place of `<sha>`,
+then run step 3 against it. A rollback that fails, or whose checks fail, is never rolled back
+again: stop and report both deployments.
 No kept image and no earlier successful deployment: stop and ask the user to roll back in the
 Coolify UI or to merge a revert and deploy its tip; never change the application's settings to
 pin an old commit. A rollback never reverts a migration, which is why migrations are expand and
@@ -97,7 +107,7 @@ contract, and a failed release is never retried in a loop.
 ## 5. Report
 
 ```
-Environment: <name>   Commit: <short sha>   Deployment: <deployment uuid>
+Environment: <name>   Commit: <short sha>   Gate: <tier> on <short sha>   Deployment: <uuid>
 Status: finished | failed (<status>) | rolled back to <short sha>
 Checks: health <ok|failed>, smoke <n ok / m>, commit <ok|differs>
 Migrations: <list, destructive marked>
