@@ -62,9 +62,8 @@ skills and `AGENTS.md` come first where they say more.
   public API only; examples in doc comments are doctests and run with `cargo test` (library targets
   only), so keep them compiling (`no_run` for side effects, `ignore` only with a reason).
 - Library and app-core code is test first by default (the test rule of `/superflow:build` step 1):
-  the failing test is committed
-  before the code, for an assertion failure and not a compile error (an empty stub that returns a
-  wrong value makes it compile).
+  the failing test is committed before the code, for an assertion failure and not a compile error
+  (an empty stub that returns a wrong value makes it compile).
 - A test name states the guarantee (`rejects_empty_name`), and expected values are literals.
 
 ## 6. The gate

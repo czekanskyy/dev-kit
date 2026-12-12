@@ -7,6 +7,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { describe, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { unquote, yamlProblem } from './helpers.mjs';
 
 const PLUGIN = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const SKILLS = path.join(PLUGIN, 'skills');
@@ -42,29 +43,6 @@ const D9 = {
   handoff: { flag: true, night: false, mainUse: 'Writes a dated handoff note' },
   learn: { flag: true, night: false, mainUse: 'Turns a lesson from this session or a night report into drafted changes' },
 };
-
-/**
- * Why a one-line YAML value would not parse, or null. Plain values may not hold `: ` or ` #` and may
- * not start with an indicator; quoted values close their quote at the end; a flow list closes too.
- */
-function yamlProblem(value, key = '') {
-  if (value === '') return null;
-  if (['description', 'argument-hint'].includes(key) && value.startsWith('[')) return 'a list where a string belongs (quote it)';
-  if (value.startsWith('"')) return /^"(?:[^"\\]|\\.)*"$/.test(value) ? null : 'unclosed double quote';
-  if (value.startsWith("'")) return /^'(?:[^']|'')*'$/.test(value) ? null : 'unclosed single quote';
-  if (value.startsWith('[')) return /^\[[^[\]{}]*\]$/.test(value) ? null : 'text after a flow list';
-  if (/^[-?:,\]{}#&*!|>%@`]/.test(value)) return 'starts with a YAML indicator';
-  if (/: |:$/.test(value)) return 'plain value holds ": " (quote it, or reword)';
-  if (/ #/.test(value)) return 'plain value holds " #" (quote it)';
-  return null;
-}
-
-/** A one-line YAML value without its quotes. */
-function unquote(value) {
-  if (/^".*"$/.test(value)) return JSON.parse(value);
-  if (/^'.*'$/.test(value)) return value.slice(1, -1).replace(/''/g, "'");
-  return value;
-}
 
 /** The frontmatter of a SKILL.md: top-level keys to values, and the lines YAML would reject. */
 function frontmatter(file) {
