@@ -25,9 +25,11 @@ This skill reviews only. It never edits, commits or pushes code.
 - Then a review worktree of its own at that SHA, for the diff, the risk and every pass, so nothing
   committed or edited elsewhere meanwhile reaches them: for a PR, `git fetch <remote> pull/<n>/head`
   first (git still lacks the SHA: the PR moved, start again); then `git worktree add --detach <path>
-  <SHA>` under `worktree.root`, with `.agent-scope` there holding `review: <SHA>` (untracked).
-  `<base>` is the SHA of `<remote>/<baseRefName>` for a PR, else of `<remote>/<integration>`, read
-  once with `git rev-parse` after `git fetch <remote> <base branch>` and used in every pass.
+  <SHA>` under `worktree.root`, with `.agent-scope` there holding `review: <SHA>` (untracked; add
+  `/.agent-scope` to `git rev-parse --git-path info/exclude` when that file lacks it, so no pass
+  counts it). `<base>` is the SHA of `<remote>/<baseRefName>` for a PR, else of
+  `<remote>/<integration>`, read once with `git rev-parse` after `git fetch <remote> <base branch>`
+  and used in every pass.
 - The diff, of that SHA and never of the moving PR (`gh pr diff` can show a later push):
   `git diff <base>...<SHA>`.
 - Evidence: the PR body (for a branch, the description `build` hands over or the user points to,
@@ -39,7 +41,8 @@ This skill reviews only. It never edits, commits or pushes code.
   PR description and say so.
 - Risk, in that worktree: `node "${CLAUDE_PLUGIN_ROOT}/scripts/risk.mjs" --base <base> --json`. A
   worktree without `.claude/workflow.json` (the config is not committed) would classify with the
-  defaults: take `touchesRisk` as true instead, and say so.
+  defaults, and a diff that touches that file with the rules of the head under review: take
+  `touchesRisk` as true in either case, and say so.
 - Tier: given, or from the PR body, or classify with the triage rules (risk means at least T2).
 - Project rules: paths of `CLAUDE.md`, `AGENTS.md`, `docs.done`, conventions docs, and the
   `guard.generated` and `guard.immutableOnceMerged` globs.
@@ -67,11 +70,13 @@ redirects).
 Applies when `review.codex.enabled` and either the tier is T2 with risk paths (`review.codex.T2risk`)
 or the tier is T3 (`review.codex.T3`).
 
-- Run in the worktree of step 1 (in the background for large diffs, it can take minutes):
-  `node "${CLAUDE_PLUGIN_ROOT}/scripts/codex-review.mjs" --tier <T2|T3> --base <base> [--spec <spec path>]`.
-  It calls Codex read-only with the model and effort from `review.codex.T2risk` / `review.codex.T3`
-  (T3 asks for an adversarial review). Do not use `/codex:review` or `/codex:adversarial-review`:
-  they cannot be invoked by the model and take no model or effort.
+- Run in the worktree of step 1 (in the background for large diffs, it can take minutes): `node
+  "${CLAUDE_PLUGIN_ROOT}/scripts/codex-review.mjs" --tier <T2|T3> --base <base> --effort <effort>
+  [--model <model>] [--spec <spec path>]`, with the effort and model of `review.codex.T2risk` /
+  `review.codex.T3` in the config of step 0 (`high` when it names no effort), since that worktree
+  may lack an uncommitted config. It calls Codex read-only (T3 asks for an adversarial review). Do
+  not use `/codex:review` or `/codex:adversarial-review`: they cannot be invoked by the model and
+  take no model or effort.
 - Exit 3 (`CODEX_UNAVAILABLE`: not installed, not logged in, or out of limits): continue with Claude
   only and record "single-family review" for the PR comment and the report. Exit 1: report the error
   and continue single-family.
@@ -95,8 +100,9 @@ Take the findings in this order:
 
 For a PR, post one comment with `gh pr comment <n> --body-file <temp file>` in the
 `languages.pullRequests` language: verdict, numbered findings (`file:line`, severity, problem,
-suggested fix), rejected findings with their evidence, and "single-family review" when applicable. No tool or model attribution, no
-em-dash, no praise. For a branch without a PR, only report.
+suggested fix), rejected findings with their evidence, and "single-family review" when applicable.
+No tool or model attribution, no em-dash, no praise. For a branch without a PR, post nothing; the
+clean-up below still applies.
 
 Before posting, read `headRefOid` again: when it is not the head of step 1, the PR moved during the
 review, so post nothing, collect again and review the new head. End the comment with this hidden
@@ -106,8 +112,8 @@ line, on a line of its own:
 or failed, `no` when step 4 did not apply. A night run merges a task PR only when the latest such
 line for its current head says APPROVE, so a new commit needs a new review comment.
 
-Then, and whenever a moved PR starts the review again, remove the worktree of step 1 from the main
-checkout (the first `worktree` line of `git worktree list --porcelain`) with
+Then, for a PR or a branch, and whenever a moved PR starts the review again, remove the worktree of
+step 1 from the main checkout (the first `worktree` line of `git worktree list --porcelain`) with
 `git worktree remove --force <path>` when `git -C <path> status --porcelain --ignored` lists only
 `.agent-scope`; else leave it and name it in the report.
 
