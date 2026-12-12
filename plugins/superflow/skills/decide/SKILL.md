@@ -55,9 +55,9 @@ status words, date format, table columns, language). Found none: a new ADR in `d
 ## 4. Write it
 
 In an existing file or folder, its own format: append the entry at the end of the file or table with
-Edit, never rewrite the file, and never reword, reorder or renumber an existing entry or overwrite
-an existing ADR. A new ADR, `docs/adr/<NNNN>-<slug>.md` (the next free number, four digits), in the
-`languages.docs` language:
+Edit, never rewrite the file, and never reword, reorder or renumber an existing entry (apart from
+the Superseded by mark of step 3) or overwrite an existing ADR. A new ADR,
+`docs/adr/<NNNN>-<slug>.md` (the next free number, four digits), in the `languages.docs` language:
 
 ```
 # <NNNN>. <Decision as a short statement>
