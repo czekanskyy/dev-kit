@@ -32,8 +32,9 @@ does not exist: say so and stop; a feature without a spec starts with `/superflo
   uses it), the shadcn skill when `components.json` exists. Not installed: say so in the reply and
   work from this skill alone.
 - The spec is accepted or in progress (its status line): ask once with `AskUserQuestion` whether to
-  add the design (recommended: yes); a changed spec goes back to draft so it is accepted again. No:
-  stop. Without `AskUserQuestion` (a headless run), ask it as text the same way and end the turn.
+  add the design (recommended: yes); a changed spec goes back to draft so it is accepted again (an
+  in-progress one keeps its note: `draft (was in progress: <note>)`). No: stop. Without
+  `AskUserQuestion` (a headless run), ask it as text the same way and end the turn.
 
 ## 2. Screens and states
 

@@ -102,6 +102,7 @@ Rollback trigger: <from the plan, or "no plan: write one before the deploy">
 First hour: <checks for the person who deploys>
 ```
 
-**Next step:** fix the blockers, or run the audit when it is missing or stale; then deploy by hand.
+**Next step:** fix the blockers, or run the audit when it is missing or stale (the second prompt
+only then); then deploy by hand.
 Prompt: `/superflow:triage Fix launch blocker: <item>`
 Prompt: `/superflow:audit`
