@@ -639,6 +639,27 @@ describe('Grok (a temporary detached worktree, read-only flags, the tree checked
     }
   });
 
+  test('another session\'s worktree added, written or removed during the call is not blamed, whether its folder is ignored or not', () => {
+    for (const ignore of ['', '.claude/worktrees/*\n']) {
+      const dir = repo();
+      if (ignore) {
+        write(dir, '.gitignore', ignore);
+        git(dir, 'add', '.gitignore');
+        git(dir, 'commit', '-q', '-m', 'ignore');
+      }
+      git(dir, 'worktree', 'add', '-q', '--detach', '.claude/worktrees/w1', 'HEAD');
+      const wrote = delegate(dir, ['diff', '--base', 'base'], { mode: 'writefile', env: { FAKE_CLI_FILE: '.claude/worktrees/w1/src/a.js', FAKE_CLI_TEXT: 'another session\n' } });
+      assert.equal(wrote.status, 0, `a write in w1, ignore ${JSON.stringify(ignore)}: ${wrote.out}`);
+      for (const args of [
+        ['worktree', 'add', '-q', '--detach', '.claude/worktrees/w2', 'HEAD'],
+        ['worktree', 'remove', '--force', '.claude/worktrees/w2'],
+      ]) {
+        const r = delegate(dir, ['diff', '--base', 'base'], { mode: 'gitin', env: { FAKE_CLI_FILE: '.', FAKE_CLI_TEXT: JSON.stringify(args) } });
+        assert.equal(r.status, 0, `git ${args.join(' ')}, ignore ${JSON.stringify(ignore)}: ${r.out}`);
+      }
+    }
+  });
+
   test('in a linked worktree, a write in its submodule or in the submodule\'s git folder under .git/worktrees fails the call', () => {
     const dir = repo();
     const subRepo = initRepo('superflow-sub-');

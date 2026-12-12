@@ -607,8 +607,13 @@ function linkOf(abs) {
 export function treeChanges(before, after) {
   const b = before.entries;
   const a = after.entries;
-  // Another checkout's .git file that came or went meanwhile: another session's worktree.
-  const passing = (k) => !(b.has(k) && a.has(k)) && (b.get(k) ?? a.get(k)).startsWith('checkout ');
+  // Another checkout that came or went meanwhile (another session's worktree): its .git file, and its
+  // folder where git lists it on its own (a worktrees folder that is not ignored, or ignored by `/*`).
+  const passing = (k) => {
+    if (b.has(k) && a.has(k)) return false;
+    const side = b.has(k) ? b : a;
+    return side.get(k).startsWith('checkout ') || (k.endsWith('/') && Boolean(side.get(`${k}.git`)?.startsWith('checkout ')));
+  };
   const changed = [...new Set([...b.keys(), ...a.keys()])].filter((k) => b.get(k) !== a.get(k) && !passing(k));
   if (before.head !== after.head) changed.push(`HEAD (${before.head.slice(0, 12) || 'none'} to ${after.head.slice(0, 12) || 'none'})`);
   if (before.branch !== after.branch) changed.push(`HEAD's branch (${before.branch || 'detached'} to ${after.branch || 'detached'})`);
