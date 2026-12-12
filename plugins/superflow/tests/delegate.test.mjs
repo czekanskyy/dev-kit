@@ -710,6 +710,18 @@ describe('Grok (a temporary detached worktree, read-only flags, the tree checked
       const went = delegate(dir, ['diff', '--base', 'base'], { mode: 'rmfile', env: { FAKE_CLI_FILE: '.claude/worktrees' } });
       assert.equal(went.status, 0, `an empty worktrees folder going: ${went.out}`);
     }
+    // A removal under way at the start that ends during the call with its record dropped and a
+    // locked file left in its folder.
+    {
+      const dir = repo();
+      git(dir, 'worktree', 'add', '-q', '--detach', '.claude/worktrees/w1', 'HEAD');
+      write(dir, '.claude/worktrees/w1/locked.bin', 'held\n');
+      fs.rmSync(path.join(dir, '.claude', 'worktrees', 'w1', '.git'));
+      const record = path.join(path.resolve(dir, git(dir, 'rev-parse', '--git-common-dir').trim()), 'worktrees', 'w1');
+      const files = { '.claude/worktrees/w1/src': null, [record]: null };
+      const r = delegate(dir, ['diff', '--base', 'base'], { mode: 'writefiles', env: { FAKE_CLI_TEXT: JSON.stringify(files) } });
+      assert.equal(r.status, 0, r.out);
+    }
     // A file deleted from a folder made again under a stale record (its worktree deleted without a
     // prune) counts: the record and the folder are still there after the call.
     {

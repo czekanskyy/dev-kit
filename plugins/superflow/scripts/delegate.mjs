@@ -737,7 +737,8 @@ export function treeChanges(before, after) {
     if (now === undefined) return true;
     return now.startsWith(`file ${was.slice('checkout '.length)} `) && !(after.recorded ?? []).includes(git.slice(0, -'.git'.length));
   };
-  const ended = (before.recorded ?? []).filter((g) => !(after.recorded ?? []).includes(g) || !(after.standing ?? []).includes(g));
+  // Standing after the call: its record there and its folder on disk.
+  const ended = (before.recorded ?? []).filter((g) => !(after.standing ?? []).includes(g));
   const gone = (k) => ended.some((g) => k.startsWith(g));
   const removing = (k, bk, ak) => {
     if (bk || !ak) return Boolean(bk) && !ak && gone(k);
