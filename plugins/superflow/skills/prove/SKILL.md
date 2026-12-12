@@ -84,9 +84,10 @@ that is not installed, no `playwright install`. Look first (`command -v <tool>`,
   `build`, a task worktree with uncommitted changes means unfinished work: prove nothing and hand
   back the list of files (`build` gives them to the implementer). Output from before the last commit,
   from another head or from another session is not evidence.
-- Evidence folder: `<main checkout>/<paths.reports>/proof/<id>-<YYYYMMDD-HHMM>/`, a new one per run.
-  `<main checkout>` is the parent of `git rev-parse --path-format=absolute --git-common-dir`, so the
-  files outlive a task worktree; `<id>` is `<spec slug>-task-<task id>`, `pr-<n>` or a short slug of
+- Evidence folder: `<main checkout>/<paths.reports>/proof/<id>-<YYYYMMDD-HHMM>/`, a new one per run
+  (when it exists, add `-2`, `-3` and so on; never write into an earlier run's folder).
+  `<main checkout>` is the path on the first `worktree` line of `git worktree list --porcelain`, so
+  the files outlive a task worktree; `<id>` is `<spec slug>-task-<task id>`, `pr-<n>` or a short slug of
   the brief. First write `<main checkout>/<paths.reports>/proof/.gitignore` holding `*` when it is
   missing: evidence can hold cookies or tokens, so git never sees it and the checkout stays clean.
   Never write evidence under `.claude/`: Claude Code asks before every write there, and a night

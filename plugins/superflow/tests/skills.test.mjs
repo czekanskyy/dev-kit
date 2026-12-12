@@ -395,7 +395,8 @@ describe('build and prove (criterion 25)', () => {
 
   test('prove keeps its evidence under paths.reports in the main checkout, never under .claude/, and proves a clean checkout', () => {
     const prove = fs.readFileSync(path.join(SKILLS, 'prove', 'SKILL.md'), 'utf8').replace(/\s+/g, ' ');
-    assert.match(prove, /Evidence folder: `<main checkout>\/<paths\.reports>\/proof\/<id>-<YYYYMMDD-HHMM>\/`/);
+    assert.match(prove, /Evidence folder: `<main checkout>\/<paths\.reports>\/proof\/<id>-<YYYYMMDD-HHMM>\/`, a new one per run \(when it exists, add `-2`, `-3` and so on; never write into an earlier run's folder\)/);
+    assert.match(prove, /`<main checkout>` is the path on the first `worktree` line of `git worktree list --porcelain`/);
     assert.doesNotMatch(prove, /`[^`]*\.claude\/state\/proof/);
     assert.match(prove, /prove nothing and hand back the list of files/);
     assert.match(prove, /A server that answers on the port but runs from another checkout or branch proves nothing here/);
