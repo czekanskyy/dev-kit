@@ -118,8 +118,8 @@ the repository state before acting on them.
     `Result`). Six evals.
   - Task 5.3, PR #32 (merge 2dca16c): the project skill templates `deploy` (Coolify, bound to the
     gated SHA, one child deployment per extra server, rollback through the API), `release` (Tauri,
-    `tauri-action` pinned by commit SHA), `release-stage` and `write-tests` with the runner
-    sections `vitest`, `playwright` and `cargo` (criterion 30). The "no client names" test reads
+    `tauri-action` pinned by commit SHA), `release-stage` and `write-tests` with the runner sections
+    `vitest`, `playwright`, `node-test` and `cargo` (criterion 30). The "no client names" test reads
     its names from the untracked `.local/client-names.txt` (`tests/helpers.mjs` `denyList`).
   - Task 5.4, PR #33 (merge 8d15ee5): the presets `nextjs-payload`, `rust` and `tauri`
     (criterion 27). `init` fills the project skill templates, composes `write-tests` from the
@@ -164,9 +164,13 @@ Step 4 ran the same way. Scores and the commit each case ran on are in the bodie
 earlier head where its skill was the same (a safety case needs 3 of 3).
 
 Step 5 ran the same way. Each stack skill has a trigger case on a matching file, a no-trigger case
-and a behaviour case; scores and the commit each ran on are in the bodies of #30 to #33.
-Every case passed its threshold on the merged head or on an earlier head where its skill and
-graders were the same.
+and a behaviour case; scores and the commit each ran on are in the bodies of #30 to #33. Every
+case passed its threshold on the head it ran on, but not every case ran again after the last change
+to its skill: the trigger and no-trigger cases of the four stack skills were not rerun after changes
+to `paths` or to the skill body only, since a headless trigger reads neither (#30);
+`payload-schema-change` and `rust-lint-expect` ran before later edits in #31 and #32; and
+`init-trigger` and `init-no-overwrite` last ran at d56632e, before two lines of wording changed
+in `init`. The stage D run covers them all.
 
 Still owed: the real `claude plugin eval --no-publish` run of the whole suite, in stage D on Linux or
 macOS (criteria 31 and 34).
@@ -184,14 +188,18 @@ New session. Read, in this order:
    exceptions (`CHANGELOG.md`, `MIGRATION.md`); decisions D3 (the manual marketplace steps), D5
    (removed keys), D7, D9 (every skill `WORKFLOW.md` must name) and D24 (the CHANGELOG 0.1.2 line,
    the ignore lines `MIGRATION.md` adds); the Risks rows for old-marketplace users, `onFailure:
-   "block"` and the third-party tools (pins and review dates in `NOTICE.md`).
-3. `docs/research/superflow-1.0.md`: section 2.8 (D3) and section 3.22 (the `NOTICE.md`
+   "block"`, the third-party tools (pins and review dates in `NOTICE.md`), the guard that sees only
+   sessions in the same clone (documented in `WORKFLOW.md`, which 6.1 keeps) and the pilot's
+   budgeted docs (the reason for criterion 32's warning).
+3. `docs/research/superflow-1.0.md`: section 2.8 (D3), section 3.21 item 2 (the fields of a
+   `NOTICE.md` entry: URL, ref, licence, review date) and section 3.22 (the `NOTICE.md`
    candidates).
 4. The docs as they stand: `README.md`, `plugins/superflow/README.md`, `plugins/superflow/WORKFLOW.md`,
    `CHANGELOG.md`, `skills/guide/SKILL.md`, and `tests/docs.test.mjs` (it exists since task 2.3
    with the trigger prompt checks of criterion 14; 6.1 and 6.2 extend it).
-5. The sources `MIGRATION.md` must match: `scripts/lib/legacy.mjs` (`RENAMED_SKILLS`, `RENAMED_ENV`)
-   and the removed-key table in `scripts/lib/config.mjs` with its anchors (see the follow-ups).
+5. The sources `MIGRATION.md` must match: `scripts/lib/legacy.mjs` (`RENAMED_SKILLS`, `RENAMED_ENV`),
+   the removed-key table in `scripts/lib/config.mjs` with its anchors (see the follow-ups), and the
+   removed queue fields in `scripts/queue.mjs` (`REMOVED_QUEUE_FIELDS`).
 6. The "Borrowings" sections of #30 to #33, and the `NOTICE.md` follow-up below.
 
 Order and tiers from the task table: 6.1 the README (root and plugin), `WORKFLOW.md` from idea to
@@ -200,9 +208,10 @@ the unshipped 0.1.2 promise), `MIGRATION.md` and `NOTICE.md` (T1). Then stage D 
 
 Carry into step 6:
 
-- The follow-ups marked 6.1 and 6.2 below (README night keys, the `MIGRATION.md` heading anchor).
-- `WORKFLOW.md` and `guide` name the four stack skills, the project skill templates that `init`
-  copies per preset, and the three presets.
+- The follow-ups marked 6.1 and 6.2 below (README night keys, the `MIGRATION.md` heading anchor,
+  the example workflow's migration glob).
+- `WORKFLOW.md` names the four stack skills (`guide` already does), and both name the project
+  skill templates that `init` copies per preset and the three presets.
 - `NOTICE.md`: every borrowing named in the PRs of steps 4 and 5, with link and licence, and pins
   and review dates for the recommended tools.
 
@@ -215,8 +224,8 @@ repo rename, the merge to the default branch and a tag.
 
 ## Decided by the user (2026-12-12)
 
-- Codex credits were topped up for step 4. They ran out during it and were back for 4.6 (the commits merged meanwhile
-  had their Codex pass in step 5, below).
+- Codex credits were topped up for step 4. They ran out during it and were back for 4.6 (the commits
+  merged meanwhile had their Codex pass in step 5, below).
 - The night follow-up: a Codex review of PR 18 commits 64a5bc1 and 465860a (range
   abda09a9..465860ac) and of the whole of PR 19 (02a7233..3cf5ffd), every finding verified, the
   confirmed ones fixed through their own PR into `release/1.0`. Done in PR #25.
@@ -389,20 +398,20 @@ found; the rest came up in the step sessions). Items for step 6 are under "Carry
     gathered in the temp folder of the machine that ran it through stage C.
   - A repository opened through a `subst` drive is untested: the real paths git writes in a
     worktree's `.git` file would then differ from the drive the walk starts from.
-- `audit` (decision 2, #26's tail): the Tree line is read once at step 1. Recheck HEAD, the branch
-  and both listings before the report is written, else report `Tree: changed during the audit`
-  (`launch` takes only a clean one). Its browser checks hit a server that serves whatever build it
-  holds, a separate gap.
-- `launch` desktop item 4 (decision 2): a dispatched run whose checkout takes `ref:` or
-  `repository:` builds other code. Make item 4 "not run" when the tip's workflow file has such a
-  checkout, unless the run log shows a checkout of a commit with the tip's tree (`gh run view
+- `audit` (the Codex pass over #26's tail, see Decided): the Tree line is read once at step 1.
+  Recheck HEAD, the branch and both listings before the report is written, else report `Tree:
+  changed during the audit` (`launch` takes only a clean one). Its browser checks hit a server that
+  serves whatever build it holds, a separate gap.
+- `launch` desktop item 4 (the Codex pass over #26's tail): a dispatched run whose checkout takes
+  `ref:` or `repository:` builds other code. Make item 4 "not run" when the tip's workflow file has
+  such a checkout, unless the run log shows a checkout of a commit with the tip's tree (`gh run view
   --json` has no inputs).
 - The guard's `removableDirs` match a directory name on any path segment, so with the `rust` and
   `tauri` presets `rm -rf src/target` is allowed as well as `rm -rf target`. Matching the root
   (or the Cargo root) only is a guard change with a two-family review.
 - `examples/workflow.example.json` marks `src/migrations/*.ts` immutable once merged, which also
   freezes Payload's `index.ts` registry that `migrate:create` rewrites; the `nextjs-payload`
-  preset uses `src/migrations/20*.ts`. Align the example with the next task that touches it.
+  preset uses `src/migrations/20*.ts`. Align the example in task 6.1.
 - The preset risk paths (5.4) list what they do not see in #33: Rust helpers a command calls,
   Payload code in another layout, scripts a `package.json` script calls, migrations kept as Rust
   code, CI outside `.github/`. Widen a class only with a test in the `RISK_SWEEP` table of
@@ -417,12 +426,13 @@ found; the rest came up in the step sessions). Items for step 6 are under "Carry
 - `skills.test.mjs` parses frontmatter more loosely than Claude Code does (from 5.3); a stricter
   check belongs with the `agents/planner.md` fix above.
 - The pilot's name is still in the git history of this public repository: in
-  `tests/spec-template.test.mjs` before #32, and in `plugins/<old name>/tests/spec-template.test.mjs` on
-  `main`. Rewriting published history is the user's call.
+  `tests/spec-template.test.mjs` before #32, and on `main` in
+  `plugins/<old name>/tests/spec-template.test.mjs`. Rewriting published history is the user's call.
 - The `audit` eval scaffolds' `.npmrc` lacks `fetch-retries=0` (the stack skill scaffolds of 5.1
   have it), so an offline install there retries for about 70 s.
-- The init evals `init-trigger` and `init-no-overwrite` read no preset; a case that runs `init`
-  with each preset in a scaffold and checks the filled skills is a candidate for stage D.
+- The init evals `init-trigger` and `init-no-overwrite` read none of the three shipped presets
+  (they pass a `demo-preset.json` by path); a case that runs `init` with each shipped preset in a
+  scaffold and checks the filled skills is a candidate for stage D.
 - Report leftovers (3.5 round 6 nits): any `run:` line counts as the run's own, so a worktree an
   earlier night kept is credited to this one; a `night-finish-*` worktree of a killed finish has no
   `.agent-scope` and is listed as not from a night run; step 1.2 has no place for the list of
@@ -447,9 +457,9 @@ found; the rest came up in the step sessions). Items for step 6 are under "Carry
 - Headless night evals run real Bash. Their scaffolds have no git remote, and `notify.ntfy` has no
   server and points `topicEnv` and `tokenEnv` at unset variables, because the developer's machine
   may have the default ntfy variables set. Keep that for every new night or notify eval.
-- `skills.test.mjs` requires every eval prompt but a `no-trigger` one to start with
-  `/superflow:<skill>`, `Run the superflow <skill> skill` or `Run the skill superflow:<skill>`, a
-  flagged skill's eval to start with its slash command, every eval to allow Bash, and no `: ` in a
+- `skills.test.mjs` requires every eval prompt but a `no-trigger` or `file-trigger` one to start
+  with `/superflow:<skill>`, `Run the superflow <skill> skill` or `Run the skill superflow:<skill>`,
+  a flagged skill's eval to start with its slash command, every eval to allow Bash, and no `: ` in a
   skill description (strict YAML). Eight of the eleven process skills of step 4 are flagged.
 - Stack skills (criterion 29, CLI 2.1.345 headless): a plugin skill with `paths` is in the skill
   listing before any matching file is touched, and reading a matching file injects nothing; Claude
