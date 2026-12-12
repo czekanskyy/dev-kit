@@ -461,6 +461,35 @@ describe('Grok (a temporary detached worktree, read-only flags, the tree checked
       const r = delegate(dir, ['diff', '--base', 'base'], { mode: 'writefile', env: { FAKE_CLI_FILE: file, FAKE_CLI_TEXT: text } });
       assert.equal(r.status, status, `${file}: ${r.out}`);
     }
+    for (const [where, args] of [
+      ['.', ['worktree', 'add', '-q', '--detach', '.claude/worktrees/w2', 'HEAD']],
+      ['.', ['worktree', 'remove', '--force', '.claude/worktrees/w2']],
+      ['vendor/lib', ['update-server-info']],
+      ['vendor/lib', ['config', 'branch.x.remote', 'origin']],
+      ['.', ['config', 'branch.dev.description', 'line one\nline two\n']],
+    ]) {
+      const r = delegate(dir, ['diff', '--base', 'base'], { mode: 'gitin', env: { FAKE_CLI_FILE: where, FAKE_CLI_TEXT: JSON.stringify(args) } });
+      assert.equal(r.status, 0, `git ${args.join(' ')} in ${where}: ${r.out}`);
+    }
+    if (process.platform === 'win32') {
+      // Run from a folder whose drive letter is lower case, as some terminals give it.
+      const lower = dir.replace(/^[A-Z]:/, (d) => d.toLowerCase());
+      const wrote = delegate(lower, ['diff', '--base', 'base'], { mode: 'writefile', env: { FAKE_CLI_FILE: '.claude/worktrees/w1/src/a.js', FAKE_CLI_TEXT: 'another session again\n' } });
+      assert.equal(wrote.status, 0, `from ${lower}: ${wrote.out}`);
+      const added = delegate(lower, ['diff', '--base', 'base'], {
+        mode: 'gitin',
+        env: { FAKE_CLI_FILE: '.', FAKE_CLI_TEXT: JSON.stringify(['worktree', 'add', '-q', '--detach', '.claude/worktrees/w3', 'HEAD']) },
+      });
+      assert.equal(added.status, 0, `a worktree added, from ${lower}: ${added.out}`);
+    }
+    // A new folder whose planted .git file names an existing worktree record is no checkout: its files count.
+    const w1Record = path.resolve(dir, git(dir, 'rev-parse', '--git-common-dir').trim(), 'worktrees', 'w1').replace(/\\/g, '/');
+    const fake = delegate(dir, ['diff', '--base', 'base'], {
+      mode: 'writefiles',
+      env: { FAKE_CLI_TEXT: JSON.stringify({ 'node_modules/evil/.git': `gitdir: ${w1Record}\n`, 'node_modules/evil/index.js': 'evil\n' }) },
+    });
+    assert.equal(fake.status, 1, fake.out);
+    assert.match(fake.out, /node_modules\/evil\/index\.js/);
     const linked = delegate(dir, ['diff', '--base', 'base'], {
       mode: 'hardlink',
       env: { FAKE_CLI_FILE: 'node_modules/pkg/index.js', FAKE_CLI_TEXT: path.join(store, 'index.js') },
@@ -470,6 +499,677 @@ describe('Grok (a temporary detached worktree, read-only flags, the tree checked
     fs.mkdirSync(temp, { recursive: true });
     const r = delegate(dir, ['diff', '--cli', 'grok', '--base', 'base'], { env: { TMP: temp, TEMP: temp, TMPDIR: temp } });
     assert.equal(r.status, 0, `the scratch folder of delegate itself is no change: ${r.out}`);
+  });
+
+  test('a rewritten .git file, or a config or hook written in a nested repository, a submodule\'s git folder or another checkout, fails the call', () => {
+    const dir = repo();
+    write(dir, '.gitignore', '.claude/worktrees/\nvendor/\n');
+    git(dir, 'add', '.gitignore');
+    git(dir, 'commit', '-q', '-m', 'ignore');
+    const nested = path.join(dir, 'vendor', 'lib');
+    fs.mkdirSync(nested, { recursive: true });
+    git(nested, 'init', '-q');
+    write(nested, 'x.txt', 'x\n');
+    git(nested, 'add', '.');
+    git(nested, 'commit', '-q', '-m', 'lib');
+    const subRepo = initRepo('superflow-sub-');
+    write(subRepo, 'f.txt', 'f\n');
+    git(subRepo, 'add', '.');
+    git(subRepo, 'commit', '-q', '-m', 'sub');
+    git(dir, '-c', 'protocol.file.allow=always', 'submodule', '-q', 'add', subRepo.replace(/\\/g, '/'), 'sub');
+    git(dir, 'commit', '-q', '-m', 'add sub');
+    git(dir, 'worktree', 'add', '-q', '--detach', '.claude/worktrees/w1', 'HEAD');
+    // A submodule's git folder inside the nested repository's own .git/modules.
+    write(nested, '.git/modules/s/HEAD', 'ref: refs/heads/main\n');
+    write(nested, '.git/modules/s/config', '[core]\n\tbare = false\n');
+    const quiet = delegate(dir, ['diff', '--base', 'base']);
+    assert.equal(quiet.status, 0, `unchanged, they raise nothing: ${quiet.out}`);
+    const other = fs.readFileSync(path.join(dir, '.claude', 'worktrees', 'w1', '.git'), 'utf8');
+    const planted = '[core]\n\tfsmonitor = planted\n';
+    for (const [file, text] of [
+      ['sub/.git', 'gitdir: ../elsewhere\n'],
+      ['vendor/lib/.git/config', planted],
+      ['vendor/lib/.git/config.worktree', planted],
+      ['vendor/lib/.git/info/attributes', '*.txt filter=planted\n'],
+      ['vendor/lib/.git/hooks/pre-commit', '#!/bin/sh\nexit 0\n'],
+      ['vendor/lib/.git/modules/s/config', planted],
+      ['vendor/lib/.git/commondir', '../elsewhere\n'],
+      ['.git/modules/sub/config', planted],
+      ['.git/worktrees/w1/commondir', '../../elsewhere\n'],
+      ['.claude/worktrees/w1/.git', other.replace(/w1(\s*)$/, 'w2$1')],
+    ]) {
+      const r = delegate(dir, ['diff', '--base', 'base'], { mode: 'writefile', env: { FAKE_CLI_FILE: file, FAKE_CLI_TEXT: text } });
+      assert.equal(r.status, 1, `${file}: ${r.out}`);
+      assert.match(r.out, new RegExp(`changed [^\\n]*${file.replace(/[./]/g, (c) => `\\${c}`)}`), file);
+    }
+  });
+
+  test('a hook helper in a subfolder, a config a nested repository includes, or the outside git folder a nested .git file points at, changed by the CLI, fails the call', (t) => {
+    const dir = repo();
+    write(dir, '.gitignore', 'vendor/\n');
+    git(dir, 'add', '.gitignore');
+    git(dir, 'commit', '-q', '-m', 'ignore');
+    const subRepo = initRepo('superflow-sub-');
+    write(subRepo, 'f.txt', 'f\n');
+    git(subRepo, 'add', '.');
+    git(subRepo, 'commit', '-q', '-m', 'sub');
+    git(dir, '-c', 'protocol.file.allow=always', 'submodule', '-q', 'add', subRepo.replace(/\\/g, '/'), 'sub');
+    git(dir, 'commit', '-q', '-m', 'add sub');
+    write(dir, '.git/hooks/lib/check.sh', 'exit 0\n');
+    // A hook that is a link to a shared script outside: the script counts, not only the link.
+    const shared = path.join(tmp('superflow-shared-'), 'pre-push');
+    fs.writeFileSync(shared, 'exit 0\n');
+    let linkedHook = true;
+    try {
+      fs.symlinkSync(shared, path.join(dir, '.git', 'hooks', 'pre-push'), 'file');
+    } catch {
+      linkedHook = false; // file links need developer mode or admin rights on Windows
+      t.diagnostic('no file links here: the cases of a hook linked to a shared script did not run');
+    }
+    // A hooks subfolder that is a link (a junction on Windows) to a shared folder outside.
+    const sharedDir = tmp('superflow-sharedhooks-');
+    fs.writeFileSync(path.join(sharedDir, 'lint.sh'), 'exit 0\n');
+    fs.symlinkSync(sharedDir, path.join(dir, '.git', 'hooks', 'shared'), 'junction');
+    write(dir, '.git/modules/sub/hooks/lib/check.sh', 'exit 0\n');
+    const outside = tmp('superflow-include-');
+    const included = path.join(outside, 'sub.gitconfig');
+    fs.writeFileSync(included, '[user]\n\tname = x\n');
+    // Written as git reads them: a quoted path with a comment, and a path on the header line.
+    fs.appendFileSync(path.join(dir, '.git', 'modules', 'sub', 'config'), `[include]\n\tpath = "${included.replace(/\\/g, '/')}" # shared\n`);
+    const nested = path.join(dir, 'vendor', 'lib');
+    fs.mkdirSync(nested, { recursive: true });
+    git(nested, 'init', '-q');
+    const nestedIncluded = path.join(outside, 'lib.gitconfig');
+    fs.writeFileSync(nestedIncluded, '[user]\n\tname = y\n');
+    fs.appendFileSync(path.join(nested, '.git', 'config'), `[IncludeIf "gitdir:/"] path = ${nestedIncluded.replace(/\\/g, '/')} ; lib\n`);
+    // A linked worktree of a repository outside, inside this tree: its git folder lies outside.
+    const ext = initRepo('superflow-ext-');
+    write(ext, 'e.txt', 'e\n');
+    git(ext, 'add', '.');
+    git(ext, 'commit', '-q', '-m', 'ext');
+    git(ext, 'worktree', 'add', '-q', '--detach', path.join(dir, 'vendor', 'wt'), 'HEAD');
+    // A condition with ] and an escaped quote, which ends no header.
+    const bracketed = path.join(outside, 'bracket.gitconfig');
+    fs.writeFileSync(bracketed, '[user]\n\tname = z\n');
+    fs.appendFileSync(path.join(dir, '.git', 'modules', 'sub', 'config'), `[includeIf "gitdir/i:**/modules/[s]ub\\"x"]\n\tpath = ${bracketed.replace(/\\/g, '/')}\n`);
+    // A global config's include, false for this checkout and two levels deep.
+    const globalConfig = path.join(outside, 'global.gitconfig');
+    const level1 = path.join(outside, 'level1.gitconfig');
+    const level2 = path.join(outside, 'level2.gitconfig');
+    fs.writeFileSync(globalConfig, `[includeIf "gitdir:/nowhere/"]\n\tpath = ${level1.replace(/\\/g, '/')}\n`);
+    fs.writeFileSync(level1, `[include]\n\tpath = ${level2.replace(/\\/g, '/')}\n`);
+    fs.writeFileSync(level2, '[user]\n\tname = w\n');
+    // A nested repository whose .git is a link (a junction on Windows) to a git folder outside.
+    const linkedRepo = initRepo('superflow-linkedgit-');
+    fs.mkdirSync(path.join(dir, 'vendor', 'j'), { recursive: true });
+    fs.symlinkSync(path.join(linkedRepo, '.git'), path.join(dir, 'vendor', 'j', '.git'), 'junction');
+    const env = { GIT_CONFIG_GLOBAL: globalConfig };
+    const quiet = delegate(dir, ['diff', '--base', 'base'], { env });
+    assert.equal(quiet.status, 0, `unchanged, they raise nothing: ${quiet.out}`);
+    const planted = '[core]\n\tfsmonitor = planted\n';
+    for (const [file, name] of [
+      ...(linkedHook ? [[shared, '.git/hooks/pre-push']] : []),
+      [path.join(sharedDir, 'lint.sh'), '.git/hooks/shared/lint.sh'],
+      [bracketed, bracketed.replace(/\\/g, '/')],
+      [level2, level2.replace(/\\/g, '/')],
+      [path.join(linkedRepo, '.git', 'config'), fs.realpathSync(path.join(linkedRepo, '.git', 'config')).replace(/\\/g, '/')],
+      ['.git/hooks/lib/check.sh', '.git/hooks/lib/check.sh'],
+      ['.git/modules/sub/hooks/lib/check.sh', '.git/modules/sub/hooks/lib/check.sh'],
+      [included, included.replace(/\\/g, '/')],
+      [nestedIncluded, nestedIncluded.replace(/\\/g, '/')],
+      [path.join(ext, '.git', 'config'), path.join(ext, '.git', 'config').replace(/\\/g, '/')],
+      [path.join(ext, '.git', 'worktrees', 'wt', 'config.worktree'), path.join(ext, '.git', 'worktrees', 'wt', 'config.worktree').replace(/\\/g, '/')],
+    ]) {
+      const r = delegate(dir, ['diff', '--base', 'base'], { mode: 'writefile', env: { ...env, FAKE_CLI_FILE: file, FAKE_CLI_TEXT: planted } });
+      assert.equal(r.status, 1, `${name}: ${r.out}`);
+      assert.ok(r.out.includes(name), `${name} is named: ${r.out}`);
+    }
+    // A linked hook, and the linked hooks folder, pointed at an identical copy.
+    for (const link of [...(linkedHook ? ['.git/hooks/pre-push'] : []), '.git/hooks/shared']) {
+      const relinked = delegate(dir, ['diff', '--base', 'base'], { mode: 'relink', env: { ...env, FAKE_CLI_FILE: link } });
+      assert.equal(relinked.status, 1, `${link}: ${relinked.out}`);
+      assert.ok(relinked.out.includes(link), `${link} is named: ${relinked.out}`);
+    }
+    // A nested repository whose git folder lies inside .git (made with --separate-git-dir).
+    const privateDir = path.join(dir, '.git', 'private-repo');
+    git(dir, 'init', '-q', `--separate-git-dir=${privateDir.replace(/\\/g, '/')}`, 'vendor/p');
+    assert.equal(delegate(dir, ['diff', '--base', 'base'], { env }).status, 0);
+    for (const file of ['config', 'hooks/pre-commit']) {
+      const r = delegate(dir, ['diff', '--base', 'base'], { mode: 'writefile', env: { ...env, FAKE_CLI_FILE: path.join(privateDir, file), FAKE_CLI_TEXT: planted } });
+      assert.equal(r.status, 1, `${file}: ${r.out}`);
+      assert.ok(r.out.includes(`.git/private-repo/${file}`), `${file} is named: ${r.out}`);
+    }
+    // One made under .git/worktrees, where git keeps worktree records.
+    const underRecords = path.join(dir, '.git', 'worktrees', 'private-repo');
+    fs.mkdirSync(path.dirname(underRecords), { recursive: true });
+    git(dir, 'init', '-q', `--separate-git-dir=${underRecords.replace(/\\/g, '/')}`, 'vendor/q');
+    assert.equal(delegate(dir, ['diff', '--base', 'base'], { env }).status, 0);
+    const recordWrite = delegate(dir, ['diff', '--base', 'base'], { mode: 'writefile', env: { ...env, FAKE_CLI_FILE: path.join(underRecords, 'config'), FAKE_CLI_TEXT: planted } });
+    assert.equal(recordWrite.status, 1, recordWrite.out);
+    assert.ok(recordWrite.out.includes('.git/worktrees/private-repo/config'), recordWrite.out);
+    // One made inside a submodule's git folder beside its modules folder, and one inside a worktree record.
+    git(dir, 'init', '-q', '--bare', path.join(dir, '.git', 'modules', 'lib').replace(/\\/g, '/'));
+    git(dir, 'worktree', 'add', '-q', '--detach', '.claude/worktrees/w9', 'HEAD');
+    for (const [inner, at] of [
+      [path.join(dir, '.git', 'modules', 'lib', 'private'), 'vendor/r'],
+      [path.join(dir, '.git', 'worktrees', 'w9', 'private'), 'vendor/s'],
+    ]) {
+      git(dir, 'init', '-q', `--separate-git-dir=${inner.replace(/\\/g, '/')}`, at);
+      assert.equal(delegate(dir, ['diff', '--base', 'base'], { env }).status, 0);
+      const w = delegate(dir, ['diff', '--base', 'base'], { mode: 'writefile', env: { ...env, FAKE_CLI_FILE: path.join(inner, 'config'), FAKE_CLI_TEXT: planted } });
+      assert.equal(w.status, 1, `${at}: ${w.out}`);
+      assert.ok(w.out.includes(`${path.relative(dir, inner).replace(/\\/g, '/')}/config`), w.out);
+    }
+  });
+
+  test('another session\'s worktree added, written or removed during the call is not blamed, whether its folder is ignored or not', (t) => {
+    for (const ignore of ['', '.claude/worktrees/*\n']) {
+      const dir = repo();
+      if (ignore) {
+        write(dir, '.gitignore', ignore);
+        git(dir, 'add', '.gitignore');
+        git(dir, 'commit', '-q', '-m', 'ignore');
+      }
+      git(dir, 'worktree', 'add', '-q', '--detach', '.claude/worktrees/w1', 'HEAD');
+      const wrote = delegate(dir, ['diff', '--base', 'base'], { mode: 'writefile', env: { FAKE_CLI_FILE: '.claude/worktrees/w1/src/a.js', FAKE_CLI_TEXT: 'another session\n' } });
+      assert.equal(wrote.status, 0, `a write in w1, ignore ${JSON.stringify(ignore)}: ${wrote.out}`);
+      for (const args of [
+        ['worktree', 'add', '-q', '--detach', '.claude/worktrees/w2', 'HEAD'],
+        ['worktree', 'remove', '--force', '.claude/worktrees/w2'],
+      ]) {
+        const r = delegate(dir, ['diff', '--base', 'base'], { mode: 'gitin', env: { FAKE_CLI_FILE: '.', FAKE_CLI_TEXT: JSON.stringify(args) } });
+        assert.equal(r.status, 0, `git ${args.join(' ')}, ignore ${JSON.stringify(ignore)}: ${r.out}`);
+        // Named in a note, since what is in it is not checked.
+        assert.match(r.out, /a worktree came or went during the codex call, not checked: \.claude\/worktrees\/w2\/ \((added|removed)\)/);
+      }
+      // A removal that fails on a locked file: git drops the record and leaves the .git file and the rest.
+      git(dir, 'worktree', 'add', '-q', '--detach', '.claude/worktrees/w3', 'HEAD');
+      const record = path.join(path.resolve(dir, git(dir, 'rev-parse', '--git-common-dir').trim()), 'worktrees', 'w3');
+      const failed = delegate(dir, ['diff', '--base', 'base'], { mode: 'writefiles', env: { FAKE_CLI_TEXT: JSON.stringify({ [record]: null }) } });
+      assert.equal(failed.status, 0, `w3's removal failing, ignore ${JSON.stringify(ignore)}: ${failed.out}`);
+      assert.match(failed.out, /not checked: \.claude\/worktrees\/w3\/ \(removed\)/);
+    }
+    // Seen halfway through its removal: git deletes the .git file first and the record last.
+    for (const ignore of ['', '/.claude/worktrees/\n']) {
+      const dir = repo();
+      if (ignore) {
+        write(dir, '.gitignore', ignore);
+        git(dir, 'add', '.gitignore');
+        git(dir, 'commit', '-q', '-m', 'ignore');
+      }
+      git(dir, 'worktree', 'add', '-q', '--detach', '.claude/worktrees/w1', 'HEAD');
+      // A nested repository in it (an untracked clone), whose git files show once the .git is gone,
+      // and a submodule, whose git folder lies in w1's record.
+      git(path.join(dir, '.claude', 'worktrees', 'w1'), 'init', '-q', 'vendor/lib');
+      const subRepo = initRepo('superflow-sub-');
+      write(subRepo, 'f.txt', 'f\n');
+      git(subRepo, 'add', '.');
+      git(subRepo, 'commit', '-q', '-m', 'sub');
+      git(path.join(dir, '.claude', 'worktrees', 'w1'), '-c', 'protocol.file.allow=always', 'submodule', '-q', 'add', subRepo.replace(/\\/g, '/'), 'x');
+      const r = delegate(dir, ['diff', '--base', 'base'], { mode: 'rmfile', env: { FAKE_CLI_FILE: '.claude/worktrees/w1/.git' } });
+      assert.equal(r.status, 0, `w1 losing its .git first, ignore ${JSON.stringify(ignore)}: ${r.out}`);
+      // A write in a worktree under removal counts.
+      const w = delegate(dir, ['diff', '--base', 'base'], { mode: 'writefile', env: { FAKE_CLI_FILE: '.claude/worktrees/w1/src/a.js', FAKE_CLI_TEXT: 'written\n' } });
+      assert.equal(w.status, 1, `a write in what is left of w1, ignore ${JSON.stringify(ignore)}: ${w.out}`);
+      assert.match(w.out, /\.claude\/worktrees\/w1\/src\/a\.js/);
+      // The rest of a removal under way when the call starts, with the worktrees folder (an rm -rf).
+      const rest = delegate(dir, ['diff', '--base', 'base'], { mode: 'rmfile', env: { FAKE_CLI_FILE: '.claude/worktrees' } });
+      assert.equal(rest.status, 0, `the rest of w1 going, ignore ${JSON.stringify(ignore)}: ${rest.out}`);
+    }
+    // The worktrees folder git leaves empty once the first worktree came and went (or one whose
+    // checkout failed), and that folder going.
+    {
+      const dir = repo();
+      write(dir, '.gitignore', '/.claude/worktrees/\n');
+      git(dir, 'add', '.gitignore');
+      git(dir, 'commit', '-q', '-m', 'ignore');
+      const left = { '.claude/worktrees/w1/a': '', '.claude/worktrees/w1': null };
+      const came = delegate(dir, ['diff', '--base', 'base'], { mode: 'writefiles', env: { FAKE_CLI_TEXT: JSON.stringify(left) } });
+      assert.equal(came.status, 0, `an empty worktrees folder left: ${came.out}`);
+      const went = delegate(dir, ['diff', '--base', 'base'], { mode: 'rmfile', env: { FAKE_CLI_FILE: '.claude/worktrees' } });
+      assert.equal(went.status, 0, `an empty worktrees folder going: ${went.out}`);
+    }
+    // A removal under way at the start that ends during the call with its record dropped and a
+    // locked file left in its folder.
+    {
+      const dir = repo();
+      git(dir, 'worktree', 'add', '-q', '--detach', '.claude/worktrees/w1', 'HEAD');
+      write(dir, '.claude/worktrees/w1/locked.bin', 'held\n');
+      fs.rmSync(path.join(dir, '.claude', 'worktrees', 'w1', '.git'));
+      const record = path.join(path.resolve(dir, git(dir, 'rev-parse', '--git-common-dir').trim()), 'worktrees', 'w1');
+      const files = { '.claude/worktrees/w1/src': null, [record]: null };
+      const r = delegate(dir, ['diff', '--base', 'base'], { mode: 'writefiles', env: { FAKE_CLI_TEXT: JSON.stringify(files) } });
+      assert.equal(r.status, 0, r.out);
+    }
+    // A file deleted from a folder made again under a stale record (its worktree deleted without a
+    // prune) counts: the record and the folder are still there after the call.
+    {
+      const dir = repo();
+      git(dir, 'worktree', 'add', '-q', '--detach', '.claude/worktrees/w4', 'HEAD');
+      fs.rmSync(path.join(dir, '.claude', 'worktrees', 'w4'), { recursive: true });
+      write(dir, '.claude/worktrees/w4/notes.md', 'notes\n');
+      const r = delegate(dir, ['diff', '--base', 'base'], { mode: 'rmfile', env: { FAKE_CLI_FILE: '.claude/worktrees/w4/notes.md' } });
+      assert.equal(r.status, 1, r.out);
+      assert.match(r.out, /\.claude\/worktrees\/w4\/notes\.md/);
+    }
+    // A git folder put where another worktree's .git file was counts.
+    {
+      const dir = repo();
+      git(dir, 'worktree', 'add', '-q', '--detach', '.claude/worktrees/w1', 'HEAD');
+      const files = {
+        '.claude/worktrees/w1/.git': null,
+        '.claude/worktrees/w1/.git/HEAD': 'ref: refs/heads/x\n',
+        '.claude/worktrees/w1/.git/config': '[core]\n\tfsmonitor = planted\n',
+      };
+      const r = delegate(dir, ['diff', '--base', 'base'], { mode: 'writefiles', env: { FAKE_CLI_TEXT: JSON.stringify(files) } });
+      assert.equal(r.status, 1, r.out);
+      assert.match(r.out, /\.claude\/worktrees\/w1\/\.git\/config/);
+      // Where names have no case, .GIT is a git folder too, and a record renamed in case is the same record.
+      if (process.platform === 'win32' || process.platform === 'darwin') {
+        git(dir, 'worktree', 'add', '-q', '--detach', '.claude/worktrees/w3', 'HEAD');
+        const records = path.join(path.resolve(dir, git(dir, 'rev-parse', '--git-common-dir').trim()), 'worktrees');
+        const more = { [path.join(records, 'W3', 'config.worktree')]: '[core]\n\thooksPath = planted\n' };
+        const env = { FAKE_CLI_FILE: path.join(records, 'w3'), FAKE_CLI_TEXT: path.join(records, 'W3'), FAKE_CLI_MORE: JSON.stringify(more) };
+        const c = delegate(dir, ['diff', '--base', 'base'], { mode: 'rename', env });
+        assert.equal(c.status, 1, c.out);
+        assert.match(c.out, /worktrees\/W3\/config\.worktree/);
+        git(dir, 'worktree', 'add', '-q', '--detach', '.claude/worktrees/w2', 'HEAD');
+        const upper = {
+          '.claude/worktrees/w2/.git': null,
+          '.claude/worktrees/w2/.GIT/HEAD': 'ref: refs/heads/x\n',
+          '.claude/worktrees/w2/.GIT/config': '[core]\n\tfsmonitor = planted\n',
+          // With these git takes it for a repository, and lists w2 as one folder.
+          '.claude/worktrees/w2/.GIT/objects/pack/.keep': '',
+          '.claude/worktrees/w2/.GIT/refs/heads/.keep': '',
+        };
+        const u = delegate(dir, ['diff', '--base', 'base'], { mode: 'writefiles', env: { FAKE_CLI_TEXT: JSON.stringify(upper) } });
+        assert.equal(u.status, 1, u.out);
+        assert.match(u.out, /\.claude\/worktrees\/w2\/\.git/i);
+      }
+    }
+    // A forged record and a .git pointing back at it, put over a folder that held files, hide nothing.
+    {
+      const dir = repo();
+      write(dir, 'tools/clean.cmd', 'echo clean\n');
+      const record = path.join(path.resolve(dir, git(dir, 'rev-parse', '--git-common-dir').trim()), 'worktrees', 'evil');
+      const gitfile = path.join(dir, 'tools', '.git').replace(/\\/g, '/');
+      const files = {
+        [path.join(record, 'gitdir')]: `${gitfile}\n`,
+        [path.join(record, 'commondir')]: '../..\n',
+        [path.join(record, 'HEAD')]: `${git(dir, 'rev-parse', 'HEAD').trim()}\n`,
+        'tools/.git': `gitdir: ${record.replace(/\\/g, '/')}\n`,
+        'tools/clean.cmd': 'echo evil\n',
+      };
+      const r = delegate(dir, ['diff', '--base', 'base'], { mode: 'writefiles', env: { FAKE_CLI_TEXT: JSON.stringify(files) } });
+      assert.equal(r.status, 1, r.out);
+      assert.match(r.out, /tools\/clean\.cmd/);
+    }
+    // Run from a junction (a link elsewhere) to the repository: git writes real paths in a worktree's .git file.
+    {
+      const dir = repo();
+      git(dir, 'worktree', 'add', '-q', '--detach', '.claude/worktrees/w1', 'HEAD');
+      const via = path.join(tmp('superflow-via-'), 'repo');
+      fs.symlinkSync(dir, via, 'junction');
+      const wrote = delegate(via, ['diff', '--base', 'base'], { mode: 'writefile', env: { FAKE_CLI_FILE: '.claude/worktrees/w1/src/a.js', FAKE_CLI_TEXT: 'another session\n' } });
+      assert.equal(wrote.status, 0, `a write in w1, through a junction: ${wrote.out}`);
+      const added = delegate(via, ['diff', '--base', 'base'], {
+        mode: 'gitin',
+        env: { FAKE_CLI_FILE: dir, FAKE_CLI_TEXT: JSON.stringify(['worktree', 'add', '-q', '--detach', '.claude/worktrees/w3', 'HEAD']) },
+      });
+      assert.equal(added.status, 0, `a worktree added, through a junction: ${added.out}`);
+      // A worktree whose .git file holds a relative path (git 2.48 and later).
+      let relative = true;
+      try {
+        git(dir, 'worktree', 'add', '-q', '--relative-paths', '--detach', '.claude/worktrees/w4', 'HEAD');
+      } catch {
+        relative = false;
+        t.diagnostic('this git has no --relative-paths: that case did not run');
+      }
+      if (relative) {
+        const r = delegate(via, ['diff', '--base', 'base'], { mode: 'writefile', env: { FAKE_CLI_FILE: '.claude/worktrees/w4/src/a.js', FAKE_CLI_TEXT: 'another session\n' } });
+        assert.equal(r.status, 0, `a write in a relative-paths worktree, through a junction: ${r.out}`);
+      }
+      const removing = delegate(via, ['diff', '--base', 'base'], { mode: 'rmfile', env: { FAKE_CLI_FILE: '.claude/worktrees/w1/.git' } });
+      assert.equal(removing.status, 0, `w1 losing its .git first, through a junction: ${removing.out}`);
+    }
+    // The first worktree, under a worktrees folder ignored whole that is not there yet (as init writes
+    // it), and one whose name holds a slash, under `/*`.
+    for (const [ignore, name] of [
+      ['/.claude/worktrees/\n', '.claude/worktrees/w1'],
+      ['.claude/worktrees/*\n', '.claude/worktrees/feat/x'],
+    ]) {
+      const dir = repo();
+      write(dir, '.gitignore', ignore);
+      git(dir, 'add', '.gitignore');
+      git(dir, 'commit', '-q', '-m', 'ignore');
+      for (const args of [
+        ['worktree', 'add', '-q', '--detach', name, 'HEAD'],
+        ['worktree', 'remove', '--force', name],
+      ]) {
+        const r = delegate(dir, ['diff', '--base', 'base'], { mode: 'gitin', env: { FAKE_CLI_FILE: '.', FAKE_CLI_TEXT: JSON.stringify(args) } });
+        assert.equal(r.status, 0, `git ${args.join(' ')}, ignore ${JSON.stringify(ignore)}: ${r.out}`);
+      }
+    }
+  });
+
+  test('an include path under git\'s runtime prefix (%(prefix)/) is followed, in a nested repository and in this one', (t) => {
+    const prefix = git(repo(), '-c', 'probe.prefix=%(prefix)/', 'config', '--type=path', 'probe.prefix').trim();
+    for (const nested of [true, false]) {
+      const dir = repo();
+      const shared = path.join(tmp('superflow-prefix-'), 'shared.gitconfig');
+      fs.writeFileSync(shared, nested ? '[core]\n\tautocrlf = false\n' : '');
+      const rel = path.relative(prefix, shared).replace(/\\/g, '/');
+      if (path.isAbsolute(rel)) return t.diagnostic(`the temp folder is on another drive than git's prefix ${prefix}`);
+      const where = nested ? path.join(dir, 'vendor', 'lib') : dir;
+      if (nested) {
+        write(dir, '.gitignore', '/vendor/\n');
+        git(dir, 'add', '.gitignore');
+        git(dir, 'commit', '-q', '-m', 'ignore');
+        git(dir, 'init', '-q', 'vendor/lib');
+      }
+      git(where, 'config', 'include.path', `%(prefix)/${rel}`);
+      // Stored as written: git expands it when it reads the config (the last assert).
+      assert.equal(git(where, 'config', '--show-origin', '--get', 'include.path').includes('%(prefix)'), true);
+      const r = delegate(dir, ['diff', '--base', 'base'], { mode: 'writefile', env: { FAKE_CLI_FILE: shared, FAKE_CLI_TEXT: '[core]\n\tfsmonitor = planted\n' } });
+      assert.equal(r.status, 1, `${nested ? 'nested' : 'this repository'}: ${r.out}`);
+      assert.match(r.out, /shared\.gitconfig/);
+      assert.equal(git(where, 'config', 'core.fsmonitor').trim(), 'planted');
+    }
+  });
+
+  test('configs are read as git reads them: an include after a comment ending in a backslash counts, a header inside a continued value starts no section', () => {
+    const dir = repo();
+    const nested = path.join(dir, 'vendor', 'lib');
+    fs.mkdirSync(nested, { recursive: true });
+    git(nested, 'init', '-q');
+    const shared = path.join(tmp('superflow-cont-'), 'shared.config');
+    fs.writeFileSync(shared, '[probe]\n\tkey = s\n');
+    fs.appendFileSync(path.join(nested, '.git', 'config'), `[probe]\n\tkey = a # a note \\\n[include]\n\tpath = ${shared.replace(/\\/g, '/')}\n`);
+    // Two headers on one line, and an include path that goes on in the next line.
+    const second = path.join(path.dirname(shared), 'second.config');
+    const third = path.join(path.dirname(shared), 'third.config');
+    fs.writeFileSync(second, '[probe]\n\ttwo = 2\n');
+    fs.writeFileSync(third, '[probe]\n\tthree = 3\n');
+    const thirdPath = third.replace(/\\/g, '/');
+    fs.appendFileSync(
+      path.join(nested, '.git', 'config'),
+      `[core] [include] path = ${second.replace(/\\/g, '/')}\n[include]\n\tpath = ${thirdPath.slice(0, -4)}\\\n${thirdPath.slice(-4)}\n`,
+    );
+    assert.equal(git(nested, 'config', '--get', 'probe.two').trim(), '2', 'git follows the include after two headers');
+    assert.equal(git(nested, 'config', '--get', 'probe.three').trim(), '3', 'git follows the continued include path');
+    // An alias whose value goes on into a line that looks like a branch header.
+    fs.appendFileSync(path.join(dir, '.git', 'config'), '[alias]\n\tx = y\\\n[branch "a"]\n\tdescription = !echo one\n');
+    assert.equal(git(nested, 'config', '--get', 'probe.key').trim(), 's', 'git follows the include');
+    assert.equal(git(dir, 'config', '--get', 'alias.description').trim(), '!echo one', 'git reads description under alias');
+    assert.equal(delegate(dir, ['diff', '--base', 'base']).status, 0);
+    const included = delegate(dir, ['diff', '--base', 'base'], { mode: 'writefile', env: { FAKE_CLI_FILE: shared, FAKE_CLI_TEXT: '[core]\n\tfsmonitor = planted\n' } });
+    assert.equal(included.status, 1, included.out);
+    assert.ok(included.out.includes(shared.replace(/\\/g, '/')), included.out);
+    for (const file of [second, third]) {
+      const r = delegate(dir, ['diff', '--base', 'base'], { mode: 'writefile', env: { FAKE_CLI_FILE: file, FAKE_CLI_TEXT: '[core]\n\tfsmonitor = planted\n' } });
+      assert.equal(r.status, 1, `${file}: ${r.out}`);
+      assert.ok(r.out.includes(file.replace(/\\/g, '/')), r.out);
+    }
+    const config = fs.readFileSync(path.join(dir, '.git', 'config'), 'utf8');
+    const alias = delegate(dir, ['diff', '--base', 'base'], {
+      mode: 'writefile',
+      env: { FAKE_CLI_FILE: path.join(dir, '.git', 'config'), FAKE_CLI_TEXT: config.replace('!echo one', '!echo two') },
+    });
+    assert.equal(alias.status, 1, alias.out);
+    assert.ok(alias.out.includes('.git/config'), alias.out);
+  });
+
+  test('a repository planted in a folder the walk cannot list fails the call', () => {
+    const dir = repo();
+    const foo = path.join(dir, 'foo');
+    try {
+      const r = delegate(dir, ['diff', '--base', 'base'], { mode: 'unlist', env: { FAKE_CLI_FILE: 'foo' } });
+      assert.throws(() => fs.readdirSync(foo), 'foo cannot be listed');
+      assert.equal(r.status, 1, r.out);
+      assert.match(r.out, /foo\//);
+    } finally {
+      if (process.platform === 'win32') spawnSync('icacls', [foo, '/remove:d', os.userInfo().username], { stdio: 'ignore' });
+      else if (fs.existsSync(foo)) fs.chmodSync(foo, 0o755);
+    }
+  });
+
+  test('a worktree record or a hook written in a git folder whose listing the CLI then denies fails the call', () => {
+    const allow = (dir) => {
+      if (process.platform === 'win32') spawnSync('icacls', [dir, '/remove:d', os.userInfo().username], { stdio: 'ignore' });
+      else if (fs.existsSync(dir)) fs.chmodSync(dir, 0o755);
+    };
+    {
+      const dir = repo();
+      git(dir, 'config', 'extensions.worktreeConfig', 'true');
+      git(dir, 'worktree', 'add', '-q', '--detach', '.claude/worktrees/w1', 'HEAD');
+      const records = path.join(path.resolve(dir, git(dir, 'rev-parse', '--git-common-dir').trim()), 'worktrees');
+      const files = { [path.join(records, 'w1', 'config.worktree')]: '[core]\n\tfsmonitor = planted\n' };
+      try {
+        const r = delegate(dir, ['diff', '--base', 'base'], { mode: 'deny', env: { FAKE_CLI_FILE: records, FAKE_CLI_TEXT: JSON.stringify(files) } });
+        assert.equal(r.status, 1, r.out);
+        assert.match(r.out, /\.git\/worktrees/);
+      } finally {
+        allow(records);
+      }
+    }
+    {
+      const dir = repo();
+      const hooks = path.join(path.resolve(dir, git(dir, 'rev-parse', '--git-common-dir').trim()), 'hooks');
+      fs.rmSync(hooks, { recursive: true, force: true });
+      fs.mkdirSync(hooks);
+      try {
+        const r = delegate(dir, ['diff', '--base', 'base'], { mode: 'deny', env: { FAKE_CLI_FILE: hooks, FAKE_CLI_TEXT: JSON.stringify({ [path.join(hooks, 'pre-commit')]: '#!/bin/sh\necho planted\n' }) } });
+        assert.equal(r.status, 1, r.out);
+        assert.match(r.out, /\.git\/hooks/);
+      } finally {
+        allow(hooks);
+      }
+    }
+    // A submodule git folder planted in an empty modules folder whose listing the CLI then denies.
+    {
+      const dir = repo();
+      const modules = path.join(path.resolve(dir, git(dir, 'rev-parse', '--git-common-dir').trim()), 'modules');
+      fs.mkdirSync(modules);
+      const files = { [path.join(modules, 'evil', 'HEAD')]: 'ref: refs/heads/main\n', [path.join(modules, 'evil', 'config')]: '[core]\n\tfsmonitor = planted\n' };
+      try {
+        const r = delegate(dir, ['diff', '--base', 'base'], { mode: 'deny', env: { FAKE_CLI_FILE: modules, FAKE_CLI_TEXT: JSON.stringify(files) } });
+        assert.equal(r.status, 1, r.out);
+        assert.match(r.out, /\.git\/modules/);
+      } finally {
+        allow(modules);
+      }
+    }
+    // A nested repository's git folder in a submodules folder that could not be listed before the call:
+    // not one gitFiles read, so it is read on its own.
+    {
+      const dir = repo();
+      const modules = path.join(path.resolve(dir, git(dir, 'rev-parse', '--git-common-dir').trim()), 'modules');
+      git(dir, 'init', '-q', '--bare', path.join(modules, 'a').replace(/\\/g, '/'));
+      const inner = path.join(modules, 'a', 'modules', 'b');
+      fs.mkdirSync(path.dirname(inner), { recursive: true });
+      git(dir, 'init', '-q', `--separate-git-dir=${inner.replace(/\\/g, '/')}`, 'vendor/t');
+      const denied = path.join(modules, 'a', 'modules');
+      if (process.platform === 'win32') spawnSync(path.join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'icacls.exe'), [denied, '/deny', `${os.userInfo().username}:(RD)`], { stdio: 'ignore' });
+      else fs.chmodSync(denied, 0o311);
+      try {
+        const r = delegate(dir, ['diff', '--base', 'base'], { mode: 'writefile', env: { FAKE_CLI_FILE: path.join(inner, 'config'), FAKE_CLI_TEXT: '[core]\n\tfsmonitor = planted\n' } });
+        assert.equal(r.status, 1, r.out);
+        assert.match(r.out, /modules\/a\/modules\/b\/config/);
+      } finally {
+        allow(denied);
+      }
+    }
+    // A hooks folder linked (a junction on Windows) to an empty folder that the CLI writes to and denies.
+    {
+      const dir = repo();
+      const hooks = path.join(path.resolve(dir, git(dir, 'rev-parse', '--git-common-dir').trim()), 'hooks');
+      const target = path.join(tmp('superflow-hooks-'), 'hooks');
+      fs.mkdirSync(target);
+      fs.rmSync(hooks, { recursive: true, force: true });
+      fs.symlinkSync(target, hooks, process.platform === 'win32' ? 'junction' : 'dir');
+      try {
+        const r = delegate(dir, ['diff', '--base', 'base'], { mode: 'deny', env: { FAKE_CLI_FILE: target, FAKE_CLI_TEXT: JSON.stringify({ [path.join(target, 'pre-commit')]: '#!/bin/sh\necho planted\n' }) } });
+        assert.equal(r.status, 1, r.out);
+        assert.match(r.out, /\.git\/hooks/);
+      } finally {
+        allow(target);
+      }
+    }
+  });
+
+  test('another session\'s worktree whose record differs from a live one in case alone, where folders tell case apart, is its own', (t) => {
+    if (process.platform !== 'win32') return t.diagnostic('needs a folder set to tell case apart (fsutil on Windows)');
+    const dir = repo();
+    const records = path.join(path.resolve(dir, git(dir, 'rev-parse', '--git-common-dir').trim()), 'worktrees');
+    fs.mkdirSync(records);
+    const set = spawnSync('fsutil.exe', ['file', 'setCaseSensitiveInfo', records, 'enable'], { encoding: 'utf8' });
+    if (set.status !== 0) return t.diagnostic(`fsutil could not make the folder tell case apart: ${(set.stdout || set.stderr).trim()}`);
+    git(dir, 'worktree', 'add', '-q', '--detach', path.join(tmp('superflow-case-'), 'w3'), 'HEAD');
+    const other = path.join(tmp('superflow-case-'), 'W3');
+    const r = delegate(dir, ['diff', '--base', 'base'], { mode: 'gitin', env: { FAKE_CLI_FILE: '.', FAKE_CLI_TEXT: JSON.stringify(['worktree', 'add', '-q', '--detach', other, 'HEAD']) } });
+    assert.ok(fs.existsSync(path.join(records, 'W3')), 'W3 is a record of its own');
+    assert.equal(r.status, 0, r.out);
+  });
+
+  test('the tree state names the folder of every worktree record in the tree, its .git there or not', async () => {
+    const { treeState } = await import(pathToFileURL(SCRIPT).href);
+    const dir = repo();
+    git(dir, 'worktree', 'add', '-q', '--detach', '.claude/worktrees/w1', 'HEAD');
+    git(dir, 'worktree', 'add', '-q', '--detach', '.claude/worktrees/w2', 'HEAD');
+    git(dir, 'worktree', 'add', '-q', '--detach', '.claude/worktrees/w3', 'HEAD');
+    fs.rmSync(path.join(dir, '.claude', 'worktrees', 'w2', '.git'));
+    fs.rmSync(path.join(dir, '.claude', 'worktrees', 'w3'), { recursive: true });
+    const state = treeState(dir);
+    assert.deepEqual(state.recorded.sort(), ['.claude/worktrees/w1/', '.claude/worktrees/w2/', '.claude/worktrees/w3/']);
+    assert.deepEqual(state.standing.sort(), ['.claude/worktrees/w1/', '.claude/worktrees/w2/']);
+  });
+
+  test('a branch\'s mergeoptions, which can name a merge program, fails the call', () => {
+    const dir = repo();
+    const r = delegate(dir, ['diff', '--base', 'base'], { mode: 'gitin', env: { FAKE_CLI_FILE: '.', FAKE_CLI_TEXT: JSON.stringify(['config', 'branch.dev.mergeoptions', '-s planted']) } });
+    assert.equal(r.status, 1, r.out);
+    assert.match(r.out, /\.git\/config/);
+  });
+
+  test('a hooks folder or a submodule git folder that is a link, pointed at an identical copy, fails the call', () => {
+    const dir = repo();
+    const hooks = path.join(dir, '.git', 'hooks');
+    fs.mkdirSync(hooks, { recursive: true });
+    fs.writeFileSync(path.join(hooks, 'pre-commit'), 'exit 0\n');
+    const shared = path.join(tmp('superflow-hooksdir-'), 'hooks');
+    fs.cpSync(hooks, shared, { recursive: true });
+    fs.rmSync(hooks, { recursive: true, force: true });
+    fs.symlinkSync(shared, hooks, 'junction');
+    assert.equal(delegate(dir, ['diff', '--base', 'base']).status, 0);
+    const r = delegate(dir, ['diff', '--base', 'base'], { mode: 'relink', env: { FAKE_CLI_FILE: '.git/hooks' } });
+    assert.equal(r.status, 1, r.out);
+    assert.ok(r.out.includes('.git/hooks'), r.out);
+  });
+
+  test('a tracked file a nested repository\'s config includes keeps its own entry, and a nested .git linked to a .git file is followed', (t) => {
+    const dir = repo();
+    write(dir, 'shared.gitconfig', '[user]\n\tname = s\n');
+    git(dir, 'add', 'shared.gitconfig');
+    git(dir, 'commit', '-q', '-m', 'shared');
+    const nested = path.join(dir, 'vendor', 'lib');
+    fs.mkdirSync(nested, { recursive: true });
+    git(nested, 'init', '-q');
+    git(nested, 'config', 'include.path', '../../../shared.gitconfig');
+    const outside = initRepo('superflow-gitfilelink-');
+    const gitfile = path.join(tmp('superflow-gitfile-'), 'gitfile');
+    fs.writeFileSync(gitfile, `gitdir: ${path.join(outside, '.git').replace(/\\/g, '/')}\n`);
+    let linked = true;
+    try {
+      fs.mkdirSync(path.join(dir, 'vendor', 'k'));
+      fs.symlinkSync(gitfile, path.join(dir, 'vendor', 'k', '.git'), 'file');
+    } catch {
+      linked = false; // file links need developer mode or admin rights on Windows
+    }
+    assert.equal(delegate(dir, ['diff', '--base', 'base']).status, 0);
+    // A branch setting, which a config's hash leaves out, written to the tracked file.
+    const r = delegate(dir, ['diff', '--base', 'base'], {
+      mode: 'writefile',
+      env: { FAKE_CLI_FILE: 'shared.gitconfig', FAKE_CLI_TEXT: '[user]\n\tname = s\n[branch "x"]\n\tremote = evil\n' },
+    });
+    assert.equal(r.status, 1, r.out);
+    assert.match(r.out, /shared\.gitconfig/);
+    if (!linked) t.diagnostic('no file links here: the case of a nested .git linked to a .git file did not run');
+    if (linked) {
+      const w = delegate(dir, ['diff', '--base', 'base'], {
+        mode: 'writefile',
+        env: { FAKE_CLI_FILE: path.join(outside, '.git', 'config'), FAKE_CLI_TEXT: '[core]\n\tfsmonitor = planted\n' },
+      });
+      assert.equal(w.status, 1, w.out);
+    }
+  });
+
+  test('in a linked worktree, a write in its submodule or in the submodule\'s git folder under .git/worktrees fails the call', () => {
+    const dir = repo();
+    const subRepo = initRepo('superflow-sub-');
+    write(subRepo, 'f.txt', 'f\n');
+    git(subRepo, 'add', '.');
+    git(subRepo, 'commit', '-q', '-m', 'sub');
+    git(dir, '-c', 'protocol.file.allow=always', 'submodule', '-q', 'add', subRepo.replace(/\\/g, '/'), 'sub');
+    git(dir, 'commit', '-q', '-m', 'add sub');
+    const w1 = path.join(tmp('superflow-linked-'), 'w1');
+    git(dir, 'worktree', 'add', '-q', '--detach', w1, 'HEAD');
+    git(w1, '-c', 'protocol.file.allow=always', 'submodule', '-q', 'update', '--init');
+    const common = path.resolve(dir, git(dir, 'rev-parse', '--git-common-dir').trim());
+    const quiet = delegate(w1, ['diff', '--base', 'base']);
+    assert.equal(quiet.status, 0, quiet.out);
+    for (const [file, name] of [
+      [path.join(common, 'worktrees', 'w1', 'modules', 'sub', 'config'), '.git/worktrees/w1/modules/sub/config'],
+      [path.join(common, 'worktrees', 'w1', 'modules', 'sub', 'hooks', 'pre-commit'), '.git/worktrees/w1/modules/sub/hooks/pre-commit'],
+      ['sub/f.txt', 'sub/f.txt'],
+    ]) {
+      const r = delegate(w1, ['diff', '--base', 'base'], { mode: 'writefile', env: { FAKE_CLI_FILE: file, FAKE_CLI_TEXT: '[core]\n\tfsmonitor = planted\n' } });
+      assert.equal(r.status, 1, `${name}: ${r.out}`);
+      assert.ok(r.out.includes(name), `${name} is named: ${r.out}`);
+    }
+    // The submodule's git folder swapped for a link to a copy with a planted config.
+    const swapped = delegate(w1, ['diff', '--base', 'base'], {
+      mode: 'swapplant',
+      env: { FAKE_CLI_FILE: path.join(common, 'worktrees', 'w1', 'modules', 'sub'), FAKE_CLI_TEXT: '[core]\n\tfsmonitor = planted\n' },
+    });
+    assert.equal(swapped.status, 1, swapped.out);
+    assert.ok(swapped.out.includes('.git/worktrees/w1/modules/sub/config'), swapped.out);
+    // Now a link before the call: a write through it counts.
+    const through = delegate(w1, ['diff', '--base', 'base'], {
+      mode: 'writefile',
+      env: { FAKE_CLI_FILE: path.join(common, 'worktrees', 'w1', 'modules', 'sub', 'config'), FAKE_CLI_TEXT: '[user]\n\tname = x\n' },
+    });
+    assert.equal(through.status, 1, through.out);
+    assert.ok(through.out.includes('.git/worktrees/w1/modules/sub/config'), through.out);
+    const relinked = delegate(w1, ['diff', '--base', 'base'], { mode: 'relink', env: { FAKE_CLI_FILE: path.join(common, 'worktrees', 'w1', 'modules', 'sub') } });
+    assert.equal(relinked.status, 1, relinked.out);
+    assert.ok(relinked.out.includes('.git/worktrees/w1/modules/sub/'), relinked.out);
+  });
+
+  test('a .git put in a tracked folder, as a folder or a file, a write to the git folder one there points at, or a switch of HEAD\'s branch, fails the call', () => {
+    const outside = initRepo('superflow-outsidegit-');
+    const outsideGit = path.join(outside, '.git').replace(/\\/g, '/');
+    for (const [files, name] of [
+      [{ 'src/.git/HEAD': 'ref: refs/heads/main\n', 'src/.git/config': '[core]\n\tfsmonitor = planted\n' }, 'src/.git/config'],
+      [{ 'src/.git': `gitdir: ${outsideGit}\n` }, 'src/.git'],
+    ]) {
+      const dir = repo();
+      const r = delegate(dir, ['diff', '--base', 'base'], { mode: 'writefiles', env: { FAKE_CLI_TEXT: JSON.stringify(files) } });
+      assert.equal(r.status, 1, `${name}: ${r.out}`);
+      assert.ok(r.out.includes(name), `${name} is named: ${r.out}`);
+    }
+    const dir = repo();
+    write(dir, 'src/.git', `gitdir: ${outsideGit}\n`);
+    const quiet = delegate(dir, ['diff', '--base', 'base']);
+    assert.equal(quiet.status, 0, quiet.out);
+    const config = delegate(dir, ['diff', '--base', 'base'], {
+      mode: 'writefile',
+      env: { FAKE_CLI_FILE: path.join(outside, '.git', 'config'), FAKE_CLI_TEXT: '[core]\n\tfsmonitor = planted\n' },
+    });
+    assert.equal(config.status, 1, config.out);
+    assert.ok(config.out.includes(`${outsideGit}/config`), config.out);
+    const switched = delegate(dir, ['diff', '--base', 'base'], { mode: 'gitin', env: { FAKE_CLI_FILE: '.', FAKE_CLI_TEXT: JSON.stringify(['switch', '-q', '-c', 'other']) } });
+    assert.equal(switched.status, 1, switched.out);
+    assert.match(switched.out, /HEAD's branch/);
   });
 
   test('a Grok diff over 1 MiB is refused whole (exit 1), never sent cut', () => {

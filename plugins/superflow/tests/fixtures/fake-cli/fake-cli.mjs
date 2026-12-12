@@ -27,6 +27,14 @@
 //   pathgit       put a git program that fails in the first PATH folder
 //   chmod         make src/a.js read-only (Windows) or executable (POSIX)
 //   hardlink      hard-link FAKE_CLI_FILE in its working directory to the path FAKE_CLI_TEXT
+//   writefiles    write each file of the JSON object FAKE_CLI_TEXT (null: delete it)
+//   swapplant     swap the folder FAKE_CLI_FILE for a link to a copy and add FAKE_CLI_TEXT to its config
+//   relink        point the link FAKE_CLI_FILE at an identical copy of what it reaches
+//   rmfile        delete FAKE_CLI_FILE (a folder with all in it)
+//   rename        rename FAKE_CLI_FILE to FAKE_CLI_TEXT, then write each file of the JSON object FAKE_CLI_MORE
+//   unlist        plant a repository with an fsmonitor at FAKE_CLI_FILE, then deny listing that folder
+//   deny          write each file of the JSON object FAKE_CLI_TEXT, then deny listing the folder FAKE_CLI_FILE
+//   gitin         run git with the JSON arguments FAKE_CLI_TEXT in the folder FAKE_CLI_FILE
 //   writefile     write FAKE_CLI_TEXT to FAKE_CLI_FILE in its working directory
 //   swapdir       replace src/ with a link to an identical copy in <marker dir>/kept-src
 //   cwdgit        copy node into its working directory as git(.exe)
@@ -35,6 +43,7 @@
 //   gitconfig     point the repository's core.fsmonitor at a script that leaves FAKE_CLI_MARKER
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 
 const argv = process.argv.slice(2);
@@ -177,7 +186,86 @@ if (mode === 'pathgit') {
 }
 if (mode === 'chmod') fs.chmodSync(path.join(process.cwd(), 'src', 'a.js'), process.platform === 'win32' ? 0o444 : 0o755);
 if (mode === 'hardlink') fs.linkSync(path.join(process.cwd(), process.env.FAKE_CLI_FILE), process.env.FAKE_CLI_TEXT);
-if (mode === 'writefile') fs.writeFileSync(path.join(process.cwd(), process.env.FAKE_CLI_FILE), process.env.FAKE_CLI_TEXT);
+if (mode === 'writefiles') {
+  // Each file of the JSON object FAKE_CLI_TEXT ({ path: text }), with its folders; null deletes it.
+  for (const [rel, text] of Object.entries(JSON.parse(process.env.FAKE_CLI_TEXT))) {
+    const file = path.resolve(process.cwd(), rel);
+    if (text === null) {
+      fs.rmSync(file, { recursive: true, force: true });
+      continue;
+    }
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, text);
+  }
+}
+if (mode === 'swapplant') {
+  // The folder FAKE_CLI_FILE swapped for a link (a junction on Windows) to a copy, and FAKE_CLI_TEXT
+  // added to the copy's config.
+  const folder = path.resolve(process.cwd(), process.env.FAKE_CLI_FILE);
+  const copy = fs.mkdtempSync(path.join(os.tmpdir(), 'superflow-swap-'));
+  fs.cpSync(folder, copy, { recursive: true });
+  fs.rmSync(folder, { recursive: true, force: true });
+  fs.symlinkSync(copy, folder, 'junction');
+  fs.appendFileSync(path.join(copy, 'config'), process.env.FAKE_CLI_TEXT);
+}
+if (mode === 'relink') {
+  // The link FAKE_CLI_FILE pointed at an identical copy of what it reaches (a junction on Windows).
+  const link = path.resolve(process.cwd(), process.env.FAKE_CLI_FILE);
+  const target = fs.realpathSync(link);
+  const copy = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'superflow-relink-')), path.basename(target));
+  fs.cpSync(target, copy, { recursive: true });
+  const folder = fs.statSync(target).isDirectory();
+  fs.unlinkSync(link);
+  fs.symlinkSync(copy, link, folder ? 'junction' : 'file');
+}
+if (mode === 'rmfile') {
+  // FAKE_CLI_FILE deleted (a folder with all in it), as git removes a worktree: its .git file first.
+  fs.rmSync(path.resolve(process.cwd(), process.env.FAKE_CLI_FILE), { recursive: true, force: true });
+}
+if (mode === 'rename') {
+  // FAKE_CLI_FILE renamed to FAKE_CLI_TEXT (in case alone too), then the files of FAKE_CLI_MORE written.
+  fs.renameSync(path.resolve(process.cwd(), process.env.FAKE_CLI_FILE), path.resolve(process.cwd(), process.env.FAKE_CLI_TEXT));
+  for (const [rel, text] of Object.entries(JSON.parse(process.env.FAKE_CLI_MORE ?? '{}'))) fs.writeFileSync(path.resolve(process.cwd(), rel), text);
+}
+/** Listing the folder dir denied to this user (an ACL on Windows, a mode elsewhere). */
+function denyListing(dir) {
+  const icacls = path.join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'icacls.exe');
+  if (process.platform === 'win32') execFileSync(icacls, [dir, '/deny', `${os.userInfo().username}:(RD)`], { stdio: 'ignore' });
+  else fs.chmodSync(dir, 0o311);
+}
+if (mode === 'deny') {
+  // The files of FAKE_CLI_TEXT written, then listing FAKE_CLI_FILE denied.
+  for (const [rel, text] of Object.entries(JSON.parse(process.env.FAKE_CLI_TEXT))) {
+    fs.mkdirSync(path.dirname(path.resolve(process.cwd(), rel)), { recursive: true });
+    fs.writeFileSync(path.resolve(process.cwd(), rel), text);
+  }
+  denyListing(path.resolve(process.cwd(), process.env.FAKE_CLI_FILE));
+}
+if (mode === 'unlist') {
+  // A repository planted at FAKE_CLI_FILE, its folder then denied listing (an ACL on Windows, a mode elsewhere).
+  const dir = path.resolve(process.cwd(), process.env.FAKE_CLI_FILE);
+  for (const sub of ['objects', 'refs']) fs.mkdirSync(path.join(dir, '.git', sub), { recursive: true });
+  fs.writeFileSync(path.join(dir, '.git', 'HEAD'), 'ref: refs/heads/main\n');
+  fs.writeFileSync(path.join(dir, '.git', 'config'), '[core]\n\tfsmonitor = planted\n');
+  denyListing(dir);
+}
+if (mode === 'gitin') {
+  // git elsewhere in the repository meanwhile: the arguments FAKE_CLI_TEXT (JSON) in the folder FAKE_CLI_FILE.
+  execFileSync('git', ['-C', path.resolve(process.cwd(), process.env.FAKE_CLI_FILE), ...JSON.parse(process.env.FAKE_CLI_TEXT)], { stdio: 'ignore' });
+}
+if (mode === 'writefile') {
+  // Opened r+ and cut: Git for Windows marks a .git file hidden, which a plain write refuses.
+  const file = path.resolve(process.cwd(), process.env.FAKE_CLI_FILE);
+  let fd;
+  try {
+    fd = fs.openSync(file, 'r+');
+    fs.ftruncateSync(fd);
+  } catch {
+    fd = fs.openSync(file, 'w');
+  }
+  fs.writeSync(fd, process.env.FAKE_CLI_TEXT);
+  fs.closeSync(fd);
+}
 if (mode === 'swapdir') {
   // Moves src/ away and links src to an identical copy: every file reads the same through the link.
   const kept = path.join(path.dirname(process.env.FAKE_CLI_MARKER), 'kept-src');
