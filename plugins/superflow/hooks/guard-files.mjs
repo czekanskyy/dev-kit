@@ -219,7 +219,9 @@ export function evaluateFileTool(input, opts = {}) {
         exists = true;
       } catch (err) {
         exists = false;
-        if (err?.killed || err?.code === 'ETIMEDOUT') unsure = true;
+        // Only git's own exit code says the file is not there; a timeout, a kill or a spawn error
+        // (ENOENT, EACCES) says nothing.
+        if (typeof err?.status !== 'number') unsure = true;
       }
       if (exists) {
         out.push({

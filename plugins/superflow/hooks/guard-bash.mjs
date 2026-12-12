@@ -365,14 +365,29 @@ function evalGit(cmd, ctx, state, out) {
     deny('git with GIT_CONFIG_*, HOME or XDG_CONFIG_HOME in its environment refused in a night run: it can send a push or a git command past the night rules.');
   }
   if (!sub) return;
-  // git rm, git mv, git restore and a path checkout change the queue like rm, mv and cp do.
+  // git rm, git mv, git restore, a path checkout and an output file change the queue like rm, mv,
+  // cp and a redirect do.
   if (nightSession(ctx)) {
-    const night = (argv) => evalNightFiles({ argv, redirects: [], dialect: 'bash', fromXargs: cmd.fromXargs }, ctx, { ...state, cwd: gitCwd }, out);
-    if (sub === 'rm' || sub === 'mv') night([sub, ...args]);
-    if (sub === 'restore' || sub === 'checkout') {
-      const paths = gitWorktreePaths(sub, args, gitCwd);
-      if (paths.length || cmd.fromXargs) night(['rm', '-r', '--', ...paths]);
+    const night = (argv) => evalNightFiles({ argv, label: `git ${sub}`, redirects: [], dialect: 'bash', fromXargs: cmd.fromXargs }, ctx, { ...state, cwd: gitCwd }, out);
+    const pathCommand = ['rm', 'mv', 'restore', 'checkout'].includes(sub);
+    if (pathCommand && args.some((a) => a.startsWith('--pathspec-from-file') || a.startsWith(':'))) {
+      deny(`git ${sub} with pathspec magic or --pathspec-from-file refused in a night run: the guard cannot tell which files it writes. Name the paths plainly.`);
     }
+    if (sub === 'rm' || sub === 'mv') night([sub, ...args]);
+    // The main checkout holds the queue queue.mjs keeps; a task worktree's copy is never read.
+    const linked = linkedWorktreeBranch(gitCwd) !== null;
+    if (sub === 'restore' || sub === 'checkout') {
+      // In the main checkout, or from another commit, a path or a directory is rolled back with all it
+      // holds. In a task worktree, from the index, only a file changed since is, so there a path is
+      // read as a file (git restore . stays allowed).
+      const { paths, fromCommit } = gitWorktreePaths(sub, args, gitCwd);
+      if (paths.length || cmd.fromXargs) night(['rm', ...(fromCommit || !linked ? ['-r'] : []), '--', ...paths]);
+    }
+    if (!linked && rewritesCheckout(sub, args)) {
+      deny(`git ${sub} ${args.join(' ')} refused in the main checkout during a night run: it rewrites the whole checkout and throws away what queue.mjs wrote. Run it in the task worktree.`);
+    }
+    const outputs = gitOutputFiles(sub, args);
+    if (outputs.length) night(['tee', '--', ...outputs]);
   }
   if (args.includes('--no-verify')) deny(`git ${sub} --no-verify refused: hooks must run. Fix what the hook reports instead of skipping it.`);
   const abortLike = args.some((a) => ['--abort', '--quit', '--skip', '--continue', '--show-current-patch', '--edit-todo'].includes(a));
@@ -1738,9 +1753,10 @@ function nightFindWrites(argv) {
 }
 
 /**
- * The paths git restore or a path checkout writes in the work tree: every pathspec of restore
- * (unless it is --staged only), and for checkout the words after --, or before it the words that name
- * an existing path or a glob (a branch switch gives none).
+ * The paths git restore or a path checkout writes in the work tree, and whether they come from
+ * another commit: every pathspec of restore (unless it is --staged only), from a commit with
+ * --source; for checkout the words after --, or before it the words that name an existing path or a
+ * glob (a branch switch gives none), from a commit when another word before them names one.
  */
 function gitWorktreePaths(sub, args, gitCwd) {
   const dd = args.indexOf('--');
@@ -1750,37 +1766,81 @@ function gitWorktreePaths(sub, args, gitCwd) {
   const pos = [];
   let staged = false;
   let worktree = false;
+  let source = false;
   for (let i = 0; i < before.length; i++) {
     const a = before[i];
     if (valueOpts.includes(a)) {
+      if (sub === 'restore') source = true;
       i++;
       continue;
     }
+    if (sub === 'restore' && (a.startsWith('--source=') || /^-s./.test(a))) source = true;
     if (a === '--staged' || (/^-[a-zA-Z]+$/.test(a) && a.includes('S'))) staged = true;
     if (a === '--worktree' || (/^-[a-zA-Z]+$/.test(a) && a.includes('W'))) worktree = true;
     if (!a.startsWith('-')) pos.push(a);
   }
-  if (sub === 'restore') return staged && !worktree ? [] : [...pos, ...after];
-  return [...pos.filter((p) => /[*?[]/.test(p) || fs.existsSync(toAbsolute(p, gitCwd))), ...after];
+  if (sub === 'restore') return { paths: staged && !worktree ? [] : [...pos, ...after], fromCommit: source };
+  const isPath = (p) => /[*?[]/.test(p) || fs.existsSync(toAbsolute(p, gitCwd));
+  const paths = [...pos.filter(isPath), ...after];
+  return { paths, fromCommit: pos.some((p) => !isPath(p)) };
 }
 
-/** Shell brace lists expanded (a{b,c}d), at most 64 words however many lists there are. */
+/** True when a git command rewrites the whole checkout: reset --hard, --merge or --keep, a forced switch, or a stash that changes the work tree. */
+function rewritesCheckout(sub, args) {
+  if (sub === 'reset') return args.some((a) => ['--hard', '--merge', '--keep'].includes(a));
+  if (sub === 'checkout' || sub === 'switch') return args.some((a) => a === '--force' || a === '--discard-changes' || /^-[a-zA-Z]*f/.test(a));
+  if (sub === 'stash') return !['list', 'show', 'create', 'store', 'drop', 'clear'].includes(args[0]);
+  return false;
+}
+
+/** The files a git command writes through an option: --output (diff, log, show), archive -o, config --file, bundle create. */
+function gitOutputFiles(sub, args) {
+  const outputs = [];
+  for (let i = 0; i < args.length; i++) {
+    const a = args[i];
+    if (a.startsWith('--output=')) outputs.push(a.slice('--output='.length));
+    else if (a === '--output' && i + 1 < args.length) outputs.push(args[++i]);
+    else if (sub === 'archive' && a === '-o' && i + 1 < args.length) outputs.push(args[++i]);
+    else if (sub === 'archive' && /^-o./.test(a)) outputs.push(a.slice(2));
+    else if (sub === 'config' && (a === '-f' || a === '--file') && i + 1 < args.length) outputs.push(args[++i]);
+    else if (sub === 'config' && a.startsWith('--file=')) outputs.push(a.slice('--file='.length));
+  }
+  if (sub === 'bundle' && args[0] === 'create' && args[1]) outputs.push(args[1]);
+  return outputs;
+}
+
+/**
+ * Shell brace lists expanded (a{b,c}d), at most 64 words however many lists there are. When the
+ * expansion is cut short, the word with every list read as * is added, so a cut word is still
+ * checked as a glob.
+ */
 function expandBraces(s) {
+  const LIST = /\{([^{}]*,[^{}]*)\}/;
   let words = [s];
+  let cut = false;
   for (let round = 0; round < 8; round++) {
     const next = [];
     let changed = false;
     for (const w of words) {
-      const m = /\{([^{}]*,[^{}]*)\}/.exec(w);
+      if (next.length > 64) {
+        cut = true;
+        break;
+      }
+      const m = LIST.exec(w);
       if (!m) next.push(w);
       else {
         changed = true;
         for (const alt of m[1].split(',')) next.push(`${w.slice(0, m.index)}${alt}${w.slice(m.index + m[0].length)}`);
       }
-      if (next.length >= 64) break;
     }
+    if (next.length > 64) cut = true;
     words = next.slice(0, 64);
     if (!changed) break;
+  }
+  if (cut || words.some((w) => LIST.test(w))) {
+    let glob = s;
+    while (/\{[^{}]*\}/.test(glob)) glob = glob.replace(/\{[^{}]*\}/g, '*');
+    words.push(glob);
   }
   return words;
 }
@@ -1794,7 +1854,7 @@ function expandBraces(s) {
 function evalNightFiles(cmd, ctx, state, out) {
   const b = cmd.argv.length ? baseName(cmd.argv[0]) : '';
   if (cmd.fromXargs && writesFiles(cmd.argv)) {
-    out.push({ decision: 'deny', reason: `Night mode: ${b} run by xargs writes paths the guard cannot read, so it is refused at night. Name the files, and leave the queue, the night state and the marker alone.` });
+    out.push({ decision: 'deny', reason: `Night mode: ${cmd.label ?? b} run by xargs writes paths the guard cannot read, so it is refused at night. Name the files, and leave the queue, the night state and the marker alone.` });
     return;
   }
   const dirs = [state.cwd, ...(state.nightCwds ?? [])];
@@ -1815,21 +1875,34 @@ function evalNightFiles(cmd, ctx, state, out) {
 }
 
 /**
- * Night session: any command that names GIT_CONFIG (export, set -a, PowerShell $env:, an inline
- * assignment) is refused, and so is setting HOME or XDG_CONFIG_HOME for the shell: they choose the
- * config git reads, which can send a later push past the night rules. HOME on one other command
- * (HOME=/tmp/x npm test) stays allowed; on git it is refused in evalGit.
+ * True when a command sets an environment variable whose name matches `names` (a regex source) for
+ * the shell or for later commands: a bare assignment, export, set or setx, declare or typeset,
+ * PowerShell $env:NAME =, Set-Item or New-Item env:NAME, or [Environment]::SetEnvironmentVariable.
+ */
+function setsShellVariable(cmd, b, names) {
+  const raw = cmd.raw ?? '';
+  const env = Object.keys(cmd.envAssignments ?? {});
+  if (!cmd.argv.length && env.some((k) => new RegExp(`^(${names})$`, 'i').test(k))) return true;
+  if (new RegExp(`\\$env:(${names})\\s*=`, 'i').test(raw)) return true;
+  if (['set-item', 'si', 'new-item', 'ni'].includes(b) && new RegExp(`env:(${names})\\b`, 'i').test(raw)) return true;
+  if (new RegExp(`SetEnvironmentVariable\\s*\\(\\s*['"]?(${names})\\b`, 'i').test(raw)) return true;
+  return ['export', 'set', 'setx', 'declare', 'typeset'].includes(b) && cmd.argv.slice(1).some((a) => new RegExp(`^(${names})(=|$)`, 'i').test(a));
+}
+
+/**
+ * Night session: setting GIT_CONFIG_* (on any command, or for the shell) is refused, and so is setting
+ * HOME, XDG_CONFIG_HOME or the Windows home variables for the shell: they choose the config git reads,
+ * which can send a later push past the night rules. HOME on one other command (HOME=/tmp/x npm test)
+ * stays allowed; on git it is refused in evalGit. Naming GIT_CONFIG without setting it (rg GIT_CONFIG)
+ * stays allowed.
  */
 function evalNightGitConfig(cmd, out) {
   const env = Object.keys(cmd.envAssignments ?? {});
-  const raw = cmd.raw ?? '';
   const b = cmd.argv.length ? baseName(cmd.argv[0]) : '';
-  const setsHome =
-    (!cmd.argv.length && env.some((k) => /^(HOME|XDG_CONFIG_HOME)$/i.test(k))) ||
-    /\$env:(HOME|XDG_CONFIG_HOME)\s*=/i.test(raw) ||
-    (['export', 'set', 'setx', 'declare', 'typeset'].includes(b) && cmd.argv.slice(1).some((a) => /^(HOME|XDG_CONFIG_HOME)(=|$)/i.test(a)));
-  if (/\bGIT_CONFIG/i.test(raw) || env.some((k) => /^GIT_CONFIG/i.test(k)) || setsHome) {
-    out.push({ decision: 'deny', reason: 'GIT_CONFIG_*, HOME or XDG_CONFIG_HOME set in a night run: they choose the git config, which can send a later push past the night rules.' });
+  const setsGitConfig = env.some((k) => /^GIT_CONFIG/i.test(k)) || /\bGIT_CONFIG\w*\s*=/i.test(cmd.raw ?? '') || setsShellVariable(cmd, b, 'GIT_CONFIG\\w*');
+  const setsHome = setsShellVariable(cmd, b, 'HOME|XDG_CONFIG_HOME|USERPROFILE|HOMEDRIVE|HOMEPATH');
+  if (setsGitConfig || setsHome) {
+    out.push({ decision: 'deny', reason: 'GIT_CONFIG_*, HOME, XDG_CONFIG_HOME or USERPROFILE set in a night run: they choose the git config, which can send a later push past the night rules.' });
   }
 }
 
@@ -1886,7 +1959,10 @@ export function evaluateBash(command, ctxOpts = {}) {
         const t = cmd.argv.slice(1).find((a) => !a.startsWith('-'));
         if (t && t !== '-' && !t.includes('$')) {
           const from = [state.cwd, ...(state.nightCwds ?? [])];
-          state.nightCwds = [...new Set([...(state.nightCwds ?? []), ...from.map((d) => toAbsolute(expandHome(t), d))])].slice(0, 16);
+          const dirs = [...new Set([...(state.nightCwds ?? []), ...from.map((d) => toAbsolute(expandHome(t), d))])];
+          // Past 16 directories the guard can no longer say where a path lands, so it refuses.
+          if (dirs.length > 16) out.push({ decision: 'deny', reason: 'Night mode: the command changes directory too often for the guard to follow where its paths land, so it is refused at night. Split it into simpler commands.' });
+          state.nightCwds = dirs.slice(0, 16);
         }
       }
       if (isCd && cmd.depth === 0) {

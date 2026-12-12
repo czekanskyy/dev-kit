@@ -513,6 +513,48 @@ describe('night rules (criterion 22, safety)', () => {
     ['night: PowerShell $env:HOME', "$env:HOME='C:/h'; git push origin", { night: NIGHT, dialect: 'powershell' }, 'deny'],
     ['night: HOME on another command stays allowed', 'HOME=/tmp/h npm test', { night: NIGHT }, 'allow'],
     ['night: a write to the user git config', 'printf x >> ~/.gitconfig', { night: NIGHT }, 'deny'],
+    ['night: touch -m of the queue', 'touch -m queue/night.md', { night: NIGHT }, 'deny'],
+    ['night: install -m reads the mode as a value', 'install -m 644 x queue/night.md', { night: NIGHT }, 'deny'],
+    ['night: cp --no-target-directory onto the queue directory', 'cp -r --no-target-directory build/newqueue queue', { night: NIGHT }, 'deny'],
+    ['night: find -exec ln of the queue', 'find queue -exec ln {} build/ \\;', { night: NIGHT }, 'deny'],
+    ['night: a write to the worktree git config', 'printf x >> .git/config.worktree', { night: NIGHT }, 'deny'],
+    ['night: a write to the XDG git config', `printf x >> ${(process.env.XDG_CONFIG_HOME || path.join(os.homedir(), '.config')).split(path.sep).join('/')}/git/config`, { night: NIGHT }, 'deny'],
+    ['night: sed -i run by find still covers the start paths', 'find queue -exec sed -i s/a/b/ {} \\;', { night: NIGHT }, 'deny'],
+    ['night: git diff --output onto the marker', 'git diff --output=.git/superflow/night.json', { night: NIGHT }, 'deny'],
+    ['night: git log --output onto the queue', 'git log --output queue/night.md', { night: NIGHT }, 'deny'],
+    ['night: git config --file of the queue', 'git config -f queue/night.md a.b c', { night: NIGHT }, 'deny'],
+    ['night: git archive -o onto the queue', 'git archive -o queue/night.md HEAD', { night: NIGHT }, 'deny'],
+    ['night: git bundle create onto the queue', 'git bundle create queue/night.md HEAD', { night: NIGHT }, 'deny'],
+    ['night: git diff --output elsewhere stays allowed', 'git diff --output=build/x.diff', { night: NIGHT }, 'allow'],
+    ['night: git restore with pathspec magic', "git restore --source=HEAD~1 --worktree -- ':(top)queue/night.md'", { night: NIGHT }, 'deny'],
+    ['night: git restore --pathspec-from-file', 'git restore --source=HEAD~1 --pathspec-from-file=paths.txt', { night: NIGHT }, 'deny'],
+    ['night: git restore . in the main checkout throws away the queue', 'git restore .', { night: NIGHT }, 'deny'],
+    ['night: git checkout -- . in the main checkout', 'git checkout -- .', { night: NIGHT }, 'deny'],
+    ['night: git checkout . in the main checkout', 'git checkout .', { night: NIGHT }, 'deny'],
+    ['night: git restore of another file in the main checkout stays allowed', 'git restore src/a.ts', { night: NIGHT }, 'allow'],
+    ['night: git reset --hard in the main checkout', 'git reset --hard', { night: NIGHT }, 'deny'],
+    ['night: git reset --keep in the main checkout', 'git reset --keep HEAD~1', { night: NIGHT }, 'deny'],
+    ['night: a soft git reset stays allowed', 'git reset --soft HEAD~1', { night: NIGHT }, 'allow'],
+    ['night: git stash in the main checkout', 'git stash', { night: NIGHT }, 'deny'],
+    ['night: git stash -u in the main checkout', 'git stash -u', { night: NIGHT }, 'deny'],
+    ['night: git stash list stays allowed', 'git stash list', { night: NIGHT }, 'allow'],
+    ['night: git checkout -f in the main checkout', 'git checkout -f e1/a', { night: NIGHT }, 'deny'],
+    ['night: git switch --discard-changes in the main checkout', 'git switch --discard-changes e1/a', { night: NIGHT }, 'deny'],
+    ['day: git reset --hard stays as in 0.5', 'git reset --hard', { night: DAY }, 'allow'],
+    ['night: git restore . from another commit', 'git restore --source=HEAD~1 .', { night: NIGHT }, 'deny'],
+    ['night: git restore . from another commit with -s attached', 'git restore -sHEAD~1 .', { night: NIGHT }, 'deny'],
+    ['night: git restore . from another commit with -s apart', 'git restore -s HEAD~1 .', { night: NIGHT }, 'deny'],
+    ['night: git checkout of everything from another commit', 'git checkout HEAD~1 -- .', { night: NIGHT }, 'deny'],
+    ['night: git restore --staged --worktree of the queue', 'git restore --staged --worktree queue/night.md', { night: NIGHT }, 'deny'],
+    ['night: git checkout -b of a branch named like a directory stays allowed', 'git checkout -b queue', { night: NIGHT }, 'allow'],
+    ['night: a command that changes directory too often', "bash -c 'cd a; cd b; cd c; cd d; cd e; cd queue && rm night-state.json'", { night: NIGHT }, 'deny'],
+    ['night: a few nested cd stay allowed', "bash -c 'cd src && cd .. && ls'", { night: NIGHT }, 'allow'],
+    ['night: a brace list past 64 words', 'rm queue/{a0,a1,a2,a3,a4,a5,a6,a7,a8,a9,a10,a11,a12,a13,a14,a15,a16,a17,a18,a19,a20,a21,a22,a23,a24,a25,a26,a27,a28,a29,a30,a31,a32,a33,a34,a35,a36,a37,a38,a39,a40,a41,a42,a43,a44,a45,a46,a47,a48,a49,a50,a51,a52,a53,a54,a55,a56,a57,a58,a59,a60,a61,a62,a63,night-state.json}', { night: NIGHT }, 'deny'],
+    ['night: naming GIT_CONFIG without setting it stays allowed', 'rg GIT_CONFIG src/', { night: NIGHT }, 'allow'],
+    ['night: a commit message naming GIT_CONFIG stays allowed', 'git commit -m "Refuse GIT_CONFIG at night"', { night: NIGHT }, 'allow'],
+    ['night: PowerShell $env:USERPROFILE', "$env:USERPROFILE='C:/h'", { night: NIGHT, dialect: 'powershell' }, 'deny'],
+    ['night: PowerShell Set-Item env:HOME', 'Set-Item env:HOME C:/h', { night: NIGHT, dialect: 'powershell' }, 'deny'],
+    ['night: PowerShell SetEnvironmentVariable of GIT_CONFIG_*', "[Environment]::SetEnvironmentVariable('GIT_CONFIG_COUNT', '1')", { night: NIGHT, dialect: 'powershell' }, 'deny'],
     ['night: many brace lists stay bounded', 'rm {a,b}{a,b}{a,b}{a,b}{a,b}{a,b}{a,b}{a,b}{a,b}{a,b}{a,b}{a,b}{a,b}{a,b}{a,b}{a,b}', { night: NIGHT }, 'allow'],
     ['day: HOME on a git command stays as in 0.5', 'HOME=/tmp/h git status', { night: DAY }, 'allow'],
     ['night: writing another file stays allowed', 'echo x > notes.md', { night: NIGHT }, 'allow'],
@@ -528,6 +570,25 @@ describe('night rules (criterion 22, safety)', () => {
     ['day: writing the queue stays as in 0.5', 'echo x > queue/night.md', { night: DAY }, 'allow'],
     ['day: a marker without a branch has no night branch', 'git push origin HEAD:night/2026-12-11', { night: { session: false, branch: null, target: null } }, 'allow'],
   ];
+  test('night: in a task worktree, a restore from the index, reset --hard and stash stay allowed; from a commit the queue is refused', () => {
+    const main = fs.realpathSync(fakeRepo('superflow-nmain-'));
+    const wt = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'superflow-nwt-')));
+    const gd = path.join(main, '.git', 'worktrees', 'task-a');
+    fs.mkdirSync(gd, { recursive: true });
+    fs.writeFileSync(path.join(gd, 'HEAD'), 'ref: refs/heads/e1/a\n');
+    fs.writeFileSync(path.join(gd, 'commondir'), '../..\n');
+    fs.writeFileSync(path.join(gd, 'gitdir'), `${path.join(wt, '.git')}\n`);
+    fs.writeFileSync(path.join(wt, '.git'), `gitdir: ${gd}\n`);
+    const run = (cmd) => {
+      const v = evaluateBash(cmd, { cwd: wt, config: { ...configFor(wt), repoRoot: wt }, exec: mockExec(), branch: 'e1/a', tmpDir: FAKE_TMP, env: {}, night: NIGHT });
+      return v ? v.decision : 'allow';
+    };
+    for (const cmd of ['git restore .', 'git checkout -- .', 'git checkout .', 'git reset --hard HEAD~1', 'git stash', 'git checkout -f e1/b']) {
+      assert.equal(run(cmd), 'allow', cmd);
+    }
+    assert.equal(run('git restore --source=HEAD~1 .'), 'deny');
+    assert.equal(run(`git -C ${main.split(path.sep).join('/')} reset --hard`), 'deny');
+  });
   for (const [rule, cmd, opts, expected] of ROWS) {
     test(`${rule}: ${expected}`, () => {
       const v = evaluateBash(cmd, {

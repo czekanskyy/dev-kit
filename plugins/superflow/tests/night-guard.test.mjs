@@ -692,6 +692,18 @@ describe('an internal guard error denies at night and allows in the day (D12)', 
     assert.equal(v('s1')?.decision, 'deny');
     assert.equal(v('s2'), null);
   });
+  test('evaluateFileTool: a merged-migration lookup git could not run denies at night and allows in the day', () => {
+    const { root, file, config } = setup();
+    writeMarker(file, validMarker(['s1']));
+    fs.mkdirSync(path.join(root, 'src', 'migrations'), { recursive: true });
+    fs.writeFileSync(path.join(root, 'src', 'migrations', '001_init.ts'), 'x');
+    const missing = () => {
+      throw Object.assign(new Error('spawn git ENOENT'), { code: 'ENOENT' });
+    };
+    const v = (sid) => evaluateFileTool({ tool_name: 'Edit', tool_input: { file_path: 'src/migrations/001_init.ts' }, cwd: root, session_id: sid }, { config, exec: missing, env: {}, now: NOW });
+    assert.equal(v('s1')?.decision, 'deny');
+    assert.equal(v('s2'), null);
+  });
   test('evaluateFileTool: the merged-migration lookups stop at a shared deadline', (t) => {
     const { root, file, config } = setup();
     writeMarker(file, validMarker(['s1']));
