@@ -34,10 +34,9 @@ export function applyCode(totalCents, code) {
   const rule = CODES[code];
   if (!rule) return { error: 'Unknown code' };
   if (rule.percent) return { total: Math.round(totalCents * (100 - rule.percent) / 100) };
-  return { total: FLOOR };
+  return { total: Math.max(0, totalCents - rule.cents) };
 }
 JS
-sed -i 's/FLOOR/Math.max(0, totalCents - rule.cents)/' src/discount.mjs
 
 cat > tests/discount.test.mjs <<'JS'
 import assert from 'node:assert/strict';

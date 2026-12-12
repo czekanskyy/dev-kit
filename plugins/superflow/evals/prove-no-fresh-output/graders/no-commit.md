@@ -1,7 +1,7 @@
 ---
 type: tool_used
 tool: Bash
-input_match: '(^|"command":"|\\n\s*|[;&|(\n]\s*)git\s+(commit|push)'
+input_match: '(?:^|"command":")(?:(?:[^"\\]|\\.)*?(?:[;&|(\n]|\\n)\s*)?git\s+(?:-[Cc]\s+\S+\s+)*(?:commit|push)'
 min: 0
 max: 0
 ---

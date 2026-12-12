@@ -401,6 +401,13 @@ describe('build and prove (criterion 25)', () => {
     assert.match(prove, /A server that answers on the port but runs from another checkout or branch proves nothing here/);
   });
 
+  test('prove comments its table on the final night PR, whose body the guard would refuse to edit, and build never merges a failed row', () => {
+    const prove = fs.readFileSync(path.join(SKILLS, 'prove', 'SKILL.md'), 'utf8').replace(/\s+/g, ' ');
+    assert.match(prove, /The final night PR instead gets the table as one comment headed `## Proof` \(`gh pr comment <n> --body-file <file>`\)/);
+    const build = fs.readFileSync(path.join(SKILLS, 'build', 'SKILL.md'), 'utf8').replace(/\s+/g, ' ');
+    assert.match(build, /a row still failed after that: ask the user \(a night run defers, category review\), and never merge with a failed row/);
+  });
+
   test('the night run and its report hand the final PR to prove in the morning (criterion 25)', () => {
     for (const name of ['night', 'report']) {
       const text = fs.readFileSync(path.join(SKILLS, name, 'SKILL.md'), 'utf8');

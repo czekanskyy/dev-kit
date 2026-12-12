@@ -127,9 +127,10 @@ worktree, on the head the PR will carry. It runs each acceptance criterion's che
 a table: criterion, command or artefact, result, and verified, failed or manual-untested. The table
 goes into the PR body's Proof section (step 8); its manual-untested rows are the checks left for a
 person, and the report names them. A failed row is a blocker finding: give it to the implementer
-(SendMessage), then gate, review and prove again, within `review.maxRounds`. Once the PR is open,
-run `prove` with the PR number instead: it replaces the Proof section itself. T0 and T1 skip this
-step.
+(SendMessage), then gate, review and prove again, within `review.maxRounds`; a row still failed
+after that: ask the user (a night run defers, category review), and never merge with a failed row.
+Once the PR is open, run `prove` with the PR number instead: it replaces the Proof section itself.
+T0 and T1 skip this step.
 
 ## 8. Pull request
 

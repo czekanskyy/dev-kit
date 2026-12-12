@@ -102,6 +102,7 @@
         "testFiles": { "type": ["string", "null"] },
         "build": { "type": ["string", "null"] },
         "e2e": { "type": ["string", "null"] },
+        "dev": { "type": ["string", "null"], "description": "Starts the dev server from the current checkout; prove runs it for browser checks when none runs." },
         "docs": { "type": ["string", "null"] },
         "outdated": { "type": ["string", "null"] },
         "audit": { "type": ["string", "null"] }
