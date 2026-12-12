@@ -598,7 +598,8 @@ describe('night skills on one night branch (criteria 18, 19, 23)', () => {
     assert.match(report, /give its worktree, its local branch, its remote branch and the commits each tip holds beyond the night branch: `git log --oneline <remote>\/<night>\.\.<branch>` and `<remote>\/<night>\.\.<remote>\/<branch>` after `git fetch <remote> \+<night>:refs\/remotes\/<remote>\/<night> \+<branch>:refs\/remotes\/<remote>\/<branch>` \(the `<night>` part alone when `git ls-remote --exit-code <remote> refs\/heads\/<branch>` exits 2: no remote tip\), where any other failure stops the clean-up and a range git cannot read counts as holding commits/);
     assert.match(report, /Advise queueing it again under a new id/);
     assert.match(report, /keep first each tip that holds commits, the local one as `<new name>` and the remote one, when it differs, as `<new name>-remote` \(`git branch`, then `git push <remote> <name>:<name>` for each\); a tip that cannot be read or kept stops the clean-up\. Only then delete the worktree \(what `git -C <worktree> status --porcelain --ignored` lists past `\.agent-scope`, root `\.env\*` and `guard\.removableDirs` goes to the user first; never `--force`\), then the local and the remote branch/);
-    assert.match(report, /`git push <remote> --delete <branch>` also closes its PR/);
+    // The delete leases the tip kept above, so a push made after the backup is never deleted.
+    assert.match(report, /`git push --force-with-lease=<branch>:<tip read above> <remote> --delete <branch>` also closes its PR; a refused lease means a new push: start again/);
     // The check comes before the set, so the reason can name the branch that holds the only copy.
     const defer = night.slice(night.indexOf('5. Defer.'));
     assert.ok(defer.indexOf('git merge-base --is-ancestor <its last commit> <branch>') < defer.indexOf('<q> set <id> deferred'), 'the ancestor check comes after the set');
