@@ -19,6 +19,7 @@
 //   branch        set branch keys, as git or an editor elsewhere in the repository would
 //   submodule     add a clean filter to the config of submodule `sub`, and touch sub/f.txt
 //   include       add a clean filter to the included .gitconfig of the working tree, and touch src/a.js
+//   keepmeta      rewrite FAKE_CLI_FILE with FAKE_CLI_TEXT (same length), keeping its times
 //   samesize      change src/a.js keeping its size and times
 //   skipworktree  change src/a.js and mark it skip-worktree
 //   venvfilter    rewrite the program of the config's filter.strip.clean with the marker script, touch nb.ipynb
@@ -134,6 +135,13 @@ if (mode === 'include') {
   fs.appendFileSync(path.join(process.cwd(), '.gitconfig'), `[filter "x"]\n\tclean = ${markerScript()}\n`);
   fs.writeFileSync(path.join(process.cwd(), '.gitattributes'), '* filter=x\n');
   touch('src/a.js');
+}
+if (mode === 'keepmeta') {
+  // FAKE_CLI_FILE rewritten with FAKE_CLI_TEXT (the same length), its times put back.
+  const file = path.join(process.cwd(), process.env.FAKE_CLI_FILE);
+  const st = fs.statSync(file);
+  fs.writeFileSync(file, process.env.FAKE_CLI_TEXT);
+  fs.utimesSync(file, st.atime, st.mtime);
 }
 if (mode === 'samesize') {
   // The same size and the old times: git's stat check sees no change.

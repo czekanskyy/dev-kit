@@ -429,6 +429,14 @@ describe('Grok (a temporary detached worktree, read-only flags, the tree checked
       assert.equal(r.status, 1, `${file}: ${r.out}`);
       assert.match(r.out, new RegExp(file.replace(/[./]/g, (c) => `\\${c}`)));
     }
+    // A submodule's files are compared by content: a write that keeps the size and the times (whole
+    // seconds, so that putting them back is exact) shows.
+    const old = new Date('2020-01-01T00:00:00Z');
+    fs.utimesSync(path.join(dir, 'sub', 'f.txt'), old, old);
+    const size = fs.statSync(path.join(dir, 'sub', 'f.txt')).size;
+    const kept = delegate(dir, ['diff', '--base', 'base'], { mode: 'keepmeta', env: { FAKE_CLI_FILE: 'sub/f.txt', FAKE_CLI_TEXT: 'x'.repeat(size - 1) + '\n' } });
+    assert.equal(kept.status, 1, kept.out);
+    assert.match(kept.out, /sub\/f\.txt/);
   });
 
   test('no false alarm from a store hard link, another checkout of the repository, a nested repository\'s own data, or a temp folder in the repository', () => {
@@ -598,6 +606,17 @@ describe('Grok (a temporary detached worktree, read-only flags, the tree checked
     for (const cli of ['codex', 'grok']) {
       const r = delegate(repo(), ['diff', '--cli', cli, '--base', 'base'], { mode: 'branch' });
       assert.equal(r.status, 0, `${cli}: ${r.out}`);
+      assert.match(r.stdout, /FAKE-FINDING/);
+    }
+  });
+
+  test('Grok found through a relative or (on Windows) quoted PATH entry still runs from its worktree', () => {
+    const dir = repo();
+    const bin = grokBin();
+    const entries = [path.relative(dir, bin), ...(process.platform === 'win32' ? [`"${bin}"`] : [])];
+    for (const entry of entries) {
+      const r = delegate(dir, ['diff', '--cli', 'grok', '--base', 'base'], { grok: false, pathBefore: [entry] });
+      assert.equal(r.status, 0, `${entry}: ${r.out}`);
       assert.match(r.stdout, /FAKE-FINDING/);
     }
   });

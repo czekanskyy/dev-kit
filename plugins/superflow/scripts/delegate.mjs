@@ -20,11 +20,11 @@
 // Before and after the call: the git files (the repository's config, config.worktree, hooks and
 // info, the worktree links, every global, system and included config) are read from disk before any
 // git runs; then the working trees, from git's lists (index, untracked, ignored) and each file's
-// content on disk (inside an ignored folder, an untracked repository or a submodule, each file's
-// size, modification time and id), links as links, with no status or diff, so no driver of a config
-// runs. git is found on PATH once, before the CLI, and every call has fsmonitor, hooks and replace
-// refs off. A CLI that changed one fails the call, the files are named and the opinion dropped.
-// Once Grok ran, its worktree goes without git.
+// content on disk (inside an untracked repository or a submodule too; inside an ignored folder,
+// each file's size, modification time and id), links as links, with no status or diff, so no driver
+// of a config runs. git is found on PATH once, before the CLI, and every call has fsmonitor, hooks
+// and replace refs off. A CLI that changed one fails the call, the files are named and the opinion
+// dropped. Once Grok ran, its worktree goes without git.
 // Exit codes: 0 opinion printed, 3 the CLI is unavailable (a `<CLI>_UNAVAILABLE: <why>` line; the
 // caller goes on single-family), 1 bad usage, an error, or a changed tree.
 import { execFileSync, spawnSync } from 'node:child_process';
@@ -248,9 +248,9 @@ const GIT_FILES = "the repository's git files (no git ran after that)";
  * object, stage) with the content of its file read from disk, each untracked file and each ignored
  * path with its content hash, and HEAD. A listed path, or a folder above one, that is a link (a
  * junction on Windows) is recorded as the link, so a folder swapped for a link to a copy shows.
- * Each file inside a listed folder (an ignored folder, an untracked repository, a submodule) is
- * recorded by its size, modification time and id, not its content: such a folder can be large. Run
- * it after a CLI only once gitFiles is unchanged.
+ * Each file inside a submodule or an untracked repository is recorded by its content, and inside an
+ * ignored folder by its size, modification time and id: such a folder can be large. Run it after a
+ * CLI only once gitFiles is unchanged.
  */
 export function treeState(root, skip = []) {
   let head = '';
@@ -284,17 +284,23 @@ export function treeState(root, skip = []) {
     const link = linkOf(path.join(root, dir));
     if (link) entries.set(`${dir}/`, link);
   }
-  for (const [rel, value] of [...entries]) if (value.endsWith(' dir')) walk(root, rel.endsWith('/') ? rel : `${rel}/`, entries, { worktrees, skip });
+  for (const [rel, value] of [...entries]) {
+    if (!value.endsWith(' dir')) continue;
+    // A submodule or an untracked repository holds source: its files by content. An ignored folder can
+    // be large (node_modules): its files by size, modification time and id.
+    const content = !value.startsWith('ignored ');
+    walk(root, rel.endsWith('/') ? rel : `${rel}/`, entries, { worktrees, skip, content });
+  }
   return { head, entries };
 }
 
 /**
- * Records each file below the folder rel (ending in /) by its size, modification time, file id and
- * permission bits (not the change time: a package store that hard-links the same file changes it), a
- * link as a link, following none. Left out: `.git` entries (a nested repository's own data), another
+ * Records each file below the folder rel (ending in /) by its content, or (content false) by its size,
+ * modification time, file id and permission bits (not the change time: a package store that
+ * hard-links the same file changes it), a link as a link, following none. Left out: `.git` entries (a nested repository's own data), another
  * checkout of this repository (its .git file points into .git/worktrees), and the skip folders.
  */
-function walk(root, rel, entries, { worktrees, skip }) {
+function walk(root, rel, entries, { worktrees, skip, content }) {
   const dir = path.join(root, rel);
   if (skip.some((s) => s === dir.replace(/[\\/]$/, '') || inside(s, dir))) return;
   const gitfile = path.join(dir, '.git');
@@ -317,7 +323,8 @@ function walk(root, rel, entries, { worktrees, skip }) {
     try {
       const st = fs.lstatSync(abs, { bigint: true });
       if (st.isSymbolicLink()) entries.set(r, linkOf(abs) ?? 'link');
-      else if (st.isDirectory()) walk(root, `${r}/`, entries, { worktrees, skip });
+      else if (st.isDirectory()) walk(root, `${r}/`, entries, { worktrees, skip, content });
+      else if (content) entries.set(r, `file ${hashOf(abs)} ${(st.mode & 0o777n).toString(8)}`);
       else entries.set(r, `file ${st.size} ${st.mtimeNs} ${st.ino} ${(st.mode & 0o777n).toString(8)}`);
     } catch {
       entries.set(r, 'missing');
@@ -365,7 +372,11 @@ function findCompanion() {
 
 /** An executable named name on PATH (with PATHEXT on Windows), or null. */
 function which(name) {
-  const dirs = (process.env.PATH ?? '').split(path.delimiter).filter(Boolean);
+  // Absolute (the CLI runs from another folder) and unquoted (Windows allows a quoted PATH entry).
+  const dirs = (process.env.PATH ?? '')
+    .split(path.delimiter)
+    .filter(Boolean)
+    .map((d) => path.resolve(process.platform === 'win32' ? d.replace(/^"(.*)"$/, '$1') : d));
   const exts = process.platform === 'win32' ? (process.env.PATHEXT || '.COM;.EXE;.BAT;.CMD').split(';').filter(Boolean) : [''];
   for (const dir of dirs) {
     for (const ext of exts) {
