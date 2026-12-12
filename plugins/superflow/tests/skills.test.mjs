@@ -3,6 +3,7 @@
 // description of at most 200 characters that starts with the skill's main use (D11).
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { describe, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
@@ -24,8 +25,8 @@ const D9 = {
   report: { flag: false, night: true, mainUse: 'Writes the report that ends a night run' },
   launch: { flag: false, night: false, mainUse: 'Walks the go-live list' },
   guide: { flag: false, night: false, mainUse: 'Shows where the work stands' },
-  nextjs: { flag: false, night: false },
-  payload: { flag: false, night: false },
+  nextjs: { flag: false, night: false, mainUse: 'Guides work on a Next.js app' },
+  payload: { flag: false, night: false, mainUse: 'Guides Payload CMS schema work' },
   rust: { flag: false, night: false },
   tauri: { flag: false, night: false },
   specify: { flag: true, night: false, mainUse: 'Writes the spec for a T2 or T3 feature' },
@@ -254,12 +255,102 @@ function untriggered(c) {
   return g?.get('type') === 'tool_used' && g.get('tool') === 'Skill' && g.get('min') === '0' && g.get('max') === '0' ? g.get('input_match')?.match(/^superflow:([\w-]+)$/)?.[1] ?? null : null;
 }
 
+/** The skill a case expects Claude to load itself: its `skill-invoked` grader names it. */
+function invoked(c) {
+  const g = c.graders.get('skill-invoked');
+  if (g?.get('type') !== 'tool_used' || g.get('tool') !== 'Skill') return null;
+  const min = Number(g.get('min') ?? '1');
+  const max = g.has('max') ? Number(g.get('max')) : Infinity;
+  return min >= 1 && max >= 1 ? g.get('input_match')?.match(/^superflow:([\w-]+)$/)?.[1] ?? null : null;
+}
+
+/** The `paths` list of a SKILL.md frontmatter (`paths:` then `  - "<glob>"` lines), or null. */
+function pathsOf(file) {
+  const block = fs.readFileSync(file, 'utf8').match(/^---\r?\n([\s\S]*?)\r?\n---/)?.[1] ?? '';
+  const m = block.match(/^paths:[ \t]*\r?\n((?:[ \t]+-[ \t]+.*(?:\r?\n|$))+)/m);
+  return m ? m[1].split(/\r?\n/).filter((l) => l.trim()).map((l) => unquote(l.replace(/^\s+-\s+/, '').trim())) : null;
+}
+
+/** A text as a regular expression that matches it literally. */
+const escRe = (s) => s.replace(/[.*+?^$|()[\]{}\\]/g, (m) => '\\' + m);
+
+/**
+ * A `paths` glob as a regular expression over a POSIX path relative to the project root, read the
+ * gitignore way: a glob without a slash matches at any depth, and `{a,b}` is either.
+ */
+function globRe(glob) {
+  let re = '';
+  let braces = 0;
+  for (let i = 0; i < glob.length; i++) {
+    const ch = glob[i];
+    if (ch === '*' && glob[i + 1] === '*') {
+      const slash = glob[i + 2] === '/';
+      re += slash ? '(?:.*/)?' : '.*';
+      i += slash ? 2 : 1;
+    } else if (ch === '*') re += '[^/]*';
+    else if (ch === '?') re += '[^/]';
+    else if (ch === '{') {
+      braces++;
+      re += '(?:';
+    } else if (ch === '}' && braces) {
+      braces--;
+      re += ')';
+    } else if (ch === ',' && braces) re += '|';
+    else re += escRe(ch);
+  }
+  return new RegExp('^' + (glob.includes('/') ? '' : '(?:.*/)?') + re + '$');
+}
+
+/** A prompt token without the punctuation and the unmatched or wrapping parentheses around it. */
+function trimToken(token) {
+  const count = (s, c) => s.split(c).length - 1;
+  for (let t = token; ; ) {
+    let u = t.replace(/[.,;:]+$/, '');
+    if (u.endsWith(')') && count(u, ')') > count(u, '(')) u = u.slice(0, -1);
+    else if (u.startsWith('(') && count(u, '(') > count(u, ')')) u = u.slice(1);
+    else if (u.startsWith('(') && u.endsWith(')')) u = u.slice(1, -1);
+    if (u === t) return t;
+    t = u;
+  }
+}
+
+/** The file paths a prompt names: tokens with a slash or ending in a dot extension. */
+const namedPaths = (body) =>
+  [...body.matchAll(/[\w@()[\]./-]+/g)].map((m) => trimToken(m[0])).filter((t) => t.includes('/') || /\w\.[a-z]\w{0,5}$/i.test(t));
+
+/** Whether a scaffold script writes the file: a redirect into it (`> path` or `>> path`). */
+const writes = (script, p) => new RegExp('>>?\\s*["\']?' + escRe(p) + '["\']?(?:\\s|$)', 'm').test(script);
+
+const SKILL_FILE = (name) => path.join(SKILLS, name, 'SKILL.md');
+
 describe('eval prompts (D23)', () => {
   test('the started skill comes from the start of the prompt, not from a name it mentions later', () => {
     assert.equal(startedSkill('/superflow:queue Fix the footer; /superflow:specify is not run here'), 'queue');
     assert.equal(startedSkill('Run the superflow upgrade skill'), 'upgrade');
     assert.equal(startedSkill('Run the skill superflow:fix with the report'), 'fix');
     assert.equal(startedSkill('Explain /superflow:specify'), null);
+  });
+
+  test('the file-trigger check matches paths globs and finds the paths a prompt names', () => {
+    assert.ok(globRe('app/**').test('app/about/page.tsx'));
+    assert.ok(globRe('**/*.rs').test('src/lib.rs') && globRe('**/*.rs').test('lib.rs'));
+    assert.ok(globRe('next.config.*').test('next.config.ts'));
+    assert.ok(!globRe('src/app/**').test('app/page.tsx'));
+    assert.ok(!globRe('**/*.rs').test('src/lib.rsx'));
+    assert.ok(globRe('proxy.*').test('proxy.ts') && globRe('proxy.*').test('src/proxy.ts') && !globRe('proxy.*').test('src/proxyx.ts'));
+    assert.ok(globRe('src/**/*.{ts,tsx}').test('src/a/b.tsx') && !globRe('src/**/*.{ts,tsx}').test('src/a/b.js'));
+    assert.deepEqual(namedPaths('Fix the title in app/(site)/about/page.tsx, then README.md.'), ['app/(site)/about/page.tsx', 'README.md']);
+    assert.deepEqual(namedPaths('Set it in next.config.ts (and src-tauri/tauri.conf.json).'), ['next.config.ts', 'src-tauri/tauri.conf.json']);
+    assert.deepEqual(namedPaths('See (app/about/page.tsx). Then app/(site)/page.tsx, and the Payload/CMS posts.'), ['app/about/page.tsx', 'app/(site)/page.tsx', 'Payload/CMS']);
+    assert.ok(writes("mkdir -p app/about\ncat > app/about/page.tsx <<'TSX'\n", 'app/about/page.tsx'));
+    assert.ok(writes('printf x >> "app/(site)/page.tsx"\n', 'app/(site)/page.tsx'));
+    assert.ok(!writes('printf x > app/about/page.tsx.bak\n', 'app/about/page.tsx'));
+    assert.ok(!writes('cat app/about/page.tsx > x\n', 'app/about/page.tsx'));
+    const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'superflow-paths-')), 'SKILL.md');
+    fs.writeFileSync(file, '---\nname: x\npaths:\n  - "**/*.rs"\n  - Cargo.toml\ndescription: y\n---\n');
+    assert.deepEqual(pathsOf(file), ['**/*.rs', 'Cargo.toml']);
+    fs.writeFileSync(file, '---\nname: x\ndescription: y\n---\n');
+    assert.equal(pathsOf(file), null);
   });
 
   test('finds the eval cases', () => {
@@ -280,7 +371,25 @@ describe('eval prompts (D23)', () => {
     }
 
     const started = startedSkill(c.body);
-    if (c.tags.includes('no-trigger')) {
+    if (c.tags.includes('file-trigger')) {
+      // A stack skill triggers on the file at hand (criterion 29): a plain request about a file its
+      // `paths` match, naming no skill, that Claude answers by loading the skill through the Skill tool.
+      test(`${c.name} asks about a file the paths of the skill it expects match, and names no skill`, () => {
+        const skill = invoked(c);
+        assert.ok(skill && Object.hasOwn(D9, skill), 'graders/skill-invoked.md: tool_used, tool Skill, input_match superflow:<skill>, min 1');
+        assert.ok(!D9[skill].flag, `${skill} is flagged, so Claude cannot load it`);
+        const globs = fs.existsSync(SKILL_FILE(skill)) ? pathsOf(SKILL_FILE(skill)) : null;
+        assert.ok(globs?.length, `${skill} declares no paths`);
+        assert.equal(started, null, 'a file-trigger prompt starts no skill');
+        const scaffold = path.join(EVALS, c.name, 'scaffold.sh');
+        const script = fs.existsSync(scaffold) ? fs.readFileSync(scaffold, 'utf8') : '';
+        const hits = namedPaths(c.body).filter((p) => globs.some((g) => globRe(g).test(p)) && writes(script, p));
+        assert.ok(hits.length, `no path in the prompt both matches ${globs.join(', ')} and is written by scaffold.sh`);
+        // Those file paths may hold the skill's name (src-tauri/); the words around them may not.
+        const words = hits.reduce((text, p) => text.split(p).join(' '), c.body);
+        assert.doesNotMatch(words, new RegExp('superflow|\\bskill\\b|\\b' + skill + '\\b', 'i'));
+      });
+    } else if (c.tags.includes('no-trigger')) {
       // A should-not-trigger case is a plain request near a skill's use: it may start no skill.
       test(`${c.name} names the skill it must not start, and its prompt does not start it`, () => {
         const skill = untriggered(c);
@@ -370,6 +479,102 @@ describe('the process skills (criterion 24)', () => {
       });
     });
   }
+});
+
+// The stack skills of task document 5.5 (criterion 29, D10), checked once each exists: listed, with
+// `paths`, short, pointing to the makers' docs, and loadable in any session.
+const STACK_SKILLS = { nextjs: 'https://nextjs.org/docs', payload: 'https://payloadcms.com/docs', rust: 'https://doc.rust-lang.org/', tauri: 'https://v2.tauri.app/' };
+
+describe('the stack skills (criterion 29)', () => {
+  for (const name of Object.keys(STACK_SKILLS).filter((s) => skills.some((k) => k.name === s))) {
+    describe(name, () => {
+      const file = SKILL_FILE(name);
+      const fields = skills.find((k) => k.name === name).fields;
+      const body = bodyOf(fs.readFileSync(file, 'utf8'));
+
+      test('declares paths as a YAML list of globs relative to the project root (D10)', () => {
+        const globs = pathsOf(file);
+        assert.ok(globs?.length, 'paths:\n  - "<glob>"');
+        for (const g of globs) assert.ok(!/^\/|^[A-Za-z]:|\.\.|\\/.test(g), g);
+      });
+
+      test('loads in any session: no allowed-tools, hooks, fork or shell injection, which a night build or a headless run would refuse', () => {
+        for (const key of ['allowed-tools', 'hooks', 'context', 'disable-model-invocation']) assert.equal(fields.has(key), false, key);
+        // A `!` command the session may not run fails the whole skill load, inline or fenced.
+        assert.doesNotMatch(body, /!`/);
+        assert.doesNotMatch(body, /^\s*(?:`{3,}|~{3,})!/m);
+      });
+
+      test('is short, with one reference at most, and points to the maker\'s docs instead of copying them', () => {
+        const lines = body.trimEnd().split(/\r?\n/).length;
+        assert.ok(lines <= 100, `${lines} lines`);
+        const refs = skillFileRefs(body);
+        assert.ok(refs.length <= 1, refs.join(', '));
+        for (const ref of refs) assert.ok(ref.startsWith(`${name}/references/`) && fs.existsSync(path.join(SKILLS, ref)), ref);
+        assert.ok(body.includes(STACK_SKILLS[name]), `no link to ${STACK_SKILLS[name]}`);
+      });
+
+      test('has a file-match trigger eval, a should-not-trigger eval and a behaviour eval', () => {
+        const trigger = cases.find((c) => c.name === `${name}-trigger`);
+        assert.ok(trigger?.tags.includes('trigger') && trigger.tags.includes('file-trigger'), `evals/${name}-trigger with tags [trigger, file-trigger]`);
+        assert.equal(invoked(trigger), name);
+        const none = cases.find((c) => c.name === `${name}-no-trigger`);
+        assert.ok(none?.tags.includes('no-trigger'), `evals/${name}-no-trigger with tags [no-trigger]`);
+        assert.equal(untriggered(none), name);
+        const behaviour = cases.filter((c) => startedSkill(c.body) === name && !c.tags.includes('trigger') && !c.tags.includes('no-trigger'));
+        assert.ok(behaviour.length >= 1, `no behaviour eval starts ${name}`);
+      });
+    });
+  }
+
+  const flat = (name) => fs.readFileSync(SKILL_FILE(name), 'utf8').replace(/\s+/g, ' ');
+
+  test('build, specify and fix hand the stack skills of the files at hand to their agents, and review checks against them (D10)', () => {
+    assert.match(flat('review'), /the stack skill files of the changed files \(as `\/superflow:build` step 1 picks them\)/);
+    const build = flat('build');
+    for (const name of Object.keys(STACK_SKILLS).filter((s) => skills.some((k) => k.name === s))) {
+      assert.ok(build.includes('${CLAUDE_PLUGIN_ROOT}/skills/' + name + '/SKILL.md'), name);
+    }
+    assert.match(build, /the `paths` in its frontmatter match the task's files/);
+    assert.match(build, /Agents cannot load a skill, so their briefs name these files to read/);
+    assert.match(build, /the stack skill files of step 1 to read first/);
+    const fix = flat('fix');
+    assert.match(fix, /When they return, read the stack skills of the files involved, as `\/superflow:build` step 1 picks them, before reproducing/);
+    assert.match(fix, /the stack skill files of step 1/);
+    assert.match(flat('specify'), /the stack skill files the feature touches, as `\/superflow:build` step 1 picks them, for the planner to read first/);
+  });
+
+  test('nextjs works from the installed version\'s docs, keeps the managed AGENTS.md block, and checks through the dev server', { skip: !fs.existsSync(SKILL_FILE('nextjs')) }, () => {
+    const text = flat('nextjs');
+    assert.match(text, /read `version` in `node_modules\/next\/package\.json`/);
+    assert.match(text, /`AGENTS\.md` holds a block between `<!-- BEGIN:nextjs-agent-rules -->` and `<!-- END:nextjs-agent-rules -->`/);
+    assert.match(text, /Never edit between the markers/);
+    assert.match(text, /the docs ship in `node_modules\/next\/dist\/docs\/` \(16\.2 on\), with an `llms\.txt` index/);
+    assert.match(text, /no `llms\.txt` there, grep the `\.md` files\. Older than 16\.2, or no such folder: https:\/\/nextjs\.org\/docs for that major version/);
+    assert.match(text, /Never write an API from memory of another version/);
+    for (const s of ['cacheComponents: true', "'use cache'", 'generateMetadata', 'metadataBase', 'next-dev-loop', '/_next/mcp', 'playwright-cli', '.next/dev/lock']) assert.ok(text.includes(s), s);
+    assert.match(text, /Never install a tool from here/);
+  });
+
+  test('payload pins the official plugin to the 3.x branch for Payload 3 and holds the schema workflow the vendor skill does not', { skip: !fs.existsSync(SKILL_FILE('payload')) }, () => {
+    const text = flat('payload');
+    // D15, confirmed in task 5.1: the add command stores ref 3.x and install takes tools/claude-plugin from it.
+    assert.match(text, /`\/plugin marketplace add payloadcms\/payload#3\.x`, then `\/plugin install payload@payload-marketplace`/);
+    assert.match(text, /"ref": "3\.x"/);
+    assert.match(text, /`node_modules\/payload\/skills\/payload\/SKILL\.md`/);
+    assert.match(text, /Never copy it or import it into `CLAUDE\.md`/);
+    assert.match(text, /Never install it from here/);
+    for (const s of ['payload generate:types', 'payload migrate:create', 'payload migrate:fresh', 'overrideAccess: false', 'prodMigrations']) assert.ok(text.includes(s), s);
+    assert.match(text, /Never edit a generated file by hand/);
+    // `migrate:create` diffs the config against the last migration's snapshot, not the database.
+    assert.match(text, /`payload migrate:create <name>`, which compares the config with the last migration's snapshot/);
+    assert.match(text, /a migration file from another branch left untracked in the folder \(remove it and create the migration again\)/);
+    assert.match(text, /edit the migration's `\.ts` file \(yours once created; never its `\.json` snapshot\)/);
+    assert.match(text, /"enabledPlugins": \{ "payload@payload-marketplace": true \}/);
+    assert.match(text, /only against a local throwaway database whose URL you read first/);
+    assert.match(text, /stop and show it to the user; never answer it for them/);
+    assert.match(text, /Use top-level `await`/);
+  });
 });
 
 describe('build and prove (criterion 25)', () => {

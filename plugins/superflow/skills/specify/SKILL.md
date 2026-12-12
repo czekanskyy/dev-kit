@@ -41,8 +41,10 @@ recommendation first. Do not ask what the repo answers, and mark small details a
 
 Spawn `superflow:planner` with `model` and `effort` from `models.plannerT2` (T2) or `models.plannerT3`
 (T3). The brief carries: `${CLAUDE_PLUGIN_ROOT}`, the request, the tier, the slug, the answers from
-step 2 and the explorer findings. The agent writes exactly one file, `<paths.specs>/<slug>.md`. Do
-not write or edit it yourself.
+step 2, the explorer findings and the stack skill files the feature touches, as `/superflow:build`
+step 1 picks them, for the planner to read first: their workflow shapes the tasks (a Payload schema
+task names its migration and generated types). The agent writes exactly one file,
+`<paths.specs>/<slug>.md`. Do not write or edit it yourself.
 
 Check the result before showing it:
 - it follows `${CLAUDE_PLUGIN_ROOT}/templates/spec.md`: Status line, Goal, Acceptance criteria
