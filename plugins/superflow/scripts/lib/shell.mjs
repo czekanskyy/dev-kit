@@ -494,6 +494,10 @@ function wrapperLength(words, env, flags = {}) {
       while (k < words.length && v(k).startsWith('-')) {
         const o = v(k);
         k++;
+        // GNU time -o FILE writes its report to FILE.
+        if (o === '-o' || o === '--output') (flags.outputs ??= []).push(v(k));
+        else if (o.startsWith('--output=')) (flags.outputs ??= []).push(o.slice('--output='.length));
+        else if (/^-o./.test(o)) (flags.outputs ??= []).push(o.slice(2));
         if (o === '-f' || o === '-o' || o === '--format' || o === '--output') k++;
       }
       break;
@@ -568,6 +572,7 @@ function finalize(rc, state) {
   if (flags.chdir !== undefined) cmd.chdir = flags.chdir;
   if (flags.split) cmd.envSplit = true;
   if (flags.options) cmd.envOptions = true;
+  if (flags.outputs?.length) cmd.wrapperOutputs = flags.outputs.filter((o) => o !== undefined);
   const result = [cmd];
   const depth = rc.depth + 1;
   if (depth > MAX_DEPTH || argv.length === 0) return result;

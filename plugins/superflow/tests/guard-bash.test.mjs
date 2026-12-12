@@ -607,6 +607,13 @@ describe('night rules (criterion 22, safety)', () => {
     ['night: New-Item -ItemType h', 'New-Item -ItemType h -Path x -Value queue/night-state.json', { night: NIGHT, dialect: 'powershell' }, 'deny'],
     ['night: New-Item -ItemType:j bound', 'New-Item -ItemType:j -Path ql -Value queue', { night: NIGHT, dialect: 'powershell' }, 'deny'],
     ['night: New-Item of a link with its value from the pipeline', "'queue' | New-Item -ItemType Junction -Path ql", { night: NIGHT, dialect: 'powershell' }, 'deny'],
+    ['night: New-Item -ItemType with a wildcard', 'New-Item -ItemType s* -Path x -Value queue/night-state.json', { night: NIGHT, dialect: 'powershell' }, 'deny'],
+    ['night: New-Item -Type h', 'New-Item -Type h -Path x -Value queue/night-state.json', { night: NIGHT, dialect: 'powershell' }, 'deny'],
+    ['night: PowerShell splatting on a file cmdlet', 'Copy-Item @p', { night: NIGHT, dialect: 'powershell' }, 'deny'],
+    ['night: time -o onto the marker', '/usr/bin/time -o .git/superflow/night.json true', { night: NIGHT }, 'deny'],
+    ['night: time --output= onto the state', 'time --output=queue/night-state.json npm test', { night: NIGHT }, 'deny'],
+    ['night: time -o elsewhere stays allowed', 'time -o build/time.txt npm test', { night: NIGHT }, 'allow'],
+    ['night: fsutil without hardlink stays allowed', 'fsutil fsinfo drives', { night: NIGHT, dialect: 'powershell' }, 'allow'],
     ['night: New-Item -ItemType d stays allowed', 'New-Item -ItemType d -Path build/out', { night: NIGHT, dialect: 'powershell' }, 'allow'],
     ['night: rm of the marker lock', 'rm .git/superflow/night.json.lock', { night: NIGHT }, 'deny'],
     ['night: git config --file reads stay allowed', 'git config --file .git/config --get remote.origin.url', { night: NIGHT }, 'allow'],
@@ -721,10 +728,22 @@ describe('night rules (criterion 22, safety)', () => {
       assert.equal(run({ 'git config --get-regexp': 'remote.origin.push refs/heads/*:refs/heads/*\n' }, night), 'deny');
       assert.equal(run({ 'git config --get-regexp': 'remote.backup.mirror true\n' }, night), 'deny');
       assert.equal(run({ 'git config --get-regexp': 'remote.origin.mirror false\n' }, night), 'allow');
+      assert.equal(run({ 'git config --get-regexp': 'remote.origin.mirror\n' }, night), 'deny');
+      assert.equal(run({ 'git config --get-regexp': 'remote.origin.mirror 2\n' }, night), 'deny');
+      assert.equal(run({ 'git config --get-regexp': new Error('spawn git ENOENT') }, night), 'deny');
       assert.equal(run({ 'git config --get push.default': 'simple\n' }, night), 'allow');
       assert.equal(run({}, night), 'allow');
       assert.equal(run({ 'git config --get push.default': new Error('spawn git ENOENT') }, night), 'deny');
     }
+    // A source without a destination maps through a configured push refspec; push.default plays no part.
+    const named = (cmd, routes, night) => evaluateBash(cmd, { cwd: root, config, exec: mockExec(routes), branch: 'e1/a', tmpDir: FAKE_TMP, env: {}, night })?.decision ?? 'allow';
+    for (const night of [NIGHT, DAY]) {
+      assert.equal(named('git push origin e1/a', { 'git config --get-regexp': 'remote.origin.push refs/heads/e1/a:refs/heads/night/2026-12-11\n' }, night), 'deny');
+      assert.equal(named('git push origin e1/a:e1/a', { 'git config --get-regexp': 'remote.origin.push refs/heads/e1/a:refs/heads/night/2026-12-11\n' }, night), 'allow');
+      assert.equal(named('git push origin e1/a', { 'git config --get push.default': 'matching\n' }, night), 'allow');
+      assert.equal(named('git push origin e1/a', { 'git config --get-regexp': new Error('spawn git ENOENT') }, night), 'deny');
+    }
+    assert.equal(named('git push origin e1/a', { 'git config --get-regexp': 'remote.origin.push refs/heads/e1/a:refs/heads/night/2026-12-11\n' }, null), 'allow');
     // No live night: as in 0.5, the configuration is not read.
     assert.equal(run({ 'git config --get push.default': 'matching\n' }, null), 'allow');
   });

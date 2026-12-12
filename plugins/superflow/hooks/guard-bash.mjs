@@ -749,7 +749,7 @@ function evalPush(args, ctx, current, known, gitCwd, out) {
     }
     if (!guarded) return;
     if (ctx.night?.branch && implicitPushIsWide(ctx, gitCwd)) {
-      deny('git push without a refspec refused while a night is live: push.default=matching, or a push refspec or mirror configured for a remote, may send other branches, the night branch included. Push with an explicit refspec, e.g. git push origin <task-branch>.');
+      deny('git push without a refspec refused while a night is live: push.default=matching, or a push refspec or mirror configured for a remote, may send other branches, the night branch included. Push with source and destination, e.g. git push origin <task-branch>:<task-branch>.');
       return;
     }
     const dest = resolvePushDestination(ctx, gitCwd, remoteArg);
@@ -759,6 +759,10 @@ function evalPush(args, ctx, current, known, gitCwd, out) {
     }
     targets.push({ dst: dest, plus: false, del: false });
   } else {
+    // A source without :<destination> goes where a push refspec configured for the remote maps it.
+    if (ctx.night?.branch && !del && specs.some((sp) => !sp.includes(':')) && implicitPushIsWide(ctx, gitCwd, { explicit: true })) {
+      deny('git push of a source without a destination refused while a night is live: a push refspec or mirror configured for a remote may map it to another branch, the night branch included. Push with source and destination, e.g. git push origin <task-branch>:<task-branch>.');
+    }
     for (const spec of specs) {
       const plus = spec.startsWith('+');
       const s = plus ? spec.slice(1) : spec;
@@ -797,7 +801,7 @@ function evalPush(args, ctx, current, known, gitCwd, out) {
  * True when a push without a refspec may send more than the current branch: push.default is matching,
  * or a remote has a push refspec or mirror set. A lookup that git could not run counts as true.
  */
-function implicitPushIsWide(ctx, cwd) {
+function implicitPushIsWide(ctx, cwd, { explicit = false } = {}) {
   const get = (args) => {
     try {
       return String(ctx.call('git', ['config', ...args], { cwd })).trim();
@@ -805,11 +809,13 @@ function implicitPushIsWide(ctx, cwd) {
       return typeof err?.status === 'number' ? '' : null; // exit 1: not set
     }
   };
-  const mode = get(['--get', 'push.default']);
+  // push.default plays no part when the command names what to push.
+  const mode = explicit ? '' : get(['--get', 'push.default']);
   // Every remote, not only the named one: pushRemote or remote.pushDefault may choose another.
   const remotes = get(['--get-regexp', '^remote\\..*\\.(push|mirror)$']);
   if (mode === null || remotes === null || mode === 'matching') return true;
-  return remotes.split('\n').some((l) => /\.push\s/i.test(l) || /\.mirror\s+(true|yes|on|1)\s*$/i.test(l));
+  // A bare mirror key, or any value but false, no, off and 0 (git reads a number as true unless it is 0), is true.
+  return remotes.split('\n').some((l) => /\.push\s/i.test(l) || (/\.mirror(\s|$)/i.test(l) && !/\.mirror\s+(false|no|off|0+)\s*$/i.test(l)));
 }
 
 function resolvePushDestination(ctx, cwd, remoteArg) {
@@ -1741,6 +1747,8 @@ function nightArgs(argv, powershell) {
       afterDashes = true;
       continue;
     }
+    // PowerShell splatting (Copy-Item @p) hides every parameter.
+    if (powershell && /^@[\w:]+$/.test(a)) unknownLong = true;
     if (afterDashes || !a.startsWith('-') || a === '-') {
       pos.push(...list(a));
       continue;
@@ -1802,6 +1810,8 @@ function nightTargets(cmd, cwd) {
   const out = (cmd.redirects ?? [])
     .filter((r) => NIGHT_WRITE_REDIRECTS.has(r.op) && !(r.op === '>&' && /^(\d+|-)$/.test(r.target)))
     .map((r) => ({ path: cmd.dialect === 'powershell' ? unprovider(r.target) : r.target, tree: false }));
+  // A wrapper's own output file (time -o FILE).
+  for (const o of cmd.wrapperOutputs ?? []) out.push({ path: o, tree: false });
   if (!cmd.argv.length) return out;
   const b = baseName(cmd.argv[0]);
   const file = (p) => out.push({ path: p, tree: false });
