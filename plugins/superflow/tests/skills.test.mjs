@@ -540,11 +540,11 @@ describe('night skills on one night branch (criteria 18, 19, 23)', () => {
     assert.match(review, /For a branch without a PR, post nothing; the clean-up below still applies/);
     assert.match(review, /Then, for a PR or a branch, and whenever a moved PR starts the review again, remove the worktree of step 1/);
     assert.match(review, /under `worktree\.root` \(`\.claude\/worktrees` of the main checkout when it is unset, as a night run does\)/);
-    assert.match(review, /Whether this step applies is decided by the config of step 0 alone: given `--effort`, the script does not read `review\.codex\.enabled`, so neither the head under review nor a config missing from the worktree can turn it off/);
-    // Run alone it keeps the 0.5.0 opt-out; given --effort by review step 4, the reviewed head cannot turn it off.
+    assert.match(review, /Whether this step applies is decided by the config of step 0 alone: given `--caller-config`, the script does not read `review\.codex\.enabled`, so neither the head under review nor a config missing from the worktree can turn it off/);
+    // Run alone it keeps the 0.5.0 opt-out; given --caller-config by review step 4, the reviewed head cannot turn it off.
     assert.match(fs.readFileSync(path.join(PLUGIN, 'scripts', 'codex-review.mjs'), 'utf8'), /if \(codex\.enabled === false && !callerResolved\) unavailable\(/);
     assert.match(review, /The brief names the worktree of step 1 by its absolute path as the root of every read and of every check of a finding, with absolute paths, never the main checkout/);
-    assert.match(review, /`node "\$\{CLAUDE_PLUGIN_ROOT\}\/scripts\/codex-review\.mjs" --tier <T2\|T3> --base <base> --effort <effort> \[--model <model>\] \[--spec <spec path>\]`, with the effort and model of `review\.codex\.T2risk` \/ `review\.codex\.T3` in the config of step 0 \(`high` when it names no effort; no `--model` when it names none, and the script then takes no model from the worktree's config\), since that worktree may lack an uncommitted config/);
+    assert.match(review, /`node "\$\{CLAUDE_PLUGIN_ROOT\}\/scripts\/codex-review\.mjs" --tier <T2\|T3> --base <base> --effort <effort> \[--model <model>\] --caller-config \[--spec <spec path>\]`, with the effort and model of `review\.codex\.T2risk` \/ `review\.codex\.T3` in the config of step 0 \(`high` when it names no effort; no `--model` when it names none: with `--caller-config` the script takes no model from the worktree's config\), since that worktree may lack an uncommitted config/);
     assert.match(fs.readFileSync(path.join(PLUGIN, 'scripts', 'codex-review.mjs'), 'utf8'), /const model = arg\('model', callerResolved \? undefined : choice\.model\);/);
     assert.match(review, /That SHA is the head this review is for, in every pass and in the hidden line of step 6/);
     assert.match(review, /Run in the worktree of step 1 \(in the background for large diffs/);

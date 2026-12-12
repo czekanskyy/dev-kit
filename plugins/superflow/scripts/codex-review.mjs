@@ -1,15 +1,16 @@
 #!/usr/bin/env node
 // Second-family review through the Codex plugin for Claude Code, read-only.
 //
-//   node codex-review.mjs --tier T2|T3 [--base <ref>] [--spec <path>] [--model <id>] [--effort <level>]
+//   node codex-review.mjs --tier T2|T3 [--base <ref>] [--spec <path>] [--model <id>] [--effort <level>] [--caller-config]
 //
 // The Codex plugin's /codex:review commands cannot be invoked by the model and take no model or
 // effort, so this calls the plugin's companion script `task` subcommand directly, WITHOUT --write
 // (read-only). Model and effort default to review.codex.T2risk / review.codex.T3 in the project
-// config, and review.codex.enabled false makes it exit 3, as in 0.5.0. With --effort given, the
-// caller has read its own config (review step 4 runs it in a worktree of the head under review): it
-// has decided that the pass applies, so enabled is not read, and the model comes from --model alone
-// (none: Codex's default). A reviewed head's config can then neither turn it off nor pick its model.
+// config, and review.codex.enabled false makes it exit 3, as in 0.5.0. --caller-config says the
+// caller has read its own config (review step 4 runs this in a worktree of the head under review)
+// and decided that the pass applies: enabled is not read then, and the model comes from --model
+// alone (none: Codex's default), so a reviewed head's config can neither turn the pass off nor pick
+// its model.
 // Exit codes: 0 review printed, 3 Codex unavailable (caller continues single-family), 1 error.
 import { execFileSync, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
@@ -44,7 +45,7 @@ const config = loadConfig(process.cwd());
 const root = config.repoRoot;
 const codex = config.review?.codex ?? {};
 const choice = (tier === 'T3' ? codex.T3 : codex.T2risk) ?? {};
-const callerResolved = process.argv.includes('--effort');
+const callerResolved = process.argv.includes('--caller-config');
 if (codex.enabled === false && !callerResolved) unavailable('disabled in workflow.json (review.codex.enabled)');
 const model = arg('model', callerResolved ? undefined : choice.model);
 const effort = arg('effort', choice.effort ?? 'high');

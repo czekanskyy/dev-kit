@@ -76,17 +76,17 @@ or the tier is T3 (`review.codex.T3`).
 
 - Run in the worktree of step 1 (in the background for large diffs, it can take minutes): `node
   "${CLAUDE_PLUGIN_ROOT}/scripts/codex-review.mjs" --tier <T2|T3> --base <base> --effort <effort>
-  [--model <model>] [--spec <spec path>]`, with the effort and model of `review.codex.T2risk` /
-  `review.codex.T3` in the config of step 0 (`high` when it names no effort; no `--model` when it
-  names none, and the script then takes no model from the worktree's config), since that worktree
-  may lack an uncommitted config. It calls Codex read-only (T3 asks for an adversarial review). Do
-  not use `/codex:review` or `/codex:adversarial-review`: they cannot be invoked by the model and
-  take no model or effort.
+  [--model <model>] --caller-config [--spec <spec path>]`, with the effort and model of
+  `review.codex.T2risk` / `review.codex.T3` in the config of step 0 (`high` when it names no effort;
+  no `--model` when it names none: with `--caller-config` the script takes no model from the
+  worktree's config), since that worktree may lack an uncommitted config. It calls Codex read-only
+  (T3 asks for an adversarial review). Do not use `/codex:review` or `/codex:adversarial-review`:
+  they cannot be invoked by the model and take no model or effort.
 - Exit 3 (`CODEX_UNAVAILABLE`: not installed, not logged in, or out of limits): continue with Claude
   only and record "single-family review" for the PR comment and the report. Exit 1: report the error
   and continue single-family. Whether this step applies is decided by the config of step 0 alone:
-  given `--effort`, the script does not read `review.codex.enabled`, so neither the head under
-  review nor a config missing from the worktree can turn it off.
+  given `--caller-config`, the script does not read `review.codex.enabled`, so neither the head
+  under review nor a config missing from the worktree can turn it off.
 
 ## 5. Merge findings
 
