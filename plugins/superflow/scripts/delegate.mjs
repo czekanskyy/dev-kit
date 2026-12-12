@@ -97,7 +97,8 @@ let gitBin = null;
 function gitProgram() {
   if (gitBin) return gitBin;
   const names = process.platform === 'win32' ? ['git.com', 'git.exe'] : ['git'];
-  for (const dir of (process.env.PATH ?? '').split(path.delimiter).filter(Boolean)) {
+  for (const entry of (process.env.PATH ?? '').split(path.delimiter).filter(Boolean)) {
+    const dir = process.platform === 'win32' ? entry.replace(/^"(.*)"$/, '$1') : entry; // Windows allows a quoted entry
     for (const name of names) {
       const candidate = path.resolve(dir, name);
       try {
@@ -356,7 +357,8 @@ function unavailable(cli, why) {
   return { code: 3, out: `${cli.toUpperCase()}_UNAVAILABLE: ${why}\n` };
 }
 
-const timedOut = (run) => run.error?.code === 'ETIMEDOUT' || Boolean(run.signal);
+/** Node's own timer stopped the CLI (a crash or a full output buffer is another error, with its output). */
+const timedOut = (run) => run.error?.code === 'ETIMEDOUT';
 
 function late(cli) {
   const minutes = Math.round(TIMEOUT / 60000);
@@ -491,6 +493,7 @@ function runGrok(opts, root, range, text) {
 
 /** Runs one delegation. Returns { code, out, err }. */
 export function delegate(opts, cwd = process.cwd()) {
+  gitProgram(); // found now, before any CLI runs, and a missing git is said as such
   const config = loadConfig(cwd);
   const root = config.repoRoot;
   let range = null;

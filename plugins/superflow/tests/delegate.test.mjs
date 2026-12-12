@@ -64,7 +64,7 @@ function grokBin() {
  * Runs delegate.mjs in cwd with a clean environment: the fake home, PATH = [bin] + git, the fake's
  * mode and log, and Windows' default program search (the current folder first) back on.
  */
-function delegate(cwd, args, { mode = 'ok', codex = true, grok = true, marker = '', pathBefore = [], env: extra = {} } = {}) {
+function delegate(cwd, args, { mode = 'ok', codex = true, grok = true, marker = '', pathBefore = [], gitPath = GIT_DIR, env: extra = {} } = {}) {
   const log = path.join(tmp('superflow-log-'), 'calls.jsonl');
   const h = home({ codex });
   const env = {};
@@ -72,7 +72,7 @@ function delegate(cwd, args, { mode = 'ok', codex = true, grok = true, marker = 
   Object.assign(env, {
     HOME: h,
     USERPROFILE: h,
-    PATH: [...(grok ? [grokBin()] : []), ...pathBefore, GIT_DIR].join(path.delimiter),
+    PATH: [...(grok ? [grokBin()] : []), ...pathBefore, ...(gitPath ? [gitPath] : [])].join(path.delimiter),
     FAKE_CLI_MODE: mode,
     FAKE_CLI_LOG: log,
     FAKE_CLI_MARKER: marker,
@@ -418,6 +418,18 @@ describe('Grok (a temporary detached worktree, read-only flags, the tree checked
     assert.equal(r.status, 1, r.out);
     assert.match(r.out, /changed the working tree: git(\.exe)?\b/);
     assert.doesNotMatch(r.out, /Command failed/);
+  });
+
+  test('git found through a quoted PATH entry on Windows; no git on PATH is said as such, in diff mode too', () => {
+    if (process.platform === 'win32') {
+      const r = delegate(repo(), ['diff', '--base', 'base'], { gitPath: `"${GIT_DIR}"` });
+      assert.equal(r.status, 0, r.out);
+      assert.match(r.stdout, /FAKE-FINDING/);
+    }
+    const none = delegate(repo(), ['diff', '--base', 'base'], { gitPath: null });
+    assert.equal(none.status, 1, none.out);
+    assert.match(none.out, /delegate: git is not on PATH/);
+    assert.deepEqual(none.calls, []);
   });
 
   test('a CLI that does not finish in time is stopped, and the call says so (exit 1)', () => {
