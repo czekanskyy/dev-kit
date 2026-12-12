@@ -533,7 +533,7 @@ describe('launch and design (criterion 28, D27)', () => {
     assert.match(launch, /The verdict is "not ready" while an audit blocker is open or a blocking item failed \(web 1, 2, 4, 9 and 10, desktop 1 to 4\), and "not checked" while a blocking item could not run \(no production URL: web 1, 2 and 4; no release run of the tip's code: desktop 4\)\. "ready" needs every blocking item ok and names the manual items still open\./);
   });
 
-  test('launch takes desktop bundles only from release jobs of the tip's code, one per OS', () => {
+  test('launch takes desktop bundles only from release jobs of the code of the tip, one per OS', () => {
     const launch = read('launch');
     // An older successful run built other code (Codex round 4); a merge or tag on the protected branch has another SHA but the same tree.
     assert.match(launch, /list its runs \(`gh run list --workflow <name\.yml> -L 50 --json databaseId,headSha,status,conclusion,createdAt`\) and keep those whose commit has the tip's tree \(`gh api repos\/\{owner\}\/\{repo\}\/commits\/<headSha> --jq \.commit\.tree\.sha` equals `git rev-parse <tip>\^\{tree\}`/);
