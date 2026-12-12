@@ -64,8 +64,9 @@ Rule changes and anything that alters a project decision are never applied witho
 ## Phase 3: apply
 
 Apply the chosen fixes as one task through the `/superflow:build` conventions:
-- Pure text corrections: T0. Restructured docs, rule changes, config or `.claude/` changes: T1 (the
-  config and hook files will trigger the guard's ask prompt; that is expected).
+- Pure text corrections: T0. Restructured docs, rule changes, config or `.claude/` changes: T1, or
+  T2 when they touch a risk path (every preset marks `.claude/**`); the config and hook files will
+  trigger the guard's ask prompt, which is expected.
 - Fresh branch from the integration branch per `branches.work`, edits in the `languages.docs`
   language, docs check, `gate.mjs --tier <Tn> --post-status`, pull request into the integration
   branch with the configured sections, merge per tier policy.

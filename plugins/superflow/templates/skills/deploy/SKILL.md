@@ -52,7 +52,8 @@ Fill this in once, then keep it current (the values below are placeholders):
    application): say there is no rollback target, and step 1.4 lists every migration.
 4. Migrations in this release: list them (`git diff --name-only <deployed>..<sha>` under the
    migrations folder). A destructive one (drop, rename, type change, new required column on a table
-   with rows) needs its expand step deployed first; otherwise stop and say so.
+   with rows) needs its expand step deployed first; otherwise stop and say so. On a first deploy
+   the database may be new: ask the user instead of stopping.
 
 ## 2. Deploy and wait
 
@@ -72,9 +73,12 @@ Fill this in once, then keep it current (the values below are placeholders):
    no rollback. Record each status change with its time.
 4. More than one server (`GET $COOLIFY_URL/api/v1/applications/<uuid>/destinations`, `read`, lists
    more than the primary): after the main deployment finishes, Coolify queues one deployment per
-   additional server, each with `parent_deployment_uuid` set to the main one. Find them in
-   `GET $COOLIFY_URL/api/v1/deployments/applications/<uuid>` and wait for each as in step 2.3. The
-   deploy is done only when every one is `finished`; one that fails is a failure (step 4).
+   additional server, each with `parent_deployment_uuid` set to the main one: expect one per
+   destination with `is_primary` false. Find them in
+   `GET $COOLIFY_URL/api/v1/deployments/applications/<uuid>` and wait for each as in step 2.3; the
+   main one is `finished` before they are queued, so none found yet is not done. The deploy is done
+   only when every expected one is `finished`; one that fails, or is still missing when the wait of
+   step 2.3 ends, is a failure (step 4).
 5. Migrations run when the new container starts (the app's start command, or `prodMigrations` for
    Payload), so a failed migration shows as a failed deployment or a failing health check.
 
@@ -107,7 +111,7 @@ contract, and a failed release is never retried in a loop.
 ## 5. Report
 
 ```
-Environment: <name>   Commit: <short sha>   Gate: <tier> on <short sha>   Deployment: <uuid>
+Environment: <name>   Commit: <short sha>   Gate: <tier> on <short sha>   Deployment: <deployment_uuid>
 Status: finished | failed (<status>) | rolled back to <short sha>
 Checks: health <ok|failed>, smoke <n ok / m>, commit <ok|differs>
 Migrations: <list, destructive marked>

@@ -73,5 +73,6 @@ only while the head is still `<tip>`, and to run this skill again after any late
 ```
 Stage: <stage>   PR: <url>   Commits: <n>   Gate: <tier> on <short sha>
 Destructive migrations: <list, or none>   Manual checks: <n>
-Next: the user reads and merges the pull request, then runs the deploy.
+Next: the user reads the pull request and merges it with a merge commit (a squash would put every
+earlier stage in the next range), then deploys or releases it.
 ```

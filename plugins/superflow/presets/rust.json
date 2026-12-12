@@ -1,0 +1,56 @@
+{
+  "name": "rust",
+  "description": "A Rust crate or workspace on Cargo with a committed Cargo.lock: rustfmt, Clippy with warnings denied, cargo test.",
+  "config": {
+    "branches": { "integration": "dev", "protected": ["main"], "remote": "origin" },
+    "commands": {
+      "format": "cargo fmt --all --check",
+      "lint": "cargo clippy --workspace --all-targets --locked -- -D warnings",
+      "test": "cargo test --workspace --locked",
+      "build": "cargo build --workspace --locked",
+      "docs": "cargo doc --workspace --no-deps --locked"
+    },
+    "gate": {
+      "steps": ["format", "lint", "test"],
+      "maxParallel": 1
+    },
+    "stopCheck": {
+      "commands": ["cargo fmt --all --check"],
+      "codeGlobs": ["**/*.rs"]
+    },
+    "riskPaths": {
+      "globs": [
+        ".claude/**",
+        ".github/**",
+        ".gitattributes",
+        ".gitmodules",
+        ".husky/**",
+        ".env.example",
+        "**/Dockerfile*",
+        "**/docker-compose*.y*ml",
+        "**/compose*.y*ml",
+        "nixpacks.toml",
+        "**/Cargo.toml",
+        "**/Cargo.lock",
+        "**/build.rs",
+        "**/rust-toolchain",
+        "**/rust-toolchain.toml",
+        "**/.cargo/**",
+        "**/clippy.toml",
+        "**/.clippy.toml",
+        "**/deny.toml",
+        "**/migrations/**"
+      ],
+      "contentPatterns": ["\\bunsafe\\b", "std::process::Command"],
+      "alwaysT3": ["new unsafe code", "a breaking change to the public API of a published crate"]
+    },
+    "guard": {
+      "immutableOnceMerged": ["**/migrations/**/*.sql"],
+      "removableDirs": ["node_modules", ".next", "dist", "build", "coverage", ".turbo", "tmp", ".cache", "target"]
+    },
+    "worktree": { "root": ".claude/worktrees" }
+  },
+  "skills": ["release-stage", "write-tests"],
+  "runners": ["cargo"],
+  "recommend": []
+}

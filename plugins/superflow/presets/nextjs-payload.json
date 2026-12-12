@@ -1,0 +1,99 @@
+{
+  "name": "nextjs-payload",
+  "description": "A Next.js app with Payload CMS 3 on pnpm: Vitest, Playwright, Payload migrations, deployed with Coolify.",
+  "config": {
+    "branches": { "integration": "dev", "protected": ["main"], "remote": "origin" },
+    "commands": {
+      "install": "pnpm install --frozen-lockfile",
+      "lint": "pnpm lint",
+      "lintFiles": "pnpm exec eslint {files}",
+      "typecheck": "pnpm exec next typegen && pnpm exec tsc --noEmit",
+      "test": "pnpm exec vitest run",
+      "testFiles": "pnpm exec vitest run {files}",
+      "build": "pnpm build",
+      "e2e": "pnpm exec playwright test",
+      "dev": "pnpm dev",
+      "generate": "pnpm payload generate:types && pnpm payload generate:importmap",
+      "migrate": "pnpm payload migrate",
+      "outdated": "pnpm outdated --format json",
+      "audit": "pnpm audit --json"
+    },
+    "gate": {
+      "steps": [
+        "install",
+        { "name": "typecheck", "run": "typecheck", "parallel": true, "locks": ["next-output"] },
+        { "name": "lint", "run": "lint", "parallel": true },
+        { "name": "test", "run": "test", "parallel": true },
+        { "name": "build", "run": "build", "parallel": true, "locks": ["next-output"] },
+        { "name": "e2e", "run": "e2e", "minTier": "T2", "parallel": true, "locks": ["next-output"], "env": { "CI": "1" } }
+      ],
+      "maxParallel": 2
+    },
+    "stopCheck": {
+      "commands": ["pnpm exec eslint {files}"],
+      "codeGlobs": ["src/**/*.ts", "src/**/*.tsx"]
+    },
+    "onEdit": [
+      {
+        "match": ["src/collections/**", "src/globals/**", "src/fields/**", "src/blocks/**", "src/payload.config.ts"],
+        "remind": "Payload schema changed: run the generate command, then create a migration with pnpm payload migrate:create."
+      }
+    ],
+    "riskPaths": {
+      "globs": [
+        ".claude/**",
+        ".github/**",
+        ".gitattributes",
+        ".gitmodules",
+        ".husky/**",
+        ".env.example",
+        "**/Dockerfile*",
+        "**/docker-compose*.y*ml",
+        "**/compose*.y*ml",
+        "nixpacks.toml",
+        "package.json",
+        "pnpm-lock.yaml",
+        ".npmrc",
+        ".nvmrc",
+        ".node-version",
+        "tsconfig*.json",
+        "eslint.config.*",
+        ".eslintrc*",
+        "vitest.config.*",
+        "pnpm-workspace.yaml",
+        "playwright.config.*",
+        "next.config.*",
+        "middleware.ts",
+        "proxy.ts",
+        "instrumentation*.ts",
+        "src/app/api/**",
+        "**/route.ts",
+        "src/app/(payload)/**",
+        "src/payload.config.ts",
+        "src/access/**",
+        "src/collections/**",
+        "src/globals/**",
+        "src/fields/**",
+        "src/blocks/**",
+        "src/hooks/**",
+        "src/endpoints/**",
+        "src/migrations/**"
+      ],
+      "contentPatterns": ["process\\.env", "NEXT_PUBLIC_", "[\"']use server[\"']", "dangerouslySetInnerHTML"],
+      "alwaysT3": [
+        "destructive migration: dropping a field or collection, or changing a field type",
+        "authentication or access control redesign"
+      ]
+    },
+    "guard": {
+      "generated": ["src/payload-types.ts", "src/app/(payload)/admin/importMap.js"],
+      "immutableOnceMerged": ["src/migrations/20*.ts", "src/migrations/20*.json"]
+    },
+    "worktree": { "root": ".claude/worktrees" }
+  },
+  "skills": ["deploy", "release-stage", "write-tests"],
+  "runners": ["vitest", "playwright"],
+  "recommend": [
+    "the official Payload plugin, pinned to its 3.x branch: /plugin marketplace add payloadcms/payload#3.x, then /plugin install payload@payload-marketplace (the payload skill shows the settings.json keys that pin it for the team)"
+  ]
+}

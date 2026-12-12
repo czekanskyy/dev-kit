@@ -9,8 +9,8 @@ import path from 'node:path';
 import { describe, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { validateProject } from '../scripts/config.mjs';
-import { InitError, applyInit, ignoreLines, planInit, projectId } from '../scripts/init.mjs';
-import { readJson } from '../scripts/lib/config.mjs';
+import { InitError, SLINT_RECOMMEND, applyInit, ignoreLines, planInit, presetNames, projectId, usesSlint } from '../scripts/init.mjs';
+import { anyGlob, readJson } from '../scripts/lib/config.mjs';
 import { denyList, denyPattern, unquote, yamlProblem } from './helpers.mjs';
 
 const TESTS = path.dirname(fileURLToPath(import.meta.url));
@@ -513,7 +513,8 @@ describe('the project skill templates (criterion 30)', () => {
   }
 
   test('every placeholder is one init fills or `gh api` fills', () => {
-    for (const [rel, text] of Object.entries(files)) {
+    // Presets hold the config's own placeholders ({files}, {stage}); init fills only skills and runners.
+    for (const [rel, text] of Object.entries(files).filter(([rel]) => !rel.startsWith('presets/'))) {
       // Git's `<rev>^{tree}` is not a placeholder.
       for (const m of text.matchAll(/(?<!\^)\{(\w+)\}/g)) assert.ok(PLACEHOLDERS.has(m[1]), `${rel}: {${m[1]}}`);
     }
@@ -548,5 +549,259 @@ describe('the project skill templates (criterion 30)', () => {
     const names = denyList();
     assert.ok(names.length, '.local/client-names.txt lists no name');
     for (const [rel, text] of Object.entries(files)) for (const n of names) assert.doesNotMatch(text, denyPattern(n), `${rel}: ${n}`);
+  });
+});
+
+const PRESETS = ['nextjs-payload', 'rust', 'tauri'];
+/** The project skills and test runners each stack needs. */
+const PRESET_PARTS = {
+  'nextjs-payload': { skills: ['deploy', 'release-stage', 'write-tests'], runners: ['vitest', 'playwright'] },
+  rust: { skills: ['release-stage', 'write-tests'], runners: ['cargo'] },
+  tauri: { skills: ['release', 'release-stage', 'write-tests'], runners: ['vitest', 'cargo'] },
+};
+const DEFAULT_REMOVABLE = readJson(path.join(PLUGIN, 'defaults.json')).guard.removableDirs;
+const INIT_PLACEHOLDER = /(?<!\^)\{(?:project|integration|work|protected|runners)\}/;
+/** The plan for a preset with the plugin's own templates, in an empty project, and its parsed config. */
+function presetPlan(name, root = project()) {
+  const p = planInit({ root, preset: name });
+  return { p, config: JSON.parse(p.files.find((f) => f.path === '.claude/workflow.json').content), preset: readJson(path.join(PLUGIN, 'presets', `${name}.json`)) };
+}
+/** The commands the gate runs, in order: a step names a command key, or an object step's run does. */
+const gateCommands = (config) => config.gate.steps.map((s) => config.commands[typeof s === 'string' ? s : s.run]);
+
+describe('the presets (criterion 27, task 5.4)', () => {
+  test('the plugin ships exactly nextjs-payload, rust and tauri, and --list names them', () => {
+    assert.deepEqual(presetNames(), PRESETS);
+    const r = spawnSync(process.execPath, [SCRIPT, '--list'], { encoding: 'utf8' });
+    assert.deepEqual(r.stdout.trim().split(/\r?\n/), PRESETS);
+  });
+
+  for (const name of PRESETS) {
+    test(`${name}: the config validates, every gate step is a command, and agent worktrees go under .claude/worktrees`, () => {
+      const { config, preset } = presetPlan(name);
+      assert.equal(preset.name, name);
+      assert.ok(preset.description.length >= 40 && preset.description.length <= 160, preset.description);
+      assert.deepEqual(validateProject(config), []);
+      assert.equal(config.$schema, SCHEMA_URL);
+      for (const [i, cmd] of gateCommands(config).entries()) assert.equal(typeof cmd, 'string', `gate step ${i + 1} names a command`);
+      assert.equal(config.worktree.root, '.claude/worktrees');
+      assert.deepEqual(ignoreLines(config).filter((l) => l === '/.claude/worktrees/'), ['/.claude/worktrees/'], 'one ignore line, not two');
+    });
+
+    test(`${name}: init copies the skills it names with every init placeholder filled, and write-tests holds exactly its runners`, () => {
+      const { p, preset } = presetPlan(name);
+      assert.deepEqual({ skills: preset.skills, runners: preset.runners }, PRESET_PARTS[name]);
+      const skills = [...new Set(p.files.filter((f) => f.path.startsWith('.claude/skills/')).map((f) => f.path.split('/')[2]))].sort();
+      assert.deepEqual(skills, [...preset.skills].sort());
+      for (const s of preset.skills) assert.ok(Object.hasOwn(TEMPLATE_SKILLS, s), s);
+      for (const f of p.files.filter((x) => x.path.startsWith('.claude/skills/'))) {
+        assert.doesNotMatch(f.content, INIT_PLACEHOLDER, f.path);
+      }
+      const writeTests = p.files.find((f) => f.path === '.claude/skills/write-tests/SKILL.md').content;
+      for (const r of Object.keys(RUNNERS)) {
+        const title = fs.readFileSync(path.join(TEMPLATES, 'runners', `${r}.md`), 'utf8').split(/\r?\n/)[0];
+        assert.equal(writeTests.includes(title), preset.runners.includes(r), `${r}: ${title}`);
+      }
+    });
+  }
+
+  // One file per class that can change the build, the toolchain, runtime config, permissions,
+  // generated code or migrations (the scope in the PR), and files outside every class.
+  const COMMON_RISK = ['.claude/workflow.json', '.claude/settings.json', '.claude/skills/deploy/SKILL.md', '.github/workflows/ci.yml', '.gitattributes', '.gitmodules', '.husky/pre-commit', '.env.example'];
+  const RUST_RISK = ['Cargo.toml', 'crates/core/Cargo.toml', 'Cargo.lock', 'build.rs', 'crates/core/build.rs', 'rust-toolchain', 'rust-toolchain.toml', '.cargo/config.toml', 'crates/core/.cargo/config.toml', 'clippy.toml', '.clippy.toml', 'deny.toml'];
+  const RISK_SWEEP = {
+    'nextjs-payload': {
+      risk: [...COMMON_RISK, 'Dockerfile', 'docker/Dockerfile.prod', 'docker-compose.yml', 'compose.yaml', 'nixpacks.toml', 'package.json', 'pnpm-lock.yaml', 'pnpm-workspace.yaml', '.npmrc', '.nvmrc', '.node-version', 'tsconfig.json', 'eslint.config.mjs', '.eslintrc.json', 'vitest.config.ts', 'playwright.config.ts', 'next.config.mjs', 'middleware.ts', 'src/middleware.ts', 'proxy.ts', 'src/proxy.ts', 'instrumentation.ts', 'src/instrumentation-client.ts', 'src/app/api/health/route.ts', 'src/app/api/_lib/auth.ts', 'src/app/(frontend)/feed/route.ts', 'src/app/(payload)/admin/[[...segments]]/page.tsx', 'src/payload.config.ts', 'src/access/isAdmin.ts', 'src/collections/Users.ts', 'src/globals/Header.ts', 'src/fields/slug.ts', 'src/blocks/Hero.ts', 'src/hooks/revalidate.ts', 'src/endpoints/export.ts', 'src/migrations/20250101_120000.ts'],
+      plain: ['src/components/Button.tsx', 'src/app/(frontend)/page.tsx', 'README.md', 'tailwind.config.ts'],
+    },
+    rust: {
+      risk: [...COMMON_RISK, ...RUST_RISK, 'Dockerfile', 'docker-compose.yml', 'nixpacks.toml', 'migrations/20250101120000_init.sql', 'migrations/2025-01-01-120000_init/up.sql', 'crates/db/migrations/20250101120000_init.sql'],
+      plain: ['src/lib.rs', 'src/parse.rs', 'tests/parse.rs', 'README.md', 'rustfmt.toml'],
+    },
+    tauri: {
+      risk: [...COMMON_RISK, ...RUST_RISK.map((f) => (f.startsWith('crates/') ? f.replace('crates/core/', 'src-tauri/') : f)), 'src-tauri/Cargo.toml', 'src-tauri/Cargo.lock', 'src-tauri/build.rs', 'src-tauri/.cargo/config.toml', 'package.json', 'package-lock.json', '.npmrc', '.nvmrc', 'tsconfig.json', 'eslint.config.js', 'vitest.config.ts', 'vite.config.ts', 'src-tauri/tauri.conf.json', 'src-tauri/tauri.conf.json5', 'src-tauri/tauri.windows.conf.json', 'src-tauri/Tauri.toml', 'src-tauri/Tauri.macos.toml', 'src-tauri/capabilities/default.json', 'src-tauri/permissions/fs.toml', 'src-tauri/Info.plist', 'src-tauri/Entitlements.plist', 'src-tauri/app.entitlements', 'src-tauri/windows/hooks.nsh', 'src-tauri/wix/main.wxs', 'src-tauri/nsis/installer.nsi', 'src-tauri/gen/android/app/src/main/AndroidManifest.xml', 'src-tauri/gen/apple/project.yml', 'src-tauri/src/lib.rs', 'src-tauri/src/main.rs', 'src-tauri/src/commands.rs', 'src-tauri/src/commands/files.rs', 'src-tauri/migrations/0001_init.sql'],
+      plain: ['src/App.tsx', 'src/main.ts', 'index.html', 'src-tauri/src/util/format.rs', 'src-tauri/icons/icon.png', 'README.md'],
+    },
+  };
+
+  for (const [name, { risk, plain }] of Object.entries(RISK_SWEEP)) {
+    test(`${name}: every file class in the risk scope is a risk path, and ordinary code is not`, () => {
+      const { config } = presetPlan(name);
+      const root = project();
+      for (const f of risk) assert.ok(anyGlob(config.riskPaths.globs, f, { root }), `${name}: ${f} is a risk path`);
+      for (const f of plain) assert.ok(!anyGlob(config.riskPaths.globs, f, { root }), `${name}: ${f} is not`);
+    });
+  }
+
+  test('the presets agree on the classes they share: the common files everywhere, and the Rust build in rust and tauri', () => {
+    const globs = Object.fromEntries(PRESETS.map((n) => [n, presetPlan(n).config.riskPaths.globs]));
+    const common = ['.claude/**', '.github/**', '.gitattributes', '.gitmodules', '.husky/**', '.env.example'];
+    for (const n of PRESETS) for (const g of common) assert.ok(globs[n].includes(g), `${n}: ${g}`);
+    const rustBuild = globs.rust.filter((g) => /Cargo|build\.rs|rust-toolchain|\.cargo|clippy|deny\.toml|migrations/.test(g));
+    assert.ok(rustBuild.length >= 10, rustBuild.join(' '));
+    for (const g of rustBuild) assert.ok(globs.tauri.includes(g), `tauri: ${g}`);
+    const nodeTools = ['package.json', '.npmrc', '.nvmrc', '.node-version', 'tsconfig*.json', 'eslint.config.*', '.eslintrc*', 'vitest.config.*'];
+    for (const n of ['nextjs-payload', 'tauri']) for (const g of nodeTools) assert.ok(globs[n].includes(g), `${n}: ${g}`);
+    const containers = ['**/Dockerfile*', '**/docker-compose*.y*ml', '**/compose*.y*ml', 'nixpacks.toml'];
+    for (const n of ['nextjs-payload', 'rust']) for (const g of containers) assert.ok(globs[n].includes(g), `${n}: ${g}`);
+  });
+
+  test('migrations stay immutable once merged and generated files are never hand-edited, in each preset that has them', () => {
+    const root = project();
+    const rust = presetPlan('rust').config;
+    for (const f of ['migrations/20250101120000_init.sql', 'migrations/2025-01-01-120000_init/up.sql', 'crates/db/migrations/20250101120000_init.sql']) assert.ok(anyGlob(rust.guard.immutableOnceMerged, f, { root }), f);
+    const tauri = presetPlan('tauri').config;
+    assert.ok(anyGlob(tauri.guard.immutableOnceMerged, 'src-tauri/migrations/0001_init.sql', { root }));
+    assert.ok(anyGlob(tauri.guard.generated, 'src-tauri/gen/schemas/desktop-schema.json', { root }));
+    assert.ok(!anyGlob(tauri.guard.generated, 'src-tauri/gen/android/app/build.gradle.kts', { root }), 'the mobile projects are edited by hand');
+  });
+
+  test('rust and tauri run rustfmt, Clippy with warnings denied and cargo test, locked, and may delete target', () => {
+    for (const name of ['rust', 'tauri']) {
+      const { config } = presetPlan(name);
+      const cargo = gateCommands(config).filter((c) => c.startsWith('cargo '));
+      assert.equal(cargo.length, 3, name);
+      assert.match(cargo[0], /^cargo fmt .*--check/, name);
+      assert.match(cargo[1], /^cargo clippy .*--all-targets .*--locked .*-- -D warnings$/, name);
+      assert.match(cargo[2], /^cargo test .*--locked/, name);
+      for (const c of Object.values(config.commands).filter((c) => /^cargo (?:clippy|test|build|doc)\b/.test(c ?? ''))) assert.match(c, /--locked/, `${name}: ${c}`);
+      for (const d of [...DEFAULT_REMOVABLE, 'target']) assert.ok(config.guard.removableDirs.includes(d), `${name}: ${d}`);
+    }
+  });
+
+  test('tauri builds the frontend before Clippy, since src-tauri compiles against it, and points Cargo at src-tauri', () => {
+    const { config } = presetPlan('tauri');
+    const cmds = gateCommands(config);
+    assert.ok(cmds.indexOf('npm run build') < cmds.findIndex((c) => c.startsWith('cargo clippy')));
+    for (const c of cmds.filter((c) => c.startsWith('cargo '))) assert.match(c, /--manifest-path src-tauri\/Cargo\.toml/);
+  });
+
+  test('tauri fails on a missing frontend test or lint script, and treats capabilities and permissions as risk', () => {
+    const { config } = presetPlan('tauri');
+    for (const key of ['lint', 'test']) assert.doesNotMatch(config.commands[key], /--if-present/, key);
+    const root = project();
+    for (const f of ['src-tauri/capabilities/default.json', 'src-tauri/permissions/fs.toml', 'src-tauri/tauri.conf.json', 'src-tauri/tauri.conf.json5', 'src-tauri/tauri.macos.conf.json', 'src-tauri/tauri.linux.conf.json5', 'src-tauri/Tauri.toml', 'src-tauri/Tauri.windows.toml', 'src-tauri/src/lib.rs', 'src-tauri/src/commands/files.rs']) assert.ok(anyGlob(config.riskPaths.globs, f, { root }), f);
+    assert.ok(!anyGlob(config.riskPaths.globs, 'src-tauri/src/util/format.rs', { root }), 'a helper module is not a risk path by itself');
+    const patterns = config.riskPaths.contentPatterns.map((p) => new RegExp(p));
+    for (const line of ['#[tauri::command]', '#[tauri::command(rename_all = "snake_case")]', '.invoke_handler(tauri::generate_handler![greet, read_file])']) assert.ok(patterns.some((re) => re.test(line)), line);
+    assert.ok(anyGlob(config.stopCheck.codeGlobs, 'src-tauri/src/lib.rs', { root }));
+    assert.ok(config.stopCheck.commands.every((c) => /--check/.test(c)));
+  });
+
+  test('rust checks formatting at stop without rewriting files', () => {
+    const { config } = presetPlan('rust');
+    assert.ok(config.stopCheck.commands.length && config.stopCheck.commands.every((c) => /^cargo fmt .*--check/.test(c)));
+    assert.ok(anyGlob(config.stopCheck.codeGlobs, 'crates/a/src/lib.rs', { root: project() }));
+  });
+
+  test('nextjs-payload deploys with Coolify, runs e2e from T2, and recommends the Payload plugin on its 3.x branch', () => {
+    const { p, config, preset } = presetPlan('nextjs-payload');
+    assert.ok(preset.skills.includes('deploy') && preset.skills.includes('release-stage'));
+    const e2e = config.gate.steps.find((s) => typeof s === 'object' && s.run === 'e2e');
+    assert.equal(e2e.minTier, 'T2');
+    assert.deepEqual(e2e.env, { CI: '1' }, 'Playwright never reuses a dev server another checkout started');
+    for (const name of ['typecheck', 'build', 'e2e']) {
+      assert.deepEqual(config.gate.steps.find((s) => typeof s === 'object' && s.run === name).locks, ['next-output'], name);
+    }
+    assert.match(config.commands.typecheck, /^pnpm exec next typegen && pnpm exec tsc --noEmit$/, 'route types exist in a fresh worktree');
+    const root = project();
+    for (const f of ['src/payload-types.ts', 'src/app/(payload)/admin/importMap.js']) assert.ok(anyGlob(config.guard.generated, f, { root }), f);
+    for (const f of ['src/migrations/20250101_120000.ts', 'src/migrations/20250101_120000_add_slug.json']) assert.ok(anyGlob(config.guard.immutableOnceMerged, f, { root }), f);
+    assert.ok(!anyGlob(config.guard.immutableOnceMerged, 'src/migrations/index.ts', { root }), 'the migration registry stays editable');
+    for (const f of ['src/fields/slug.ts', 'src/blocks/hero.ts', 'src/proxy.ts', 'next.config.mjs']) assert.ok(anyGlob(config.riskPaths.globs, f, { root }), f);
+    assert.equal(p.recommend.length, 1);
+    assert.match(p.recommend[0], /payloadcms\/payload#3\.x/);
+    assert.match(p.recommend[0], /payload@payload-marketplace/);
+  });
+
+  test('a runner the templates lack, a runner name that leaves the folder, and a {runners} skill with no runners are refused', () => {
+    const base = { name: 'x', config: { branches: { integration: 'dev', protected: ['main'] }, commands: { test: 'npm test' }, gate: { steps: ['test'] } } };
+    const root = project();
+    assert.throws(() => planInit({ root, preset: { ...base, skills: ['write-tests'], runners: ['jest'] } }), (e) => e instanceof InitError && /runner "jest" has no section/.test(e.message));
+    assert.throws(() => planInit({ root, preset: { ...base, runners: ['../skills'] } }), (e) => e instanceof InitError && /lowercase/.test(e.message));
+    assert.throws(() => planInit({ root, preset: { ...base, skills: ['write-tests'] } }), (e) => e instanceof InitError && /needs runner sections/.test(e.message));
+  });
+
+  test('init fills Markdown only: another file of a skill template is copied as it is', () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'superflow-templates-'));
+    for (const f of ['agents.md', 'claude.md']) fs.copyFileSync(path.join(TEMPLATES, f), path.join(dir, f));
+    write(dir, 'skills/notes/SKILL.md', '# {project} on {integration}\n');
+    write(dir, 'skills/notes/scripts/run.sh', 'echo {project} {integration}\n');
+    const preset = { name: 'x', config: { branches: { integration: 'dev', protected: ['main'] }, commands: { test: 'npm test' }, gate: { steps: ['test'] } }, skills: ['notes'] };
+    const files = Object.fromEntries(planInit({ root: project(), preset, templatesDir: dir }).files.map((f) => [f.path, f.content]));
+    assert.equal(files['.claude/skills/notes/SKILL.md'], '# demo-app on dev\n');
+    assert.equal(files['.claude/skills/notes/scripts/run.sh'], 'echo {project} {integration}\n');
+  });
+
+  test('the runner sections take the line endings of the skill they go into', () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'superflow-templates-'));
+    for (const f of ['agents.md', 'claude.md']) fs.copyFileSync(path.join(TEMPLATES, f), path.join(dir, f));
+    write(dir, 'skills/write-tests/SKILL.md', '---\r\nname: write-tests\r\n---\r\n\r\n# Tests\r\n\r\n{runners}\r\n');
+    write(dir, 'runners/one.md', '### One\n\nFirst.\n');
+    write(dir, 'runners/two.md', '### Two\n');
+    const preset = { name: 'x', config: { branches: { integration: 'dev', protected: ['main'] }, commands: { test: 'npm test' }, gate: { steps: ['test'] } }, skills: ['write-tests'], runners: ['one', 'two'] };
+    const text = planInit({ root: project(), preset, templatesDir: dir }).files.find((f) => f.path === '.claude/skills/write-tests/SKILL.md').content;
+    assert.equal(text, '---\r\nname: write-tests\r\n---\r\n\r\n# Tests\r\n\r\n### One\r\n\r\nFirst.\r\n\r\n### Two\r\n');
+  });
+});
+
+describe('init recommends the official Slint plugin for a Slint project (criterion 27, task 5.4)', () => {
+  test('finds a .slint file or a slint dependency within three folders, and nothing else', () => {
+    const cases = [
+      [{}, false],
+      [{ 'ui/app.slint': 'export component App {}' }, true],
+      [{ 'Cargo.toml': '[dependencies]\nslint = "1.9"\n' }, true],
+      [{ 'src-tauri/Cargo.toml': '[dependencies.slint]\nversion = "1.9"\n' }, true],
+      [{ 'Cargo.toml': '[dependencies]\nserde = "1"\n# slint later\n' }, false],
+      [{ 'node_modules/x/ui.slint': '' }, false],
+      [{ 'target/x/ui.slint': '' }, false],
+      [{ 'dist/ui.slint': '' }, false],
+      [{ 'build/ui.slint': '' }, false],
+      [{ 'Cargo.toml': '[target.x86_64-pc-windows-msvc.dependencies.slint]\nversion = "1.9"\n' }, true],
+      [{ 'Cargo.toml': "[target.'cfg(unix)'.dependencies.slint]\nversion = \"1.9\"\n" }, true],
+      [{ 'Cargo.toml': '[target."cfg(windows)".dependencies.slint]\nversion = "1.9"\n' }, true],
+      [{ 'Cargo.toml': '[dev-dependencies.slint]\nversion = "1.9"\n' }, false],
+      [{ 'Cargo.toml': '[workspace.dependencies.slint]\nversion = "1.9"\n' }, true],
+      [{ 'crates/ui/Cargo.toml': '[dependencies]\nslint.workspace = true\n' }, true],
+      [{ 'Cargo.toml': '[dependencies]\nslint-build = "1.9"\n' }, false],
+      [{ '.hidden/ui.slint': '' }, false],
+      [{ 'a/b/c/d/ui.slint': '' }, false],
+      [{ 'a/b/c/ui.slint': '' }, true],
+    ];
+    for (const [files, expected] of cases) {
+      const root = project();
+      for (const [rel, text] of Object.entries(files)) write(root, rel, text);
+      assert.equal(usesSlint(root), expected, JSON.stringify(Object.keys(files)));
+    }
+  });
+
+  test('does not follow a link out of the project', () => {
+    const outside = project();
+    write(outside, 'ui/app.slint', '');
+    const root = project();
+    fs.symlinkSync(path.join(outside, 'ui'), path.join(root, 'ui'), 'junction');
+    assert.equal(usesSlint(root), false);
+  });
+
+  test('the dry run prints the Slint line with its warnings for a Slint project, and none otherwise', () => {
+    const root = project();
+    write(root, 'Cargo.toml', '[package]\nname = "demo"\n\n[dependencies]\nslint = "1.9"\n');
+    const out = spawnSync(process.execPath, [SCRIPT, '--preset', 'rust', '--dry-run'], { cwd: root, encoding: 'utf8' }).stdout;
+    assert.ok(out.split(/\r?\n/).includes(`recommend ${SLINT_RECOMMEND}`));
+    assert.match(SLINT_RECOMMEND, /\/plugin marketplace add slint-ui\/ai-plugins/);
+    assert.match(SLINT_RECOMMEND, /\/plugin install slint@slint/);
+    assert.match(SLINT_RECOMMEND, /MCP server/);
+    assert.match(SLINT_RECOMMEND, /attribution/);
+    assert.match(SLINT_RECOMMEND, /embedded/);
+    const plain = spawnSync(process.execPath, [SCRIPT, '--preset', 'rust', '--dry-run'], { cwd: project(), encoding: 'utf8' }).stdout;
+    assert.doesNotMatch(plain, /^recommend /m);
+    assert.deepEqual(fs.readdirSync(root).sort(), ['.git', 'Cargo.toml'], 'a dry run writes nothing');
+  });
+
+  test('the init skill passes each recommend line on and installs none', () => {
+    const skill = fs.readFileSync(path.join(PLUGIN, 'skills', 'init', 'SKILL.md'), 'utf8');
+    assert.match(skill, /`recommend`: a plugin the preset suggests/);
+    assert.match(skill, /Slint plugin, which init names when it finds a `\.slint` file or a `slint`/);
+    assert.match(skill, /never install one/);
   });
 });
