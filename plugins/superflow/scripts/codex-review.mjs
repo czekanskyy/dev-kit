@@ -1,12 +1,17 @@
 #!/usr/bin/env node
 // Second-family review through the Codex plugin for Claude Code, read-only.
 //
-//   node codex-review.mjs --tier T2|T3 [--base <ref>] [--spec <path>] [--model <id>] [--effort <level>]
+//   node codex-review.mjs --tier T2|T3 [--base <ref>] [--spec <path>] [--model <id>] [--effort <level>] [--caller-config]
 //
 // The Codex plugin's /codex:review commands cannot be invoked by the model and take no model or
 // effort, so this calls the plugin's companion script `task` subcommand directly, WITHOUT --write
 // (read-only). Model and effort default to review.codex.T2risk / review.codex.T3 in the project
-// config. Exit codes: 0 review printed, 3 Codex unavailable (caller continues single-family), 1 error.
+// config, and review.codex.enabled false makes it exit 3, as in 0.5.0. --caller-config says the
+// caller has read its own config (review step 4 runs this in a worktree of the head under review)
+// and decided that the pass applies: enabled is not read then, and the model comes from --model
+// alone (none: Codex's default) and the effort from --effort alone (none: high), so a reviewed head's
+// config can neither turn the pass off nor pick its model or effort.
+// Exit codes: 0 review printed, 3 Codex unavailable (caller continues single-family), 1 error.
 import { execFileSync, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -39,10 +44,11 @@ const tier = arg('tier', 'T2');
 const config = loadConfig(process.cwd());
 const root = config.repoRoot;
 const codex = config.review?.codex ?? {};
-if (codex.enabled === false) unavailable('disabled in workflow.json (review.codex.enabled)');
 const choice = (tier === 'T3' ? codex.T3 : codex.T2risk) ?? {};
-const model = arg('model', choice.model);
-const effort = arg('effort', choice.effort ?? 'high');
+const callerResolved = process.argv.includes('--caller-config');
+if (codex.enabled === false && !callerResolved) unavailable('disabled in workflow.json (review.codex.enabled)');
+const model = arg('model', callerResolved ? undefined : choice.model);
+const effort = arg('effort', callerResolved ? 'high' : choice.effort ?? 'high');
 const remote = config.branches?.remote ?? 'origin';
 const base = arg('base', `${remote}/${config.branches?.integration ?? 'main'}`);
 const spec = arg('spec', null);
@@ -64,7 +70,7 @@ const focus = tier === 'T3'
   : 'Review for correctness, security and data safety, concentrating on the risk paths.';
 const prompt = [
   'You are a code reviewer. REVIEW ONLY: do not modify, create or delete any file, do not run commands that change state.',
-  `Review the changes in git range ${range} of the repository in the current directory (use git diff/show to read them).`,
+  `Review the changes in git range ${range} of the repository in the current directory (read them raw, with git diff --no-ext-diff --no-textconv, git show --no-textconv and git log -p --no-textconv).`,
   spec ? `The change implements the spec at ${spec}; check the diff against it.` : '',
   focus,
   'Report findings as a numbered list: file:line | severity (blocker/major/minor) | problem | concrete failure scenario | fix.',

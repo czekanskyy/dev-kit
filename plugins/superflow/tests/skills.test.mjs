@@ -520,6 +520,44 @@ describe('night skills on one night branch (criteria 18, 19, 23)', () => {
     }
   });
 
+  test('the hidden line names the head read before the diff, checked again before the comment is posted', () => {
+    const review = read('review').replace(/\s+/g, ' ');
+    const collect = review.slice(review.indexOf('## 1. Collect'), review.indexOf('## 2.'));
+    assert.ok(collect.indexOf('Head first:') >= 0 && collect.indexOf('Head first:') < collect.indexOf('Then a review worktree of its own at that SHA'), 'review reads the diff before the head');
+    // The diff and the risk come from that SHA, so a push and a push back between the two head reads
+    // cannot put another diff under the line.
+    assert.match(collect, /Then a review worktree of its own at that SHA, for the diff, the risk and every pass, so nothing committed or edited elsewhere meanwhile reaches them: for a PR, `git fetch <remote> pull\/<n>\/head` first \(git still lacks the SHA: the PR moved, start again\); then `git worktree add --no-checkout --detach <path> <SHA>` under `worktree\.root` \(`\.claude\/worktrees` of the main checkout when it is unset, as a night run does\), filled with `git -C <path> read-tree -u --reset HEAD`, which runs fewer of the head's hooks than a checkout, with `\.agent-scope` there holding `review: <SHA>`\./);
+    // The guard lets a worktree go unattended only with .agent-scope and nothing else untracked.
+    assert.match(review, /remove the worktree of step 1 from the main checkout \(the first `worktree` line of `git worktree list --porcelain`\) with `git worktree remove --force <path>` when `worktree\.root` is set and `git -C <path> status --porcelain --ignored` lists only `\.agent-scope` \(the guard then lets it go unattended\); else, or when the removal is refused, leave it and name it in the report with that command, never asking: a night run defers a task whose step asks, and a leftover worktree changes no verdict/);
+    assert.match(collect, /The diff, of that SHA and never of the moving PR \(`gh pr diff` can show a later push\): `git diff --no-ext-diff --no-textconv <base>\.\.\.<SHA>`; any other `git diff` of the head takes both flags, and `git show` or `git log -p` takes `--no-textconv`, so every pass reads the committed text\./);
+    // The base is read once as a SHA, so a fetch elsewhere cannot change the range between passes.
+    assert.match(collect, /`<base>` is the SHA of `<remote>\/<baseRefName>` for a PR, else of `<remote>\/<integration>`, read once with `git rev-parse` after `git fetch <remote> \+<base branch>:refs\/remotes\/<remote>\/<base branch>` and used in every pass/);
+    // The head's config is compared before risk.mjs runs, so its patterns never run when it differs.
+    assert.match(collect, /Risk, in that worktree, which classifies with its own `\.claude\/workflow\.json`: compare that file with the one step 0 loaded first\. When it is missing \(the config is not committed\) or differs \(`git diff --no-index --no-ext-diff --no-textconv --quiet` exits 1: the diff changes it, or the branch forked before a change to it\), run no classification with it \(its patterns are the head's\), take `touchesRisk` as true, say so, and give step 3 the whole diff\. Else: `node "\$\{CLAUDE_PLUGIN_ROOT\}\/scripts\/risk\.mjs" --base <base> --json`/);
+    assert.doesNotMatch(collect, /risk\.mjs" --pr/);
+    assert.match(collect, /with `\.agent-scope` there holding `review: <SHA>`\. Add `\/\.agent-scope`, and `\/<root>\/` when that root lies inside the main checkout and `git check-ignore -q <root>` fails, to `git rev-parse --git-path info\/exclude` when that file lacks them, so no pass and no status of the main checkout counts them\./);
+    // A checkout would run the hooks of the head under review (core.hooksPath relative), so the worktree is filled by read-tree.
+    assert.doesNotMatch(collect, /`git worktree add --detach/);
+    // The worktree keeps the code under review from moving; it does not sandbox it, and the skill says so.
+    assert.match(collect, /That worktree keeps the reviewed code safe from commits and edits made elsewhere; it is no sandbox: a relative `core\.hooksPath`, or a filter or diff driver of the config whose command lies in the tree, runs the head's code there, which can also change its files, as `build` and `prove` run a head they work on \(for a PR neither ran, this review runs it first\)\./);
+    assert.match(review, /run a focused security review of the risk-path hunks of the step 1 diff \(all of it when step 1 took `touchesRisk` as true\)/);
+    assert.match(review, /For a branch without a PR, post nothing; the clean-up below still applies/);
+    assert.match(review, /Then, for a PR or a branch, and whenever step 6 starts the review again, remove the worktree of step 1/);
+    // Every command in the review worktree runs there without moving the session, so its guard keeps the trusted config.
+    assert.match(review, /Run each command there as `git -C <path>` or `\(cd <path> && \.\.\.\)`, never a bare `cd`: the session and its guard stay in the checkout of step 0\./);
+    assert.match(review, /under `worktree\.root` \(`\.claude\/worktrees` of the main checkout when it is unset, as a night run does\)/);
+    assert.match(review, /Whether this step applies is decided by the config of step 0 alone: given `--caller-config`, the script does not read `review\.codex\.enabled`, so neither the head under review nor a config missing from the worktree can turn it off/);
+    // Run alone it keeps the 0.5.0 opt-out; given --caller-config by review step 4, the reviewed head cannot turn it off.
+    assert.match(fs.readFileSync(path.join(PLUGIN, 'scripts', 'codex-review.mjs'), 'utf8'), /if \(codex\.enabled === false && !callerResolved\) unavailable\(/);
+    assert.match(review, /The brief names the worktree of step 1 by its absolute path as the root of every read and of every check of a finding, with absolute paths, never the main checkout/);
+    assert.match(review, /`node "\$\{CLAUDE_PLUGIN_ROOT\}\/scripts\/codex-review\.mjs" --tier <T2\|T3> --base <base> --effort <effort> \[--model <model>\] --caller-config \[--spec <spec path>\]`, with the effort and model of `review\.codex\.T2risk` \/ `review\.codex\.T3` in the config of step 0 \(`high` when it names no effort; no `--model` when it names none: with `--caller-config` the script takes no model from the worktree's config\), since that worktree may lack an uncommitted config/);
+    assert.match(fs.readFileSync(path.join(PLUGIN, 'scripts', 'codex-review.mjs'), 'utf8'), /const model = arg\('model', callerResolved \? undefined : choice\.model\);/);
+    assert.match(review, /That SHA is the head this review is for, in every pass and in the hidden line of step 6/);
+    assert.match(review, /Run in the worktree of step 1 \(in the background for large diffs/);
+    assert.match(review, /either invoke the built-in `\/security-review` in the worktree of step 1, or spawn a second `superflow:reviewer`/);
+    assert.match(review, /Before posting, read `headRefOid` and `baseRefName` again: when either differs from step 1, the PR moved or was retargeted during the review, so post nothing, collect again and review it anew/);
+  });
+
   test('night runs every step through night-branch.mjs and keeps none of the 0.5 merge route', () => {
     const night = read('night');
     for (const cmd of ['start', 'task <id>', 'window', 'merge <pr>', 'finish']) assert.ok(night.includes(`<nb> ${cmd}`), `night does not run night-branch.mjs ${cmd}`);
@@ -563,8 +601,11 @@ describe('night skills on one night branch (criteria 18, 19, 23)', () => {
     // A deferral removes the implementer worktrees whose work came over; the report names what is left.
     const report = read('report').replace(/\s+/g, ' ');
     assert.match(report, /Leftovers: `git worktree list`\. The run's leftovers are the linked worktrees whose `\.agent-scope` holds a `run:` line/);
-    assert.match(report, /give its worktree, its local branch and its remote branch/);
-    assert.match(report, /`git push <remote> --delete <branch>` also closes its PR/);
+    assert.match(report, /give its worktree, its local branch, its remote branch and the commits each tip holds beyond the night branch: `git log --oneline <remote>\/<night>\.\.<branch>` and `<remote>\/<night>\.\.<remote>\/<branch>` after `git fetch <remote> \+<night>:refs\/remotes\/<remote>\/<night> \+<branch>:refs\/remotes\/<remote>\/<branch>` \(the `<night>` part alone when `git ls-remote --exit-code <remote> refs\/heads\/<branch>` exits 2: no remote tip\), where any other failure stops the clean-up and a range git cannot read counts as holding commits/);
+    assert.match(report, /Advise queueing it again under a new id/);
+    assert.match(report, /keep first each tip that holds commits, the local one as `<new name>` and the remote one, when it differs, as `<new name>-remote` \(`git branch`, then `git push <remote> <name>:<name>` for each\); a tip that cannot be read or kept stops the clean-up\. Only then delete the worktree \(what `git -C <worktree> status --porcelain --ignored` lists past `\.agent-scope`, root `\.env\*` and `guard\.removableDirs` goes to the user first; never `--force`\), then the local and the remote branch/);
+    // The delete leases the tip kept above, so a push made after the backup is never deleted.
+    assert.match(report, /`git push --force-with-lease=<branch>:<remote tip read above> <remote> --delete <branch>` also closes its PR; none without a remote tip; a refused lease means a new push: fetch it, keep it as `<new name>-remote`, delete with a lease on it\)/);
     // The check comes before the set, so the reason can name the branch that holds the only copy.
     const defer = night.slice(night.indexOf('5. Defer.'));
     assert.ok(defer.indexOf('git merge-base --is-ancestor <its last commit> <branch>') < defer.indexOf('<q> set <id> deferred'), 'the ancestor check comes after the set');
