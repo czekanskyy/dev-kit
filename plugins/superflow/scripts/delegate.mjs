@@ -278,8 +278,18 @@ function gitDirFiles(dir, key, state) {
   filesBelow(path.join(dir, 'hooks'), key, state);
 }
 
-/** Every file below dir by content and permission bits, a link as the link; the folder itself when empty or missing. */
-function filesBelow(dir, key, state) {
+/**
+ * Every file below dir by content and permission bits; a link as the link and what it reaches too (a
+ * shared hook script or folder of them), each real folder once; the folder itself when empty or missing.
+ */
+function filesBelow(dir, key, state, seen = new Set()) {
+  try {
+    const real = fs.realpathSync(dir);
+    if (seen.has(real)) return;
+    seen.add(real);
+  } catch {
+    // missing: recorded below
+  }
   let names = [];
   try {
     names = fs.readdirSync(dir);
@@ -290,8 +300,10 @@ function filesBelow(dir, key, state) {
   for (const n of names) {
     const abs = path.join(dir, n);
     const link = linkOf(abs);
-    if (link) state.set(key(abs), link);
-    else if (fs.lstatSync(abs, { throwIfNoEntry: false })?.isDirectory()) filesBelow(abs, key, state);
+    const reached = link && fs.statSync(abs, { throwIfNoEntry: false });
+    if (link) state.set(key(abs), reached?.isFile() ? `${link} ${hashOf(abs)} ${fileMode(abs)}` : link);
+    if (link && reached?.isDirectory()) filesBelow(abs, key, state, seen);
+    else if (!link && fs.lstatSync(abs, { throwIfNoEntry: false })?.isDirectory()) filesBelow(abs, key, state, seen);
     else state.set(key(abs), `${hashOf(abs)} ${modeOf(abs)}`);
   }
 }
@@ -532,6 +544,15 @@ function nestedGitDir(root, gitDir, entries) {
     // not a linked worktree's git folder
   }
   for (const [k, v] of state) entries.set(k, `file ${v}`);
+}
+
+/** The permission bits of the file a path reaches, following a link, as octal. */
+function fileMode(abs) {
+  try {
+    return (fs.statSync(abs).mode & 0o777).toString(8);
+  } catch {
+    return 'missing';
+  }
 }
 
 /** A file's permission bits (the executable bit on POSIX, read-only on Windows), as octal. */

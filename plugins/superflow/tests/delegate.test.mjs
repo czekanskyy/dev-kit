@@ -544,6 +544,19 @@ describe('Grok (a temporary detached worktree, read-only flags, the tree checked
     git(dir, '-c', 'protocol.file.allow=always', 'submodule', '-q', 'add', subRepo.replace(/\\/g, '/'), 'sub');
     git(dir, 'commit', '-q', '-m', 'add sub');
     write(dir, '.git/hooks/lib/check.sh', 'exit 0\n');
+    // A hook that is a link to a shared script outside: the script counts, not only the link.
+    const shared = path.join(tmp('superflow-shared-'), 'pre-push');
+    fs.writeFileSync(shared, 'exit 0\n');
+    let linkedHook = true;
+    try {
+      fs.symlinkSync(shared, path.join(dir, '.git', 'hooks', 'pre-push'), 'file');
+    } catch {
+      linkedHook = false; // file links need developer mode or admin rights on Windows
+    }
+    // A hooks subfolder that is a link (a junction on Windows) to a shared folder outside.
+    const sharedDir = tmp('superflow-sharedhooks-');
+    fs.writeFileSync(path.join(sharedDir, 'lint.sh'), 'exit 0\n');
+    fs.symlinkSync(sharedDir, path.join(dir, '.git', 'hooks', 'shared'), 'junction');
     write(dir, '.git/modules/sub/hooks/lib/check.sh', 'exit 0\n');
     const outside = tmp('superflow-include-');
     const included = path.join(outside, 'sub.gitconfig');
@@ -582,6 +595,8 @@ describe('Grok (a temporary detached worktree, read-only flags, the tree checked
     assert.equal(quiet.status, 0, `unchanged, they raise nothing: ${quiet.out}`);
     const planted = '[core]\n\tfsmonitor = planted\n';
     for (const [file, name] of [
+      ...(linkedHook ? [[shared, '.git/hooks/pre-push']] : []),
+      [path.join(sharedDir, 'lint.sh'), '.git/hooks/shared/lint.sh'],
       [bracketed, bracketed.replace(/\\/g, '/')],
       [level2, level2.replace(/\\/g, '/')],
       [path.join(linkedRepo, '.git', 'config'), fs.realpathSync(path.join(linkedRepo, '.git', 'config')).replace(/\\/g, '/')],
