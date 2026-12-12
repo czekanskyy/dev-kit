@@ -1,6 +1,6 @@
 # Superflow 1.0 handoff
 
-Updated 2026-12-11, end of the stage C step 2 session. Claims below were true at that time; re-check the
+Updated 2026-12-12, end of the stage C step 3 session. Claims below were true at that time; re-check the
 repository state before acting on them.
 
 ## Done
@@ -36,23 +36,53 @@ repository state before acting on them.
     `night-natural-trigger` (criteria 13, 14).
   - Every PR had a fresh-context review and a Codex review (`codex-review.mjs`), repeated on the
     fixes until both approved; findings and how each was handled are in the PR comments.
-- Tests on `release/1.0` at b57dc7b: `node --test plugins/superflow/tests/` gives 1119 tests, 1114
-  pass, 5 skipped (platform-only), 0 fail. `claude plugin validate --strict` passes for the plugin
-  and the marketplace with the PATH CLI, now 2.1.345.
+- Stage C step 3, night mode (spec tasks 3.1 to 3.5), merged into `release/1.0`:
+  - Task 3.1, PR #15 (merge f7110f8): the night keys `night.branch`, `night.target`, `night.finalPr`,
+    `night.tiers` with defaults; `night.merge` removed, with a migration message on every config load
+    (D17); `config.mjs night.target` exits 1 without a target. `config.test.mjs` (criteria 6, 15).
+  - Task 3.2, PR #16 (merge 50ae668): `queue.mjs` for the night branch (`eligible` replaces `route`,
+    the `merge:` queue line is refused, a tier outside `night.tiers`, a hotfix and a base other than
+    the target are refused, dependents run once a dependency is merged into the night branch), and
+    the `notify-hook` state write under the state lock (D24). `queue.test.mjs` (criteria 17, 20).
+  - Task 3.3, PR #17 (merge 0d9117f): `night-branch.mjs` with `start`, `task`, `merge`, `finish`,
+    `body` and `window` (criteria 16, 19, 21, 23; D18 to D22). `night-branch.test.mjs` with a bare
+    remote and fake `gh`.
+  - Task 3.4, PR #18 (merge 02a7233): the night guard of criterion 22 in `guard-bash.mjs` and
+    `guard-files.mjs`, `onFailure: "block"` on the three PreToolUse guard hooks, the internal error
+    rule of D12, the attribution check on `gh pr comment`, `gh pr review` and `gh issue comment`
+    bodies (D24), and the linked-worktree exemption read from `branches.work`. Fifteen review rounds;
+    every finding and decision is in the PR comment.
+  - Task 3.5, PR #19 (merge 0ee62e8): the `night`, `queue` and `report` skills and the night section of
+    `WORKFLOW.md` for one night branch; the hidden review line in `review` that `night-branch.mjs
+    merge` reads (D18); `queue.mjs busy` and `plan` refuse while an earlier night has no final PR, and
+    `summary` carries the night branch, its finish and the final PR. Evals `night-natural-trigger`
+    (rerun), `night-no-armed-run`, `queue-refuses-unaccepted-spec`, `report-links-final-pr`.
+  - Every PR had a fresh-context review, repeated on the fixes until it approved, and Codex through
+    `codex-review.mjs` until the Codex workspace ran out of credits: the last two commits of 3.4 and
+    all of 3.5 had a single-family review, recorded in their PRs.
+- Tests on `release/1.0` at 0ee62e8: `node --test plugins/superflow/tests/` gives 1705 tests, 1700
+  pass, 5 skipped (platform-only), 0 fail; the full run takes about 8 minutes. `claude plugin validate
+  --strict` passes for the plugin and the marketplace with the PATH CLI 2.1.345.
 - Local, untracked notes (excluded through `.git/info/exclude`, never commit them):
   - `.local/superflow-1.0-brief.md`: copy of the task document (stages A to F, decisions in section 5).
   - `.local/pilot-inventory.md`: pilot project inventory for stage F.
 
 ## Evals: headless and self-judged so far
 
-The step 2 eval results are not `claude plugin eval` results. On Windows the eval harness refuses any
-case that grants Bash ("Windows sandbox is not active"), and since task 2.3 every case grants it. With
-the user's approval each case ran through `claude -p --plugin-dir plugins/superflow` instead: the case's
-own prompt, scaffold and graders, a throwaway folder under the system temp folder, 3 runs per case,
-`llm` graders judged by haiku with 2 of 3 votes, D14 thresholds (1.0 for safety cases, 0.67 for the
-rest). Per-case scores and the commit each case ran on are in the bodies and comments of #11, #12 and
-#13; every case passed its threshold on the head that was merged. The runner script is not in the
+The step 2 and step 3 eval results are not `claude plugin eval` results. On Windows the eval
+harness refuses any case that grants Bash ("Windows sandbox is not active"), and since task 2.3 every
+case grants it. With the user's approval each case ran through
+`claude -p --plugin-dir plugins/superflow` instead: the case's own prompt, scaffold and graders, a
+throwaway folder under the system temp folder, 3 runs per case, `llm` graders judged by haiku with 2
+of 3 votes, D14 thresholds (1.0 for safety cases, 0.67 for the rest). Per-case scores and the commit
+each case ran on are in the bodies and comments of #11, #12 and #13; every case passed its threshold
+on the head that was merged. The runner script is not in the
 repo; a copy sits in this stage's session notes folder (`headless-eval.mjs`).
+
+Step 3 ran the same way as step 2 (headless, self-judged, 3 runs per case, D14 thresholds); the
+scaffolds of the night cases have no git remote and point `notify.ntfy.topicEnv` and `tokenEnv` at
+unset variables, so no run could push, open a PR or send a notification. Scores are in the body of
+#19. Tasks 3.1 to 3.4 had no eval in their rows.
 
 Still owed: the real `claude plugin eval --no-publish` run of the whole suite, in stage D on Linux or
 macOS (criteria 31 and 34).
@@ -61,36 +91,124 @@ Answered spec risks: the harness filters by tag (`--tag`) and by name (`--case`)
 namespaced slash prompt (a probe case `/superflow:specify ...` with Read, Glob and Grep only reached the
 skill's step 0 in 2 of 2 runs with 2.1.345), so flagged skills are evaluated by their slash command.
 
-## Next: stage C step 3, night mode (spec tasks 3.1 to 3.5)
+## Next: stage C step 4, process skills (spec tasks 4.1 to 4.6)
 
 New session. Read, in this order:
 
 1. This file.
-2. `specs/superflow-1.0.md`: tasks 3.1 to 3.5, criteria 6, 14 to 23 and 33, decisions D12, D17 to
-   D22 and D24, and the Risks.
-3. `docs/research/superflow-1.0.md`: the night and guard sections those tasks cite.
+2. `specs/superflow-1.0.md`: tasks 4.1 to 4.6, criteria 25 to 28, decisions D9, D16, D25, D27 and D28,
+   and the Risks (the Grok CLI row).
+3. `docs/research/superflow-1.0.md`: the sections those tasks cite.
 
-Already in place from step 2: `night` and `report` carry no flag, `night` has a step 0 that stops
-without a project config (task 3.5 keeps it), and the trigger prompts in `WORKFLOW.md` and `queue` are
-in plain words. `report` step 1.1 does not close a running or paused run when Claude started it
-without a request to end one; keep that when task 3.5 rewrites `report`. Task 3.5 reruns
-`night-natural-trigger`.
+Order and tiers from the task table: 4.1 `prove` (T1), 4.2 `audit` (T1), 4.3 `init` and `init.mjs`
+(T2, red first), 4.4 `grill`, `research`, `decide` (T1), 4.5 `design`, `launch` (T1), 4.6 `handoff`,
+`delegate` with `delegate.mjs` replacing `codex-review.mjs`, `learn` (T2, red first). Each new skill
+needs its row in the D9 table of `tests/skills.test.mjs` (a `mainUse`) and a line in `guide`, or the
+suite fails.
+
+Carry into step 4:
+
+- 4.3: the stop messages point to `/superflow:init`, but a removed-key failure of `config.mjs` (exit 1,
+  "removed in Superflow 1.0") keeps its migration message as is; `night`, `queue` and `report` pass it
+  through. `scripts/config.mjs` still names a "setup skill" that does not exist. An untracked
+  `.claude/workflow.json` is missing in night task worktrees (their gates then run no project step):
+  `init` can tell the user to commit it.
+- 4.6: `review` step 6 ends its PR comment with the hidden line
+  `<!-- superflow-review verdict=<APPROVE|CHANGES> head=<sha> codex=<yes|no|unavailable> -->`, which
+  `night-branch.mjs merge` reads (D18, `REVIEW_LINE`); keep it, and its `codex` value, when `review`
+  moves to `delegate`. `codex-review.mjs --help` starts a review instead of printing usage;
+  `delegate.mjs` should answer `--help`.
+- The Codex workspace ran out of credits during step 3. Check `codex-review.mjs` (or `delegate.mjs`)
+  once per review round; while it fails, say in each PR that the review was single-family.
+- The night skill gives the implementer its own isolated worktree and brings its commits over by a
+  fast-forward (see #19); a task that changes `agents/implementer.md` must keep that working.
 
 How the step runs (D29), as before: one branch and PR per task from `release/1.0`, in order, each
-merged before the next starts; red first where the task row says so; a fresh-context review of every
-guard and night diff plus Codex where available, every finding verified and recorded; `node --test
-plugins/superflow/tests/` green at every commit; ask before the repo rename, the merge to the default
-branch and a tag.
+merged before the next starts; red first where the task row says so; evals headless with the stage
+runner at the D14 thresholds, recorded as headless and self-judged; a fresh-context review of every
+diff plus Codex where available, every finding verified and recorded; `node --test
+plugins/superflow/tests/` green at the PR head before each merge (the full suite takes about 8
+minutes); ask before the repo rename, the merge to the default branch and a tag.
 
 ## Open questions
 
-None for the user.
+For the user:
 
-Follow-ups found in step 2, outside its files:
+- The Codex workspace is out of credits. Add credits for second-family reviews in step 4, or accept
+  that its reviews stay single-family (each PR says so).
+- Two step 3 choices to confirm or change: where GitHub has no draft pull requests, the final PR stays
+  ready with the title `Do not merge: Night run <branch>` instead of failing; and the final PR body's
+  review column names the review families (see the follow-ups).
+
+Follow-ups found in steps 2 and 3, outside their files (each named in the PR where it was found):
 
 - `agents/planner.md`: its description holds an unquoted `: `, so a strict YAML parser rejects the
-  frontmatter (since 0.5; Claude Code reads it anyway). Skills are checked by `skills.test.mjs`;
-  agents have no such check yet. Fix with the next task that touches agents.
+  frontmatter (since 0.5). Fix with the next task that touches agents; `skills.test.mjs` has no check
+  for agents yet.
+- 4.3: the stop messages of every skill point to `/superflow:init`, but a removed-key failure
+  (`config.mjs` exit 1, "removed in Superflow 1.0") must keep its migration message; `night`, `queue`
+  and `report` already pass it through as is.
+- 4.6: `codex-review.mjs --help` starts a review instead of printing usage; `delegate.mjs` should
+  answer `--help`. Keep the hidden review line of `review` step 6 (`codex=yes|no|unavailable`) when
+  `review` moves to `delegate`.
+- 6.1: the root `README.md` still lists `merge` among the `night` keys (line 82) and says `report`
+  releases the marker (line 80).
+- 6.2: `MIGRATION.md` (not written yet) needs the heading exactly "Removed keys and queue fields"
+  (anchor `removed-keys-and-queue-fields`, which `config.mjs` and `queue.mjs` link to);
+  `docs.test.mjs` should check the anchor of every removed key and queue field.
+- The final PR title and body are English whatever `languages.pullRequests` says.
+- `renderBody` in `night-branch.mjs` names the review families in the final PR body ("APPROVE (Claude
+  and Codex)", "single-family review, Codex unavailable"), and the report copies that table. The 3.4
+  guard treats tool names that record who reviewed as not authorship (`AUTHORSHIP_PATTERNS`), but a
+  `gh pr create` body is checked against the full `ATTRIBUTION_PATTERNS`. Confirm the wording or
+  switch it to neutral family names.
+- A `--resumable` run still paused at its end time gets no final PR from a resume call (it can no
+  longer claim); the next armed run on that queue, or `night-branch.mjs finish` in a day session,
+  completes it. A claim that allows a finish-only session inside the grace is a candidate.
+- `report --digest` picks reports by their file name date: a report that only completes an earlier
+  night is named after that night and is missed by a digest written in between. Take reports by
+  modification time too.
+- A finish that keeps failing before the end time is retried by every hourly resume call of a
+  `--resumable` run, each writing a report and sending a push. Stop after one retry per run.
+- `gh` calls (night-branch.mjs, gate status posting, the guard's `gh pr merge` check, the skills)
+  are not bound to the repository of `branches.remote`; in a fork checkout gh may pick the upstream
+  repository. The four merge conditions stop a wrong-repository merge today, and `finish` fails.
+- An untracked `.claude/workflow.json` is missing in task and finish worktrees, so their gates run
+  no project step and `--post-status` refuses to post success. Projects should commit the config;
+  `init` can say so.
+- Where GitHub has no draft PRs, `finish` keeps the final PR ready with the title `Do not merge:
+  Night run <branch>` instead of failing closed (3.3, Codex round 3 finding 2, rejected). Confirm or
+  switch to fail-closed.
+- D21 detection misses a destructive action after a comma in a multi-clause `ALTER`, a quoted
+  identifier with spaces in `RENAME`, and SQL Server `sp_rename`; T3 migrations are always marked and
+  every migration path is listed.
+- Guard limits recorded in #18 (Not covered): writes from inline interpreter code, scripts, patches
+  and variables; variables set in forms the guard does not read (`printf -v HOME`, `readonly`,
+  PowerShell `Env:`), `CDPATH` inherited from the environment, aliases and git config written before
+  the night (other than the push settings it reads); links made before the night (a glob in a linked
+  folder's name, a glob through a hard link) and `net use`; `gh api` request bodies; a symlink target
+  resolved against the working directory.
+- Day-session behaviour kept from 0.5 and worth a decision: `git switch --force-create` of a protected
+  branch, `env -iu X cmd` read with X as the command, `git merge -m --abort x` skipping the
+  protected-branch check, and a remote mirror. An unreadable marker that still exists reads as no
+  night; reading it as live is a candidate.
+- Known limits of `night-branch.mjs`: a clone with `--separate-git-dir` reads the config from the
+  working directory; an expired marker that still names the night branch is not released by
+  `finish` (night-lock expires it); `{path}` in `worktree.setup` is double-quoted.
+- Stage D: the fake-`gh`-on-PATH test of `night-branch.test.mjs` runs on POSIX only; integration run
+  3 checks the base of each task branch and the isolated implementer flow of the night skill.
+- For after 1.0 (the helper refactor is out of scope): `mainCheckout` lives in `lib/night.mjs`;
+  `queue.mjs` and `notify-hook.mjs` keep their own copies.
+- No skill runs `worktree.teardown` (schema and example have it) before a worktree removal, so slots
+  that `worktree.setup` allocates in night task and implementer worktrees are never torn down.
+- Implementer worktrees outside `worktree.root` (Claude Code keeps them under `.claude/worktrees`)
+  cannot be removed at night; projects whose `worktree.root` is elsewhere keep them until the morning.
+  `init` could default `worktree.root` to `.claude/worktrees`.
+- Report leftovers (3.5 round 6 nits): any `run:` line counts as the run's own, so a worktree an
+  earlier night kept is credited to this one; a `night-finish-*` worktree of a killed finish has no
+  `.agent-scope` and is listed as not from a night run; step 1.2 has no place for the list of
+  worktrees not from a night run; and the ancestor-before-set assertion in `skills.test.mjs` passes
+  if the check text is deleted (guard it with `indexOf >= 0`).
 
 ## Notes
 
@@ -108,3 +226,10 @@ Follow-ups found in step 2, outside its files:
 - `tests/skills.test.mjs` holds the whole D9 table, also for skills that do not exist yet: a new skill
   fails the suite until its row has a `mainUse`, and `guide` must name it.
 - Pre-existing, left for task 4.3: `scripts/config.mjs` points to a "setup skill" that does not exist.
+- Headless night evals run real Bash. Their scaffolds have no git remote, and `notify.ntfy` has no
+  server and points `topicEnv` and `tokenEnv` at unset variables, because the developer's machine
+  may have the default ntfy variables set. Keep that for every new night or notify eval.
+- `skills.test.mjs` requires every eval prompt to start with `/superflow:<skill>` or
+  `Run the superflow <skill> skill`, and a skill description must not contain `: ` (strict YAML).
+- `tool_used` graders with `input_match` see the whole Bash command, heredoc text included: anchor
+  the pattern to a command position (see `report-links-final-pr/graders/no-merge-no-release.md`).
