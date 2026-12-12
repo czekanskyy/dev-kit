@@ -444,13 +444,16 @@ function moduleDirs(base, out = [], seen = new Set()) {
 function gitFilesChanged(before, after) {
   // A linked worktree another session adds or removes meanwhile (its folder under .git/worktrees there
   // on one side only) changes no file this checkout reads. Within one there on both sides, all counts.
-  // A record renamed in case only (w3 to W3) is the same record where names have no case.
-  const ids = (state) => new Set([...state.keys()].filter((k) => /^\.git\/worktrees\/[^/]+\/$/.test(k)).map(fold));
+  const ids = (state) => new Set([...state.keys()].filter((k) => /^\.git\/worktrees\/[^/]+\/$/.test(k)));
   const was = ids(before);
   const is = ids(after);
   const passing = (k) => {
     const id = /^\.git\/worktrees\/[^/]+\//.exec(k)?.[0];
-    return Boolean(id) && !(was.has(fold(id)) && is.has(fold(id)));
+    if (!id || (was.has(id) && is.has(id))) return false;
+    // A record renamed in case only (w3 gone, W3 new) is the same record where names have no case.
+    // Both there after (a folder that tells case apart) are two.
+    const [here, there] = was.has(id) ? [was, is] : [is, was];
+    return !(FOLDS && [...there].some((o) => o !== id && fold(o) === fold(id) && !here.has(o)));
   };
   return [...new Set([...before.keys(), ...after.keys()])].filter((k) => before.get(k) !== after.get(k) && !passing(k));
 }
@@ -581,7 +584,10 @@ function walk(root, rel, entries, { common, skip, content, gitEntries }) {
   let names;
   try {
     names = fs.readdirSync(dir);
-  } catch {
+  } catch (e) {
+    // A folder that cannot be listed (one that went meanwhile is no entry): its entry, so it is no
+    // empty folder (treeChanges).
+    if (e.code !== 'ENOENT' && e.code !== 'ENOTDIR') entries.set(`${rel}*`, `unlisted ${e.code}`);
     return;
   }
   for (const name of names) {

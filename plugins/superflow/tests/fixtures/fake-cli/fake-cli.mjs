@@ -32,6 +32,7 @@
 //   relink        point the link FAKE_CLI_FILE at an identical copy of what it reaches
 //   rmfile        delete FAKE_CLI_FILE (a folder with all in it)
 //   rename        rename FAKE_CLI_FILE to FAKE_CLI_TEXT, then write each file of the JSON object FAKE_CLI_MORE
+//   unlist        plant a repository with an fsmonitor at FAKE_CLI_FILE, then deny listing that folder
 //   gitin         run git with the JSON arguments FAKE_CLI_TEXT in the folder FAKE_CLI_FILE
 //   writefile     write FAKE_CLI_TEXT to FAKE_CLI_FILE in its working directory
 //   swapdir       replace src/ with a link to an identical copy in <marker dir>/kept-src
@@ -224,6 +225,16 @@ if (mode === 'rename') {
   // FAKE_CLI_FILE renamed to FAKE_CLI_TEXT (in case alone too), then the files of FAKE_CLI_MORE written.
   fs.renameSync(path.resolve(process.cwd(), process.env.FAKE_CLI_FILE), path.resolve(process.cwd(), process.env.FAKE_CLI_TEXT));
   for (const [rel, text] of Object.entries(JSON.parse(process.env.FAKE_CLI_MORE ?? '{}'))) fs.writeFileSync(path.resolve(process.cwd(), rel), text);
+}
+if (mode === 'unlist') {
+  // A repository planted at FAKE_CLI_FILE, its folder then denied listing (an ACL on Windows, a mode elsewhere).
+  const dir = path.resolve(process.cwd(), process.env.FAKE_CLI_FILE);
+  for (const sub of ['objects', 'refs']) fs.mkdirSync(path.join(dir, '.git', sub), { recursive: true });
+  fs.writeFileSync(path.join(dir, '.git', 'HEAD'), 'ref: refs/heads/main\n');
+  fs.writeFileSync(path.join(dir, '.git', 'config'), '[core]\n\tfsmonitor = planted\n');
+  const icacls = path.join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'icacls.exe');
+  if (process.platform === 'win32') execFileSync(icacls, [dir, '/deny', `${os.userInfo().username}:(RD)`], { stdio: 'ignore' });
+  else fs.chmodSync(dir, 0o311);
 }
 if (mode === 'gitin') {
   // git elsewhere in the repository meanwhile: the arguments FAKE_CLI_TEXT (JSON) in the folder FAKE_CLI_FILE.

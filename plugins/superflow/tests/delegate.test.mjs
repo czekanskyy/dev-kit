@@ -863,6 +863,34 @@ describe('Grok (a temporary detached worktree, read-only flags, the tree checked
     assert.ok(alias.out.includes('.git/config'), alias.out);
   });
 
+  test('a repository planted in a folder the walk cannot list fails the call', () => {
+    const dir = repo();
+    const foo = path.join(dir, 'foo');
+    try {
+      const r = delegate(dir, ['diff', '--base', 'base'], { mode: 'unlist', env: { FAKE_CLI_FILE: 'foo' } });
+      assert.throws(() => fs.readdirSync(foo), 'foo cannot be listed');
+      assert.equal(r.status, 1, r.out);
+      assert.match(r.out, /foo\//);
+    } finally {
+      if (process.platform === 'win32') spawnSync('icacls', [foo, '/remove:d', os.userInfo().username], { stdio: 'ignore' });
+      else if (fs.existsSync(foo)) fs.chmodSync(foo, 0o755);
+    }
+  });
+
+  test('another session\'s worktree whose record differs from a live one in case alone, where folders tell case apart, is its own', (t) => {
+    if (process.platform !== 'win32') return t.diagnostic('needs a folder set to tell case apart (fsutil on Windows)');
+    const dir = repo();
+    const records = path.join(path.resolve(dir, git(dir, 'rev-parse', '--git-common-dir').trim()), 'worktrees');
+    fs.mkdirSync(records);
+    const set = spawnSync('fsutil.exe', ['file', 'setCaseSensitiveInfo', records, 'enable'], { encoding: 'utf8' });
+    if (set.status !== 0) return t.diagnostic(`fsutil could not make the folder tell case apart: ${(set.stdout || set.stderr).trim()}`);
+    git(dir, 'worktree', 'add', '-q', '--detach', path.join(tmp('superflow-case-'), 'w3'), 'HEAD');
+    const other = path.join(tmp('superflow-case-'), 'W3');
+    const r = delegate(dir, ['diff', '--base', 'base'], { mode: 'gitin', env: { FAKE_CLI_FILE: '.', FAKE_CLI_TEXT: JSON.stringify(['worktree', 'add', '-q', '--detach', other, 'HEAD']) } });
+    assert.ok(fs.existsSync(path.join(records, 'W3')), 'W3 is a record of its own');
+    assert.equal(r.status, 0, r.out);
+  });
+
   test('the tree state names the folder of every worktree record in the tree, its .git there or not', async () => {
     const { treeState } = await import(pathToFileURL(SCRIPT).href);
     const dir = repo();
