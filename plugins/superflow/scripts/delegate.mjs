@@ -12,9 +12,10 @@
 // step 4 runs this in a worktree of the head under review): enabled is not read then, the model comes
 // from --model alone and the effort from --effort alone (none: high), so the reviewed head's config
 // can neither turn the pass off nor pick its model or effort.
-// Grok runs `grok -p` with only `--tools read_file,grep,list_dir`, `--sandbox read-only` and
-// `--permission-mode dontAsk` in a temporary detached worktree at HEAD, with the request (the diff,
-// or the plan or decision file) in a temporary file, so a write lands outside this checkout.
+// Grok runs `grok -p` with only `--tools read_file,grep,list_dir`, deny rules for MCP tools, shell,
+// edits and fetches, `--sandbox read-only` and `--permission-mode dontAsk` in a temporary detached
+// worktree at HEAD (checked out with no attribute of the tree, so no filter runs), with the request
+// (the diff, or the plan or decision file) in a temporary file, so a write lands outside this checkout.
 // Before and after the call: the git files (the repository's config, config.worktree, hooks and info,
 // the worktree links, every global, system and included config) are read from disk before any git
 // runs; then the working trees, from git's lists (index, untracked, ignored) and each file's content
@@ -113,7 +114,8 @@ function gitProgram() {
   }
   throw new DelegateError('git is not on PATH');
 }
-const git = (cwd, args) => execFileSync(gitProgram(), [...SAFE, ...args], { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 256 * 1024 * 1024 });
+const git = (cwd, args, env = process.env) =>
+  execFileSync(gitProgram(), [...SAFE, ...args], { cwd, env, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 256 * 1024 * 1024 });
 
 /** True when child is a path below parent (not parent itself, not on another drive). */
 function inside(parent, child) {
@@ -260,7 +262,11 @@ export function treeState(root) {
   const folders = new Set();
   const content = (rel) => {
     for (let dir = path.posix.dirname(rel.replace(/\/$/, '')); dir !== '.'; dir = path.posix.dirname(dir)) folders.add(dir);
-    return linkOf(path.join(root, rel)) ?? hashOf(path.join(root, rel));
+    const abs = path.join(root, rel);
+    const link = linkOf(abs);
+    if (link) return link;
+    const hash = hashOf(abs);
+    return hash.length === 64 ? `${hash} ${modeOf(abs)}` : hash;
   };
   const list = (args) => git(root, ['ls-files', '-z', ...args]).split('\0').filter(Boolean);
   for (const e of list(['-s'])) {
@@ -293,10 +299,19 @@ function walk(root, rel, entries) {
       const st = fs.lstatSync(abs, { bigint: true });
       if (st.isSymbolicLink()) entries.set(r, linkOf(abs) ?? 'link');
       else if (st.isDirectory()) walk(root, `${r}/`, entries);
-      else entries.set(r, `file ${st.size} ${st.mtimeNs} ${st.ctimeNs}`);
+      else entries.set(r, `file ${st.size} ${st.mtimeNs} ${st.ctimeNs} ${(st.mode & 0o777n).toString(8)}`);
     } catch {
       entries.set(r, 'missing');
     }
+  }
+}
+
+/** A file's permission bits (the executable bit on POSIX, read-only on Windows), as octal. */
+function modeOf(abs) {
+  try {
+    return (fs.lstatSync(abs).mode & 0o777).toString(8);
+  } catch {
+    return 'missing';
   }
 }
 
@@ -454,7 +469,10 @@ function runGrok(opts, root, range, text) {
     fs.writeFileSync(file, `${request(opts, { range, file: true })}\n\n${text}`);
     const rootPaths = gitPaths(root);
     const rootBefore = treeState(root);
-    git(root, ['worktree', 'add', '--detach', '-q', tree, 'HEAD']);
+    // Attributes from the empty tree (git 2.42 and later; older git ignores it): no attribute of the
+    // tree points a file at a filter, so the checkout runs no smudge or process filter.
+    const empty = execFileSync(gitProgram(), [...SAFE, 'hash-object', '-t', 'tree', '--stdin'], { cwd: root, input: '', encoding: 'utf8' }).trim();
+    git(root, ['worktree', 'add', '--detach', '-q', tree, 'HEAD'], { ...process.env, GIT_ATTR_SOURCE: empty });
     added = true;
     places = [rootPaths, gitPaths(tree, '<temporary worktree>')];
     records = fs.realpathSync(path.join(places[1].common, 'worktrees'));
@@ -462,6 +480,8 @@ function runGrok(opts, root, range, text) {
     const treeBefore = treeState(tree);
     const args = ['-p', `Read the review request in ${file} and answer it. Review only: change no file.`];
     args.push('--tools', 'read_file,grep,list_dir');
+    // Deny rules win over allow rules the user's Grok config may hold: no MCP tool, shell, edit or fetch.
+    for (const rule of ['MCPTool', 'Bash', 'Edit', 'Write', 'WebFetch']) args.push('--deny', rule);
     args.push('--sandbox', 'read-only', '--permission-mode', 'dontAsk', '--allow', 'Read', '--allow', 'Grep');
     args.push('--output-format', 'plain', '--no-auto-update');
     if (opts.model) args.push('--model', opts.model);

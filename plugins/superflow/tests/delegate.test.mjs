@@ -263,6 +263,8 @@ describe('Grok (a temporary detached worktree, read-only flags, the tree checked
     assert.equal(call.argv[call.argv.indexOf('--permission-mode') + 1], 'dontAsk');
     assert.ok(!call.argv.some((a) => /always-approve|yolo|bypass/i.test(a)));
     assert.equal(call.argv[call.argv.indexOf('--tools') + 1], 'read_file,grep,list_dir', 'no write, shell or web tool');
+    const denied = call.argv.flatMap((a, i) => (call.argv[i - 1] === '--deny' ? [a] : []));
+    assert.deepEqual(denied, ['MCPTool', 'Bash', 'Edit', 'Write', 'WebFetch'], 'deny rules win over allow rules of the Grok config');
     const inside = (p, root) => path.resolve(p).toLowerCase().startsWith(path.resolve(root).toLowerCase());
     assert.ok(!inside(call.cwd, dir) && !inside(call.cwd, fs.realpathSync.native(dir)), 'not in the checkout itself');
     assert.match(call.request ?? '', /\+export const a = 2;/, 'the request holds the diff');
@@ -448,6 +450,32 @@ describe('Grok (a temporary detached worktree, read-only flags, the tree checked
     assert.equal(r.status, 0, r.out);
     const prompt = only(r).argv.at(-1);
     assert.match(prompt, /at docs\/plan\.md\b/);
+  });
+
+  test('the Grok worktree is checked out with no attribute of the tree, so a smudge filter of the config runs nothing', () => {
+    const dir = repo();
+    write(dir, '.gitattributes', '*.js filter=x\n');
+    git(dir, 'add', '.');
+    git(dir, 'commit', '-q', '-m', 'attributes');
+    const marker = path.join(tmp('superflow-smudge-'), 'smudge-ran');
+    const script = path.join(path.dirname(marker), process.platform === 'win32' ? 'smudge.cmd' : 'smudge.sh');
+    const js = path.join(path.dirname(marker), 'smudge.cjs');
+    fs.writeFileSync(js, `require('fs').writeFileSync(${JSON.stringify(marker)}, 'ran');process.stdin.pipe(process.stdout);\n`);
+    if (process.platform === 'win32') fs.writeFileSync(script, `@"${process.execPath}" "${js}"\r\n`);
+    else {
+      fs.writeFileSync(script, `#!/bin/sh\nexec "${process.execPath}" "${js}"\n`);
+      fs.chmodSync(script, 0o755);
+    }
+    git(dir, 'config', 'filter.x.smudge', script.replace(/\\/g, '/'));
+    const r = delegate(dir, ['diff', '--cli', 'grok', '--base', 'base']);
+    assert.equal(fs.existsSync(marker), false, 'the smudge filter ran in the checkout of the worktree');
+    assert.equal(r.status, 0, r.out);
+  });
+
+  test('a changed permission bit of a file (executable on POSIX, read-only on Windows) fails the call', () => {
+    const r = delegate(repo(), ['diff', '--base', 'base'], { mode: 'chmod' });
+    assert.equal(r.status, 1, r.out);
+    assert.match(r.out, /src\/a\.js/);
   });
 
   test('a folder swapped for a link (a junction on Windows) to an identical copy fails the call', () => {

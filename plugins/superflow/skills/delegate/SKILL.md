@@ -50,13 +50,14 @@ never fix what it points at here.
 on your own. For Codex, model and effort come from `review.codex.T2risk` or `review.codex.T3`, or
 `--model` and `--effort`. Codex runs through the Codex plugin's companion script without write
 access, in this checkout. Grok runs `grok -p` with only its read, grep and list tools (`--tools
-read_file,grep,list_dir`), `--sandbox read-only` and `--permission-mode dontAsk` in a temporary
-detached worktree at `HEAD`, with the diff or the file in the request, so a write lands outside this
-checkout. A diff over 1 MiB is refused (exit 1): Grok has no git to read what a cut diff would leave
-out. Neither is asked to fix anything. `review.codex.enabled` false makes a Codex call exit 3.
-`review` passes `--caller-config` with the effort and model of its own config, which has already
-decided that the pass applies: the config of the checkout it runs in then can neither turn the pass
-off nor pick the model.
+read_file,grep,list_dir`), deny rules for MCP tools, shell, edits and fetches, `--sandbox read-only`
+and `--permission-mode dontAsk` in a temporary detached worktree at `HEAD`, checked out with no
+attribute of the tree so that no filter runs, with the diff or the file in the request, so a write
+lands outside this checkout. A diff over 1 MiB is refused (exit 1): Grok has no git to read what a
+cut diff would leave out. Neither is asked to fix anything. `review.codex.enabled` false makes a
+Codex call exit 3. `review` passes `--caller-config` with the effort and model of its own config,
+which has already decided that the pass applies: the config of the checkout it runs in then can
+neither turn the pass off nor pick the model.
 
 ## 3. Run
 

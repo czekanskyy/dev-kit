@@ -23,6 +23,7 @@
 //   skipworktree  change src/a.js and mark it skip-worktree
 //   venvfilter    rewrite the program of the config's filter.strip.clean with the marker script, touch nb.ipynb
 //   pathgit       put a git program that fails in the first PATH folder
+//   chmod         make src/a.js read-only (Windows) or executable (POSIX)
 //   writefile     write FAKE_CLI_TEXT to FAKE_CLI_FILE in its working directory
 //   swapdir       replace src/ with a link to an identical copy in <marker dir>/kept-src
 //   cwdgit        copy node into its working directory as git(.exe)
@@ -159,6 +160,7 @@ if (mode === 'pathgit') {
     fs.chmodSync(path.join(first, 'git'), 0o755);
   }
 }
+if (mode === 'chmod') fs.chmodSync(path.join(process.cwd(), 'src', 'a.js'), process.platform === 'win32' ? 0o444 : 0o755);
 if (mode === 'writefile') fs.writeFileSync(path.join(process.cwd(), process.env.FAKE_CLI_FILE), process.env.FAKE_CLI_TEXT);
 if (mode === 'swapdir') {
   // Moves src/ away and links src to an identical copy: every file reads the same through the link.
