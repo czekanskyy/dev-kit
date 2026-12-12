@@ -360,7 +360,7 @@ export const NIGHT_STATE_FILES = ['night-state.json', 'night-state.lock'];
 
 /**
  * Files a night run never writes by hand (criterion 22): the queue (`paths.queue`, in this checkout
- * and in the main checkout), the night state and its lock next to each, and the marker.
+ * and in the main checkout), the night state and its lock next to each, the marker, and the git config.
  */
 export function nightFiles(cwd, config = {}) {
   const queueRel = config.paths?.queue ?? 'queue/night.md';
@@ -371,5 +371,7 @@ export function nightFiles(cwd, config = {}) {
   if (main) roots.add(path.resolve(main));
   const queues = [...roots].map((r) => path.resolve(r, queueRel));
   const states = queues.flatMap((q) => NIGHT_STATE_FILES.map((n) => path.join(path.dirname(q), n)));
-  return { queues, states, marker: markerPath(cwd) };
+  // The repository's git config: a hand edit could add a push refspec, a mirror or an alias.
+  const common = commonGitDir(cwd);
+  return { queues, states, marker: markerPath(cwd), gitConfig: common ? path.join(common, 'config') : null };
 }

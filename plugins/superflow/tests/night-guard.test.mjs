@@ -547,6 +547,15 @@ describe('night files (criterion 22)', () => {
     const w = nightFiles(wt, { ...config, repoRoot: wt }) ?? {};
     assert.deepEqual(w.queues, [path.join(wt, 'queue', 'night.md'), path.join(root, 'queue', 'night.md')]);
   });
+  test('Edit and Write on the git config are denied at night', () => {
+    const { root, file, config } = setup();
+    writeMarker(file, validMarker(['s1']));
+    const v = (tool, sid) => evaluateFileTool({ tool_name: tool, tool_input: { file_path: '.git/config' }, cwd: root, session_id: sid }, { config, exec: mockExec(), env: {}, now: NOW });
+    for (const tool of ['Edit', 'Write']) {
+      assert.equal(v(tool, 's1')?.decision, 'deny', tool);
+      assert.notEqual(v(tool, 's2')?.decision, 'deny', tool);
+    }
+  });
   test('paths.queue moves the queue and the state with it', () => {
     const { root, config } = setup();
     const f = nightFiles(root, { ...config, paths: { ...config.paths, queue: 'plans/night-queue.md' } });
@@ -661,6 +670,18 @@ describe('an internal guard error denies at night and allows in the day (D12)', 
     writeMarker(file, validMarker(['s1']));
     const bad = { ...config, paths: { ...config.paths, queue: 42 } };
     const v = (sid) => evaluateFileTool({ tool_name: 'Edit', tool_input: { file_path: 'src/a.ts' }, cwd: root, session_id: sid }, { config: bad, exec: mockExec(), env: {}, now: NOW });
+    assert.equal(v('s1')?.decision, 'deny');
+    assert.equal(v('s2'), null);
+  });
+  test('evaluateFileTool: a merged-migration lookup that does not finish denies at night and allows in the day', () => {
+    const { root, file, config } = setup();
+    writeMarker(file, validMarker(['s1']));
+    fs.mkdirSync(path.join(root, 'src', 'migrations'), { recursive: true });
+    fs.writeFileSync(path.join(root, 'src', 'migrations', '001_init.ts'), 'x');
+    const slow = () => {
+      throw Object.assign(new Error('timed out'), { killed: true, code: 'ETIMEDOUT' });
+    };
+    const v = (sid) => evaluateFileTool({ tool_name: 'Edit', tool_input: { file_path: 'src/migrations/001_init.ts' }, cwd: root, session_id: sid }, { config, exec: slow, env: {}, now: NOW });
     assert.equal(v('s1')?.decision, 'deny');
     assert.equal(v('s2'), null);
   });

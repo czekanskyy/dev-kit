@@ -127,7 +127,7 @@ function isNightBranch(ctx, b) {
 const nightSession = (ctx) => ctx.night?.session === true;
 const NIGHT_BRANCH_WAY = 'the night branch changes only through node night-branch.mjs (merge and finish)';
 // Git settings that change where a push goes or what a git word runs; at night they are not set.
-const NIGHT_GIT_KEYS = /^(remote\.[^=]*\.push|remote\.pushdefault|push\.|alias\.|branch\.[^=]*\.(merge|remote|pushremote))/i;
+const NIGHT_GIT_KEYS = /^(remote\.[^=]*\.(push|mirror)|remote\.pushdefault|push\.|alias\.|include\.|includeif\.|branch\.[^=]*\.(merge|remote|pushremote))/i;
 
 const escapeRe = (s) => String(s).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
@@ -360,7 +360,12 @@ function evalGit(cmd, ctx, state, out) {
     if (/^core\.hookspath\b/i.test(c)) deny('git -c core.hooksPath=... refused: it disables the repository hooks. Run the command without overriding hooks.');
     if (nightSession(ctx) && NIGHT_GIT_KEYS.test(c)) deny(`git -c ${c.split('=')[0]} refused in a night run: it can send a push or a git command past the night rules. Run the command without it.`);
   }
+  if (nightSession(ctx) && Object.keys(cmd.envAssignments ?? {}).some((k) => /^GIT_CONFIG/i.test(k))) {
+    deny('git with GIT_CONFIG_* in its environment refused in a night run: it can send a push or a git command past the night rules.');
+  }
   if (!sub) return;
+  // git rm and git mv change the queue like rm and mv do.
+  if (nightSession(ctx) && (sub === 'rm' || sub === 'mv')) evalNightFiles({ argv: [sub, ...args], redirects: [], dialect: 'bash' }, ctx, { ...state, cwd: gitCwd }, out);
   if (args.includes('--no-verify')) deny(`git ${sub} --no-verify refused: hooks must run. Fix what the hook reports instead of skipping it.`);
   const abortLike = args.some((a) => ['--abort', '--quit', '--skip', '--continue', '--show-current-patch', '--edit-todo'].includes(a));
   const protMsg = (op) => `git ${op} refused: the current branch "${current}" is protected. Create a task branch (git switch -c <branch>) and open a pull request instead.`;
@@ -1561,18 +1566,26 @@ const NIGHT_REMOVERS = new Set(['rm', 'rmdir', 'rd', 'unlink', 'shred', 'del', '
 const NIGHT_MOVERS = new Set(['mv', 'move', 'move-item', 'mi']);
 const NIGHT_COPIERS = new Set(['cp', 'copy', 'copy-item', 'cpi', 'install', 'ln']);
 const NIGHT_RENAMERS = new Set(['rename-item', 'ren', 'rni']);
+const NIGHT_FILE_COMMANDS = new Set([...NIGHT_WRITERS, ...NIGHT_REMOVERS, ...NIGHT_MOVERS, ...NIGHT_COPIERS, ...NIGHT_RENAMERS, 'sed', 'perl', 'dd']);
+// GNU short options that take a value (cp, mv, install, ln: -t DIR, -S SUFFIX; install: -m, -o, -g) and long ones.
+const GNU_VALUE_SHORT = new Set(['t', 'S', 'm', 'o', 'g']);
+const GNU_VALUE_LONG = new Set(['target-directory', 'suffix', 'mode', 'owner', 'group', 'strip-program', 'context']);
 
 /**
- * The arguments of a file command: positional paths (PowerShell -Path, -LiteralPath and -FilePath
- * values included), the target directory (-t, --target-directory), the PowerShell -Destination
- * (read like a last positional) and a PowerShell -NewName. Values may be bound with = or a colon (-Path:x). Other options are dropped.
+ * The arguments of a file command: positional paths, the target directory (GNU -t, also inside a
+ * cluster such as -vt or -tDIR, and --target-directory), the PowerShell -Destination (read like a
+ * last positional) and -NewName, and whether a copy makes links (cp -l, -s, --link). In PowerShell,
+ * -Path, -LiteralPath and -FilePath give paths, values may be bound with a colon (-Path:x) and a
+ * comma list is several paths. Other options and their values are dropped.
  */
-function nightArgs(argv) {
+function nightArgs(argv, powershell) {
   const pos = [];
   let target = null;
   let dest = null;
   let newName = null;
+  let links = false;
   let afterDashes = false;
+  const list = (v) => (powershell ? String(v).split(',').filter(Boolean) : [v]);
   const role = (name) => {
     const n = name.toLowerCase();
     if (['path', 'literalpath', 'lp', 'pspath', 'filepath'].includes(n)) return 'path';
@@ -1582,7 +1595,7 @@ function nightArgs(argv) {
     return null;
   };
   const put = (r, v) => {
-    if (r === 'path') pos.push(v);
+    if (r === 'path') pos.push(...list(v));
     else if (r === 'target') target = v;
     else if (r === 'dest') dest = v;
     else if (r === 'name') newName = v;
@@ -1594,18 +1607,36 @@ function nightArgs(argv) {
       continue;
     }
     if (afterDashes || !a.startsWith('-') || a === '-') {
-      pos.push(a);
+      pos.push(...list(a));
       continue;
     }
-    const bound = /^--?([\w-]+)[=:](.*)$/s.exec(a);
+    if (!powershell && a.startsWith('--')) {
+      const [name, value] = a.slice(2).split(/=(.*)/s);
+      if (name === 'link' || name === 'symbolic-link' || name === 'symbolic') links = true;
+      if (value !== undefined) put(role(name), value);
+      else if (GNU_VALUE_LONG.has(name) && i + 1 < argv.length) put(role(name), argv[++i]);
+      continue;
+    }
+    if (!powershell) {
+      // A GNU cluster: -vt DIR, -tDIR, -rl. The first letter that takes a value takes the rest or the next word.
+      for (let j = 1; j < a.length; j++) {
+        if (a[j] === 'l' || a[j] === 's') links = true;
+        if (!GNU_VALUE_SHORT.has(a[j])) continue;
+        const v = j + 1 < a.length ? a.slice(j + 1) : argv[++i];
+        if (a[j] === 't' && v !== undefined) target = v;
+        break;
+      }
+      continue;
+    }
+    const bound = /^-([\w-]+):(.*)$/s.exec(a);
     if (bound) {
       put(role(bound[1]), bound[2]);
       continue;
     }
-    const r = role(a.replace(/^--?/, ''));
+    const r = role(a.slice(1));
     if (r && i + 1 < argv.length) put(r, argv[++i]);
   }
-  return { pos, target, dest, newName };
+  return { pos, target, dest, newName, links };
 }
 
 const trimSlash = (p) => normalizePath(p).replace(/(.)\/+$/, '$1');
@@ -1629,10 +1660,14 @@ function nightTargets(cmd, cwd) {
   const b = baseName(cmd.argv[0]);
   const file = (p) => out.push({ path: p, tree: false });
   const tree = (p) => out.push({ path: p, tree: true });
-  const { pos, target, dest, newName } = nightArgs(cmd.argv);
+  const powershell = cmd.dialect === 'powershell';
+  const { pos, target, dest, newName, links } = nightArgs(cmd.argv, powershell);
   if (NIGHT_WRITERS.has(b)) pos.forEach(file);
-  else if (NIGHT_REMOVERS.has(b)) pos.forEach(tree);
-  else if (NIGHT_RENAMERS.has(b)) {
+  else if (NIGHT_REMOVERS.has(b)) {
+    // GNU rm without -r removes no directory; the others (rmdir, rd /s, Remove-Item) may.
+    const recursive = powershell || b !== 'rm' || cmd.argv.some((a) => /^-[a-zA-Z]*[rR]/.test(a) || a === '--recursive');
+    pos.forEach(recursive && b !== 'unlink' && b !== 'shred' ? tree : file);
+  } else if (NIGHT_RENAMERS.has(b)) {
     const [src, second] = pos;
     const name = newName ?? second;
     if (src) tree(src);
@@ -1645,11 +1680,29 @@ function nightTargets(cmd, cwd) {
     const into = target !== null || sources.length > 1 || (named === null && pos.length < 2) || /[\\/]$/.test(to) || isDirectoryArg(to, cwd);
     if (into) for (const s of sources) tree(`${trimSlash(to)}/${lastPart(s)}`);
     else tree(to);
-    // A move also removes its sources; a copy only reads them.
-    if (NIGHT_MOVERS.has(b)) sources.forEach(tree);
+    // The destination itself is checked too, whatever the parse says it is.
+    if (to !== '.') file(to);
+    // A move removes its sources, and a link (ln, cp -l, cp -s) makes them writable under a new name;
+    // a plain copy only reads them.
+    if (NIGHT_MOVERS.has(b) || b === 'ln' || (links && !powershell)) sources.forEach(tree);
   } else if ((b === 'sed' || b === 'perl') && cmd.argv.some((a) => /^-[a-zA-Z]*i/.test(a) || a.startsWith('--in-place'))) pathArgs(cmd.argv).forEach(file);
   else if (b === 'dd') cmd.argv.filter((a) => a.startsWith('of=')).forEach((a) => file(a.slice(3)));
+  else if (b === 'find' && nightFindWrites(cmd.argv)) {
+    // find -delete, or -exec of a command that writes: everything under the start paths.
+    const starts = [];
+    for (const a of cmd.argv.slice(1)) {
+      if (a.startsWith('-') || a === '(' || a === '!') break;
+      starts.push(a);
+    }
+    (starts.length ? starts : ['.']).forEach(tree);
+  }
   return out;
+}
+
+/** True when a find command line deletes or runs a command that writes files. */
+function nightFindWrites(argv) {
+  if (argv.includes('-delete')) return true;
+  return argv.some((a, i) => ['-exec', '-execdir', '-ok', '-okdir'].includes(a) && NIGHT_FILE_COMMANDS.has(baseName(argv[i + 1] ?? '')));
 }
 
 /** The first group of a shell brace list expanded (a{b,c}d), up to 64 words. */
@@ -1661,17 +1714,30 @@ function expandBraces(s, depth = 0) {
   return m[1].split(',').flatMap((alt) => expandBraces(`${head}${alt}${tail}`, depth + 1)).slice(0, 64);
 }
 
-/** Night session: shell writes to the queue, the night state or the marker are refused (criterion 22). */
+/**
+ * Night session: shell writes to the queue, the night state, the marker or the git config are
+ * refused (criterion 22). A path is read against the working directory and against any directory a
+ * nested `cd` (bash -c 'cd queue && ...') entered. A file command fed by xargs has paths the guard
+ * cannot read, so it is refused too.
+ */
 function evalNightFiles(cmd, ctx, state, out) {
+  const b = cmd.argv.length ? baseName(cmd.argv[0]) : '';
+  if (cmd.fromXargs && NIGHT_FILE_COMMANDS.has(b)) {
+    out.push({ decision: 'deny', reason: `Night mode: ${b} run by xargs writes paths the guard cannot read, so it is refused at night. Name the files, and leave the queue, the night state and the marker alone.` });
+    return;
+  }
+  const dirs = [state.cwd, ...(state.nightCwds ?? [])];
   for (const { path: p, tree } of nightTargets(cmd, state.cwd)) {
     if (!p) continue;
     for (const s of expandBraces(expandHome(String(p)))) {
       // A path built from a variable is the stated limit, like inline interpreter code.
       if (s.includes('$')) continue;
-      const kind = nightFileKind(toAbsolute(s, state.cwd), ctx.night.files, { tree, glob: /[*?[]/.test(s) });
-      if (kind) {
-        out.push({ decision: 'deny', reason: `Night mode: "${p}" ${tree ? 'is or holds' : 'is'} ${kind}; ${NIGHT_FILES_WAY}. Defer the task and note it in the run report.` });
-        return;
+      for (const dir of dirs) {
+        const kind = nightFileKind(toAbsolute(s, dir), ctx.night.files, { tree, glob: /[*?[]/.test(s) });
+        if (kind) {
+          out.push({ decision: 'deny', reason: `Night mode: "${p}" ${tree ? 'is or holds' : 'is'} ${kind}; ${NIGHT_FILES_WAY}. Defer the task and note it in the run report.` });
+          return;
+        }
       }
     }
   }
@@ -1719,7 +1785,15 @@ export function evaluateBash(command, ctxOpts = {}) {
         continue;
       }
       const b = baseName(cmd.argv[0]);
-      if ((b === 'cd' || b === 'pushd' || b === 'set-location' || b === 'sl' || b === 'chdir') && cmd.depth === 0) {
+      const isCd = b === 'cd' || b === 'pushd' || b === 'set-location' || b === 'sl' || b === 'chdir';
+      if (isCd && cmd.depth > 0 && nightSession(ctx)) {
+        // A nested cd moves only its subshell; at night later paths are read against where it went too.
+        const t = cmd.argv.slice(1).find((a) => !a.startsWith('-'));
+        if (t && t !== '-' && !t.includes('$')) (state.nightCwds ??= []).push(toAbsolute(expandHome(t), state.nightCwds?.at(-1) ?? state.cwd));
+      }
+      if (isCd && cmd.depth === 0) {
+        // A redirect on cd itself writes against the directory it starts in.
+        if (nightSession(ctx)) evalNightFiles(cmd, ctx, state, out);
         const target = cmd.argv.slice(1).find((a) => !a.startsWith('-'));
         if (target === undefined) state.cwd = ctx.homeDir;
         else if (target !== '-' && !target.includes('$')) state.cwd = toAbsolute(expandHome(target), state.cwd);
@@ -1739,6 +1813,9 @@ export function evaluateBash(command, ctxOpts = {}) {
       if (nightSession(ctx)) {
         evalNightNode(cmd, out);
         evalNightFiles(cmd, ctx, state, out);
+        if (['export', 'set', 'setx', 'declare', 'typeset'].includes(b) && cmd.argv.slice(1).some((a) => /^GIT_CONFIG/i.test(a))) {
+          out.push({ decision: 'deny', reason: `${b} GIT_CONFIG_* refused in a night run: it can send a later push or git command past the night rules.` });
+        }
       }
       evalCustom(cmd, ctx, out);
     } catch (err) {
