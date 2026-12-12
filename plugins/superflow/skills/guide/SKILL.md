@@ -16,8 +16,7 @@ need a change, name the skill that does it and give its prompt.
 
 Run `node "${CLAUDE_PLUGIN_ROOT}/scripts/config.mjs"`. If it fails or reports that
 `.claude/workflow.json` is missing, stop and tell the user: "This project has no
-`.claude/workflow.json`. Create one from `examples/workflow.example.json` in the Superflow repo
-(schema: `plugins/superflow/schema/workflow.schema.json`), then run this again." Never continue with
+`.claude/workflow.json`. Run `/superflow:init` to set it up, then run this again." Never continue with
 guessed values. Keep `stage`, `branches`, `paths` and `languages.chat` in mind and answer in the
 `languages.chat` language.
 
@@ -73,6 +72,7 @@ When the question is which skill fits, pick from the whole set:
 | `/superflow:align` | docs and agent setup out of step with the code (starts only when you type it) |
 | `/superflow:upgrade` | the periodic dependency review (starts only when you type it) |
 | `/superflow:queue` | planning a night run (starts only when you type it) |
+| `/superflow:init` | setting Superflow up in a project from a preset; lists every conflict and never overwrites without asking (starts only when you type it) |
 | `/superflow:audit` | an app audit (lab Web Vitals, WCAG 2.2 AA, SEO, dependencies, security, licences) as a report; never fixes (starts only when you type it) |
 | `/superflow:night` | the night run itself, typed by you |
 | `/superflow:report` | the report that ends a night run, or the morning digest |

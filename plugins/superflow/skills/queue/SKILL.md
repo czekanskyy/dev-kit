@@ -23,8 +23,7 @@ Run `node "${CLAUDE_PLUGIN_ROOT}/scripts/config.mjs"`.
 - It exits 1 naming a key that was removed in Superflow 1.0 (such as `night.merge`): show its
   message as it is (it names the `MIGRATION.md` section) and stop.
 - It fails otherwise, or reports that `.claude/workflow.json` is missing: stop and tell the user:
-  "This project has no `.claude/workflow.json`. Create one from `examples/workflow.example.json` in
-  the Superflow repo (schema: `plugins/superflow/schema/workflow.schema.json`), then run this
+  "This project has no `.claude/workflow.json`. Run `/superflow:init` to set it up, then run this
   again." Never continue with guessed values.
 
 The defaults always supply a `night` object, so a missing key shows up as a missing

@@ -14,8 +14,7 @@ Focus: $ARGUMENTS (empty means the whole repo)
 Run `node "${CLAUDE_PLUGIN_ROOT}/scripts/config.mjs" --validate`, then
 `node "${CLAUDE_PLUGIN_ROOT}/scripts/config.mjs"`. If it fails or reports that
 `.claude/workflow.json` is missing, stop and tell the user: "This project has no
-`.claude/workflow.json`. Create one from `examples/workflow.example.json` in the Superflow repo
-(schema: `plugins/superflow/schema/workflow.schema.json`), then run this again." Validation errors in
+`.claude/workflow.json`. Run `/superflow:init` to set it up, then run this again." Validation errors in
 the config are themselves findings: list them in the report.
 
 ## Phase 1: read-only report

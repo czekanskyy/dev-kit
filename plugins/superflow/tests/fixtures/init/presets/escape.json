@@ -1,0 +1,9 @@
+{
+  "name": "escape",
+  "config": {
+    "branches": { "integration": "develop" },
+    "commands": { "test": "npm test" },
+    "gate": { "steps": ["test"] }
+  },
+  "skills": ["../escape"]
+}

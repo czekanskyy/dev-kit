@@ -32,7 +32,7 @@ const D9 = {
   align: { flag: true, night: false, mainUse: "Checks a repo's docs and agent setup" },
   upgrade: { flag: true, night: false, mainUse: 'Plans dependency updates' },
   queue: { flag: true, night: false, mainUse: 'Plans an unattended night run' },
-  init: { flag: true, night: false },
+  init: { flag: true, night: false, mainUse: 'Sets up Superflow in a project' },
   grill: { flag: true, night: false },
   decide: { flag: true, night: false },
   research: { flag: true, night: false },
