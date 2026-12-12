@@ -668,13 +668,24 @@ function nestedGit(root, r, abs, st, entries, { common, gitEntries }) {
   // inside .git made with --separate-git-dir too.
   // Only what gitFiles reads counts as read: a folder under worktrees/ that is a record itself (with
   // its commondir), a folder under modules/ that moduleDirs finds. One made with --separate-git-dir
-  // there, or deeper (beside a submodule's modules folder, inside a record), is read here.
+  // there, or deeper (beside a submodule's modules folder, inside a record), is read here. Except a
+  // git folder inside a record named by a .git within that record's own worktree (its submodules,
+  // seen once its .git file is gone during another session's removal): left to the worktree.
   const records = path.join(common, 'worktrees');
   const record = gitDir && inside(records, gitDir) && path.join(records, path.relative(records, gitDir).split(path.sep)[0]);
+  const isRecord = Boolean(record && fs.existsSync(path.join(record, 'commondir')));
+  const ofItsWorktree = () => {
+    try {
+      const named = path.resolve(record, fs.readFileSync(path.join(record, 'gitdir'), 'utf8').trim());
+      return inside(realOr(path.dirname(named)), realOr(abs));
+    } catch {
+      return false;
+    }
+  };
   const covered =
     path.relative(common, gitDir || common) === '' ||
     (gitDir && moduleDirOf(path.join(common, 'modules'), gitDir)) ||
-    Boolean(record && path.relative(record, gitDir) === '' && fs.existsSync(path.join(record, 'commondir')));
+    (isRecord && (path.relative(record, gitDir) === '' || ofItsWorktree()));
   // A git folder that is not there gives git nothing to run (a worktree's .git file left when another
   // session's removal of its folder failed names a record git already deleted).
   if (gitDir && !covered && fs.existsSync(gitDir)) nestedGitDir(root, gitDir, gitEntries);
@@ -683,14 +694,28 @@ function nestedGit(root, r, abs, st, entries, { common, gitEntries }) {
 /** True when gitDir is a submodule git folder moduleDirs finds below base: past a submodule's folder (one with a HEAD), only its modules folder. */
 function moduleDirOf(base, gitDir) {
   if (!inside(base, gitDir)) return false;
+  // A folder on the way that cannot be listed is one moduleDirs did not read through.
+  const listed = (dir) => {
+    try {
+      fs.readdirSync(dir);
+      return true;
+    } catch {
+      return false;
+    }
+  };
   const parts = path.relative(base, gitDir).split(path.sep);
   let cur = base;
+  if (!listed(cur)) return false;
   for (let i = 0; i < parts.length; i++) {
     cur = path.join(cur, parts[i]);
-    if (!fs.existsSync(path.join(cur, 'HEAD'))) continue;
+    if (!fs.existsSync(path.join(cur, 'HEAD'))) {
+      if (!listed(cur)) return false;
+      continue;
+    }
     if (i === parts.length - 1) return true;
     if (parts[i + 1] !== 'modules') return false;
     cur = path.join(cur, 'modules');
+    if (!listed(cur)) return false;
     i++;
   }
   return false;

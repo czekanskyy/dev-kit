@@ -698,8 +698,14 @@ describe('Grok (a temporary detached worktree, read-only flags, the tree checked
         git(dir, 'commit', '-q', '-m', 'ignore');
       }
       git(dir, 'worktree', 'add', '-q', '--detach', '.claude/worktrees/w1', 'HEAD');
-      // A nested repository in it (an untracked clone), whose git files show once the .git is gone.
+      // A nested repository in it (an untracked clone), whose git files show once the .git is gone,
+      // and a submodule, whose git folder lies in w1's record.
       git(path.join(dir, '.claude', 'worktrees', 'w1'), 'init', '-q', 'vendor/lib');
+      const subRepo = initRepo('superflow-sub-');
+      write(subRepo, 'f.txt', 'f\n');
+      git(subRepo, 'add', '.');
+      git(subRepo, 'commit', '-q', '-m', 'sub');
+      git(path.join(dir, '.claude', 'worktrees', 'w1'), '-c', 'protocol.file.allow=always', 'submodule', '-q', 'add', subRepo.replace(/\\/g, '/'), 'x');
       const r = delegate(dir, ['diff', '--base', 'base'], { mode: 'rmfile', env: { FAKE_CLI_FILE: '.claude/worktrees/w1/.git' } });
       assert.equal(r.status, 0, `w1 losing its .git first, ignore ${JSON.stringify(ignore)}: ${r.out}`);
       // A write in a worktree under removal counts.
@@ -971,6 +977,26 @@ describe('Grok (a temporary detached worktree, read-only flags, the tree checked
         assert.match(r.out, /\.git\/modules/);
       } finally {
         allow(modules);
+      }
+    }
+    // A nested repository's git folder in a submodules folder that could not be listed before the call:
+    // not one gitFiles read, so it is read on its own.
+    {
+      const dir = repo();
+      const modules = path.join(path.resolve(dir, git(dir, 'rev-parse', '--git-common-dir').trim()), 'modules');
+      git(dir, 'init', '-q', '--bare', path.join(modules, 'a').replace(/\\/g, '/'));
+      const inner = path.join(modules, 'a', 'modules', 'b');
+      fs.mkdirSync(path.dirname(inner), { recursive: true });
+      git(dir, 'init', '-q', `--separate-git-dir=${inner.replace(/\\/g, '/')}`, 'vendor/t');
+      const denied = path.join(modules, 'a', 'modules');
+      if (process.platform === 'win32') spawnSync(path.join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'icacls.exe'), [denied, '/deny', `${os.userInfo().username}:(RD)`], { stdio: 'ignore' });
+      else fs.chmodSync(denied, 0o311);
+      try {
+        const r = delegate(dir, ['diff', '--base', 'base'], { mode: 'writefile', env: { FAKE_CLI_FILE: path.join(inner, 'config'), FAKE_CLI_TEXT: '[core]\n\tfsmonitor = planted\n' } });
+        assert.equal(r.status, 1, r.out);
+        assert.match(r.out, /modules\/a\/modules\/b\/config/);
+      } finally {
+        allow(denied);
       }
     }
     // A hooks folder linked (a junction on Windows) to an empty folder that the CLI writes to and denies.
