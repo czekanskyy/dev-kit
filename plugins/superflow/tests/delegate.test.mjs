@@ -622,6 +622,21 @@ describe('Grok (a temporary detached worktree, read-only flags, the tree checked
       assert.equal(r.status, 1, `${name}: ${r.out}`);
       assert.ok(r.out.includes(name), `${name} is named: ${r.out}`);
     }
+    // A linked hook, and the linked hooks folder, pointed at an identical copy.
+    for (const link of [...(linkedHook ? ['.git/hooks/pre-push'] : []), '.git/hooks/shared']) {
+      const relinked = delegate(dir, ['diff', '--base', 'base'], { mode: 'relink', env: { ...env, FAKE_CLI_FILE: link } });
+      assert.equal(relinked.status, 1, `${link}: ${relinked.out}`);
+      assert.ok(relinked.out.includes(link), `${link} is named: ${relinked.out}`);
+    }
+    // A nested repository whose git folder lies inside .git (made with --separate-git-dir).
+    const privateDir = path.join(dir, '.git', 'private-repo');
+    git(dir, 'init', '-q', `--separate-git-dir=${privateDir.replace(/\\/g, '/')}`, 'vendor/p');
+    assert.equal(delegate(dir, ['diff', '--base', 'base'], { env }).status, 0);
+    for (const file of ['config', 'hooks/pre-commit']) {
+      const r = delegate(dir, ['diff', '--base', 'base'], { mode: 'writefile', env: { ...env, FAKE_CLI_FILE: path.join(privateDir, file), FAKE_CLI_TEXT: planted } });
+      assert.equal(r.status, 1, `${file}: ${r.out}`);
+      assert.ok(r.out.includes(`.git/private-repo/${file}`), `${file} is named: ${r.out}`);
+    }
   });
 
   test('in a linked worktree, a write in its submodule or in the submodule\'s git folder under .git/worktrees fails the call', () => {

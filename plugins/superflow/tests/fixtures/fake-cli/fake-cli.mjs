@@ -29,6 +29,7 @@
 //   hardlink      hard-link FAKE_CLI_FILE in its working directory to the path FAKE_CLI_TEXT
 //   writefiles    write each file of the JSON object FAKE_CLI_TEXT
 //   swapplant     swap the folder FAKE_CLI_FILE for a link to a copy and add FAKE_CLI_TEXT to its config
+//   relink        point the link FAKE_CLI_FILE at an identical copy of what it reaches
 //   gitin         run git with the JSON arguments FAKE_CLI_TEXT in the folder FAKE_CLI_FILE
 //   writefile     write FAKE_CLI_TEXT to FAKE_CLI_FILE in its working directory
 //   swapdir       replace src/ with a link to an identical copy in <marker dir>/kept-src
@@ -198,6 +199,16 @@ if (mode === 'swapplant') {
   fs.rmSync(folder, { recursive: true, force: true });
   fs.symlinkSync(copy, folder, 'junction');
   fs.appendFileSync(path.join(copy, 'config'), process.env.FAKE_CLI_TEXT);
+}
+if (mode === 'relink') {
+  // The link FAKE_CLI_FILE pointed at an identical copy of what it reaches (a junction on Windows).
+  const link = path.resolve(process.cwd(), process.env.FAKE_CLI_FILE);
+  const target = fs.realpathSync(link);
+  const copy = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'superflow-relink-')), path.basename(target));
+  fs.cpSync(target, copy, { recursive: true });
+  const folder = fs.statSync(target).isDirectory();
+  fs.unlinkSync(link);
+  fs.symlinkSync(copy, link, folder ? 'junction' : 'file');
 }
 if (mode === 'gitin') {
   // git elsewhere in the repository meanwhile: the arguments FAKE_CLI_TEXT (JSON) in the folder FAKE_CLI_FILE.

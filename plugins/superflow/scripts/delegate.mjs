@@ -301,10 +301,11 @@ function filesBelow(dir, key, state, seen = new Set()) {
   for (const n of names) {
     const abs = path.join(dir, n);
     const link = linkOf(abs);
-    const reached = link && fs.statSync(abs, { throwIfNoEntry: false });
-    if (link) state.set(key(abs), reached?.isFile() ? `${link} ${hashOf(abs)} ${fileMode(abs)}` : link);
-    if (link && reached?.isDirectory()) filesBelow(abs, key, state, seen);
-    else if (!link && fs.lstatSync(abs, { throwIfNoEntry: false })?.isDirectory()) filesBelow(abs, key, state, seen);
+    if (link) {
+      const reached = fs.statSync(abs, { throwIfNoEntry: false });
+      state.set(key(abs), reached?.isFile() ? `${link} ${hashOf(abs)} ${fileMode(abs)}` : link);
+      if (reached?.isDirectory()) filesBelow(abs, key, state, seen);
+    } else if (fs.lstatSync(abs, { throwIfNoEntry: false })?.isDirectory()) filesBelow(abs, key, state, seen);
     else state.set(key(abs), `${hashOf(abs)} ${modeOf(abs)}`);
   }
 }
@@ -522,7 +523,8 @@ function walk(root, rel, entries, { common, skip, content }) {
 
 /**
  * A nested repository's .git at r: a link as the link, a .git file by content, and the git folder
- * either reaches (nestedGitDir), unless it is this repository's (gitFiles reads those). A git
+ * either reaches (nestedGitDir), unless gitFiles reads it (this repository's own, its submodules'
+ * under modules/, a worktree record). A git
  * folder: only the files git takes a command from, by content; its refs, index, objects and logs
  * change under a fetch or a status and are left out.
  */
@@ -541,7 +543,12 @@ function nestedGit(root, r, abs, st, entries, common) {
       // unreadable: its entry says so
     }
   }
-  if (gitDir && path.relative(common, gitDir) !== '' && !inside(common, gitDir)) nestedGitDir(root, gitDir, entries);
+  // Left to gitFiles: this repository's git folder, its submodules' under modules/, and the worktree
+  // records (another checkout's submodules are not watched). Any other git folder is read here, one
+  // inside .git made with --separate-git-dir too.
+  const covered =
+    path.relative(common, gitDir || common) === '' || inside(path.join(common, 'modules'), gitDir) || inside(path.join(common, 'worktrees'), gitDir);
+  if (gitDir && !covered) nestedGitDir(root, gitDir, entries);
 }
 
 /** True when the worktree record gitDir names gitfile as its checkout's .git file (a real worktree, not a planted .git file). */
