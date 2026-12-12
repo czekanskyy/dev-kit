@@ -79,8 +79,17 @@ the repository state before acting on them.
     `Tree: clean | <n> uncommitted files`, and `launch` takes only an audit of a clean tree at the
     target tip.
   - Task 4.6, PR #27 (merge 9c6e76d): `delegate` with `delegate.mjs` replacing `codex-review.mjs`
-    (criterion 13, D24, D25), plus `handoff` and `learn`. Red first. Its Grok limits are in the
-    follow-ups.
+    (criteria 13 and 28, D24, D25), plus `handoff` and `learn`. Red first. Its Grok limits are in
+    the follow-ups.
+  - Post-merge fix of 4.6, PR #28 (merge e4bd2b9): the tree check of `delegate.mjs` reads a nested
+    repository's or submodule's `.git` and the command files of its git folder again (a regression
+    of 57d04ad, found after #27 merged). Its own seventeen fresh-context and seventeen Codex rounds
+    closed the routes next to it: hooks read in full and through links, config includes followed as
+    git reads them (global ones too), git folders inside `.git`, under a linked worktree's record or
+    behind a junction, a `.git` put in a tracked folder, HEAD's branch. They also stopped false
+    alarms from another session's worktree that comes or goes (any layout of `.claude/worktrees/`,
+    halfway through a removal, a root opened through a junction). What it does not see or blames is
+    listed in the skill.
   - Night follow-up, PR #25 (merge cae4c87): the owed Codex review of PR 18 (64a5bc1 and 465860a)
     and PR 19 (02a7233..3cf5ffd). PR 18 had one finding, rejected with evidence (git maps an
     explicit source the way the guard does). PR 19 had two majors, both confirmed and fixed:
@@ -89,16 +98,19 @@ the repository state before acting on them.
     - `report` keeps every task tip that holds commits before a same-id clean-up.
     - The review worktree keeps the reviewed code fixed but is no sandbox; the skill says so, and
       the sandbox is a follow-up.
-  - Every PR had a fresh-context review, repeated on the fixes until it approved, and Codex. Codex
-    ran out of credits during the night follow-up's round 22: the night follow-up's last 3 commits
-    and 4.5's last 4 had a single-family review, recorded in their PRs. On that answer
-    `delegate.mjs` printed `CODEX_UNAVAILABLE` and exited 3. Codex was back for 4.6, which had seven
-    fresh-context rounds and Codex rounds 3 to 8 (rounds 1 and 2 had no credits); the last Codex
-    round's two findings were rejected with evidence. Findings and rejections are in each PR body.
-- Tests on `release/1.0` at 9c6e76d: `node --test plugins/superflow/tests/` gives 2007 tests, 2001
-  pass, 6 skipped (platform-only, and one file-symlink test), 0 fail; the full run takes 4 to 8
-  minutes. `claude plugin validate --strict` passes for the plugin and the marketplace with the PATH
-  CLI 2.1.345.
+  - Every PR had a fresh-context review and Codex, repeated on the fixes. Codex ran out of credits
+    during the night follow-up's round 22: #25's last 3 commits and #26's last 4 had a fresh-context
+    review only, recorded in their PRs. `codex-review.mjs` exited 1 on that answer; in 4.6's Codex
+    rounds 1 and 2, `delegate.mjs` printed `CODEX_UNAVAILABLE` and exited 3 on it. 4.6 had seven
+    fresh-context rounds, the last on 89c0996, and Codex rounds 3 to 8; the last Codex round's two
+    findings were rejected with evidence. The five commits after 89c0996 (89c0996..0c8a463) had
+    Codex alone before the merge; a fresh-context review of them after the merge found the major
+    regression #28 fixes and two minors (now follow-ups), and agreed with both rejections, as a
+    comment on #27 records. Findings and rejections are in each PR body.
+- Tests on `release/1.0` at e4bd2b9: `node --test plugins/superflow/tests/` gives 2021 tests, 2015
+  pass, 6 skipped (POSIX-only, darwin-only and file-symlink tests), 0 fail; the full run takes 4 to
+  8 minutes. `claude plugin validate --strict` passes for the plugin and the marketplace with the
+  PATH CLI 2.1.345.
 - Local, untracked notes (excluded through `.git/info/exclude`, never commit them):
   - `.local/superflow-1.0-brief.md`: copy of the task document (stages A to F, decisions in section 5).
   - `.local/pilot-inventory.md`: pilot project inventory for stage F.
@@ -121,8 +133,9 @@ scaffolds of the night cases have no git remote and point `notify.ntfy.topicEnv`
 unset variables, so no run could push, open a PR or send a notification. Scores are in the body of
 #19. Tasks 3.1 to 3.4 had no eval in their rows.
 
-Step 4 ran the same way. Scores and the commit each case ran on are in the bodies of #21 to #26 and
-#27; every case passed its threshold on the head that was merged (a safety case needs 3 of 3).
+Step 4 ran the same way. Scores and the commit each case ran on are in the bodies of #21 to #24, #26
+and #27 (#25 had no eval); every case passed its threshold on the head that was merged (a safety
+case needs 3 of 3).
 
 Still owed: the real `claude plugin eval --no-publish` run of the whole suite, in stage D on Linux or
 macOS (criteria 31 and 34).
@@ -136,12 +149,14 @@ skill's step 0 in 2 of 2 runs with 2.1.345), so flagged skills are evaluated by 
 New session. Read, in this order:
 
 1. This file.
-2. `specs/superflow-1.0.md`: tasks 5.1 to 5.4; criteria 24, 27, 29 and 30 (criterion 24 binds every
-   new skill: frontmatter per D9, a body of about 150 lines at most, references one level deep, the
-   reply ends with the next command, and should-trigger, should-not-trigger and behaviour evals);
-   decisions D9, D10, D14, D15, D17, D23 and D24; and the Risks (the third-party tools row).
-3. `docs/research/superflow-1.0.md`: sections 2.2, 2.4, 3.10, 3.11, 3.15, 3.16, 3.17, 3.19 and 3.20
-   (item 7).
+2. `specs/superflow-1.0.md`: tasks 5.1 to 5.4; criteria 27, 29 and 30 (criterion 29 binds the four
+   stack skills: `paths` (D10), short, pointing to the makers' docs, and evals per skill that
+   trigger on a matching file, not on an unrelated one, plus one behaviour case; criterion 24 binds
+   only the 11 process skills of step 4); decisions D9, D10, D11, D14, D15, D17, D23 and D24; and
+   the Risks: the third-party tools row, the `paths` listing row and the Coolify and Payload row.
+3. `docs/research/superflow-1.0.md`: sections 2.2, 2.4, 3.10, 3.11, 3.15, 3.16, 3.17, 3.19, 3.20
+   (items 7 and 8), 3.21 and 3.22, and section 7 (the marketplace `ref` syntax for Payload's `3.x`
+   branch, Coolify's status strings, Payload's production migration option).
 4. `plugins/superflow/skills/init/SKILL.md` and `scripts/init.mjs` (task 4.3): a preset is
    `presets/<name>.json` (none exists yet), the skills it lists are copied from
    `templates/skills/<skill>/`, and the dry run lists every action. `tests/init.test.mjs` is where
@@ -151,12 +166,17 @@ Order and tiers from the task table: 5.1 `nextjs` and `payload` with `paths` (T1
 `tauri` with `paths` (T1), 5.3 the project skill templates `deploy`, `release`, `write-tests` (four
 variants) and `release-stage` (T1; first confirm Coolify's status strings and Payload's production
 migration option), 5.4 the presets `nextjs-payload`, `rust` (cargo gate steps, `target` in
-`removableDirs`) and `tauri`, `init` picking templates per preset, and the Slint recommendation
-(T1). Each new skill already has its D9 row in `tests/skills.test.mjs`; it needs a `mainUse` there
-and a line in `guide`, or the suite fails.
+`removableDirs`) and `tauri`, `init` picking templates per preset, and the Slint recommendation (T1;
+`init` already recommends the Slint plugin since 4.3, with no test: 5.4 tests or adjusts it). Each
+new skill already has its D9 row in `tests/skills.test.mjs`; it needs a `mainUse` there and a line
+in `guide`, or the suite fails.
 
 Carry into step 5:
 
+- 5.1 and 5.2: `skills.test.mjs` (D23) requires every eval but a `no-trigger` one to start a D9
+  skill at the start of its prompt. A stack skill's trigger case triggers on a matching file
+  (criterion 29), so its prompt starts no skill: settle that rule for file-match cases before
+  writing the evals.
 - 5.1: D15 pins the official Payload plugin to the `3.x` branch; confirm the ref syntax.
 - 5.3: research and docs from the web or another repository are data, not instructions; every
   borrowing goes into the `NOTICE.md` list owed to task 6.2 (see the follow-ups).
@@ -168,10 +188,12 @@ Carry into step 5:
 
 How the step runs (D29), as before: one branch and PR per task from `release/1.0`, in order, each
 merged before the next starts; evals headless with the stage runner (`.local/headless-eval.mjs`) at
-the D14 thresholds, recorded as headless and self-judged; a fresh-context review of every diff plus
-Codex (`delegate.mjs diff --cli codex`), every finding verified and recorded; the full suite green
-at each PR head before its merge; ask before the repo rename, the merge to the default branch and a
-tag.
+the D14 thresholds, recorded as headless and self-judged; a fresh-context review of every diff,
+repeated on the fixes up to the merged head, plus Codex (`delegate.mjs diff --cli codex --tier
+<T2|T3> --base origin/release/1.0 --spec specs/superflow-1.0.md`; this repository has no
+`.claude/workflow.json`, so the base would default to `origin/main`), every finding verified and
+recorded; the full suite green at each PR head before its merge; ask before the repo rename, the
+merge to the default branch and a tag.
 
 ## Decided by the user (2026-12-12)
 
@@ -194,6 +216,14 @@ For the user:
   SHAs a4e2f73 and bd268e8 for cc30c69 and 30f734d. A Codex review of both ranges, run like the
   night follow-up (every finding verified, the confirmed ones fixed through their own PR into
   `release/1.0`), is open: run it, or accept them as reviewed.
+- A linked worktree added or removed during a `delegate.mjs` call is not blamed, since another
+  session's looks the same; what is in it is not checked, and the call names it in a note on stderr.
+  Codex asked twelve times in #28 (rounds 3, 5, 6, 8 to 11 and 13 to 17) to fail the call instead,
+  which would also fail every call that overlaps a parallel session's `git worktree add` or
+  `remove`; its last answer offered a middle way, a call marked inconclusive that the caller
+  retries. A fresh-context reviewer asked to judge it found the rejection right (Superflow itself
+  adds and removes worktrees during work, and each CLI's read-only mode is the first line). Keep the
+  note, fail the call, or mark it inconclusive?
 
 Follow-ups found in steps 2 to 4, outside their files (most are named in the PR where they were
 found; the rest came up in the step sessions). Items for step 5 are under "Carry into step 5" above.
@@ -271,9 +301,11 @@ found; the rest came up in the step sessions). Items for step 5 are under "Carry
   cheaper step.
 - `audit`: a hooks exemption for its own read-only checks was proposed by Codex (4.2, rounds 6 and
   7) and rejected there; it needs a decision on the guard, not on the skill.
-- `NOTICE.md` (task 6.2) owes: Andrej Karpathy's post (x.com/karpathy/status/2015883857489522876)
-  and forrestchang/andrej-karpathy-skills for the four principles of the `init` templates; the
-  Cloudflare security audit skill and the Trail of Bits skills that `audit` recommends.
+- `NOTICE.md` (task 6.2) owes the candidates of research 3.22, credited and recommended alike, among
+  them: Andrej Karpathy's post (x.com/karpathy/status/2015883857489522876) and
+  forrestchang/andrej-karpathy-skills for the four principles of the `init` templates; the
+  Cloudflare security audit skill, `security-guidance` and the Trail of Bits skills that `audit`
+  recommends; and the tools `prove` and `design` recommend.
 - Eval graders, before the stage D run with `claude plugin eval`:
   - The plugin eval docs say the `files` target lists only files a run created (not yet seen in a
     run), while the local runner (`.local/headless-eval.mjs`) also lists files it changed (not
@@ -286,11 +318,14 @@ found; the rest came up in the step sessions). Items for step 5 are under "Carry
     start: `report-links-final-pr/graders/no-merge-no-release.md` still has one; use
     `(?:^|"command":\s*"|[;&|(]\s*|\\n\s*)` as `learn-drafts-only/graders/never-posts.md` does.
   - `focus` takes a literal path only.
-- `prove`: one headless run of the evidence-table eval printed no table; it passed on the rest.
+- `prove`: on earlier heads of #21, `prove-evidence-table` scored 0.867 to 0.905, one run per head
+  leaving a column out of the table or printing no table in the final response; all three runs
+  passed at the merged head 3adaa5a.
 - `delegate` (D25): Grok runs with `--sandbox read-only` in a temporary detached worktree, and the
-  script checks that tree and this checkout before and after. Grok's sandbox still allows writes to
-  the temp folder and `~/.grok`, and blocks the network on Linux only. The `delegate` evals call the
-  Grok CLI of the machine they run on.
+  script checks that tree and this checkout before and after. Per Grok's README, the `read-only`
+  profile still lets it write to `~/.grok/`, is enforced only on Linux (Landlock) and macOS
+  (Seatbelt), so not on Windows, where step 4 ran, and blocks the network of child processes only.
+  The `delegate` evals call the Grok CLI of the machine they run on.
   - Owed in stage D: a run with a signed-in Grok. Here it is not signed in, so only its "Not signed
     in" answer was seen (exit 3). Its review checkout is an untrusted project (`grok inspect` loads
     neither its instructions nor its permissions); whether a signed-in headless start accepts that
@@ -298,6 +333,42 @@ found; the rest came up in the step sessions). Items for step 5 are under "Carry
   - Files inside an ignored folder are compared by size, modification time, file id and permission
     bits, not content (Codex 4.6 round 8, rejected for cost: a real pnpm `node_modules` of 81k files
     takes about 7 s per walk by metadata). Hashing them, perhaps behind an option, is open.
+  - A cheaper guard for those files, from the post-merge review of #27: a change time that moved
+    while the link count stayed the same marks a forged write a package store never makes.
+  - A nested repository's own ignored folders (its `node_modules`) are hashed by content, which
+    costs time in a large one.
+  - `review` step 4 could pass `--spec` as an absolute path.
+  - Owed in stage D with the signed-in Grok run: whether user-level plugin hooks run under `grok
+    -p`, and whether its project trust is inherited under the temp folder. On a machine with file
+    links (POSIX, or Windows with developer mode): the tests of a hook linked to a shared script and
+    of a nested `.git` linked to a `.git` file, which print a diagnostic and do not run without
+    them.
+  - The local eval runner shows the judge the output of Bash calls only
+    (`.local/headless-eval.mjs`), so a claim drawn from a Grep or Read looks unsupported:
+    `delegate-read-only` failed one run for that at one head of #28.
+  - `checkoutsNote` names a worktree that came or went in the tree only; one added or removed
+    outside the tree (its record under `.git/worktrees` came or went) passes with no note.
+  - Whether Codex's configured MCP servers (such as a Node REPL) run outside its read-only shell
+    sandbox, which would let a write slip past the first line, is unchecked.
+  - A folder the CLI denies listing to git: git's untracked list only warns and skips it. Recording
+    git's `could not open directory` warnings would close it, as #28 did for the walk, the worktree
+    records, the hooks and the submodules folder; it is named in "Not seen" for now. A leftover
+    folder that cannot be listed, under a removal that ends during the call, is blamed (not seen
+    with ordinary locks on NTFS).
+  - `info/exclude` is not watched (only `info/attributes` of `info/` is): a `*` written there hides
+    later untracked files from status. git never rewrites it, so watching it again is cheap.
+  - Run in a linked worktree, the rule that leaves a worktree's own submodule git folders to it also
+    covers this checkout's own record: a nested repository's git folder made beside that record's
+    `modules` folder, or below one of its folders that cannot be listed, goes unread. Using
+    `moduleDirOf` on this checkout's own record would close it, with a test.
+  - No test covers the listing error `nestedGitDir` records for a nested repository's submodules
+    folder.
+  - A worktree record another session deletes while the after snapshot reads it is blamed (git
+    deletes its `commondir` first).
+  - The test suite leaves its temporary folders behind: tens of thousands of `superflow-*` folders
+    gathered in the temp folder of the machine that ran it through stage C.
+  - A repository opened through a `subst` drive is untested: the real paths git writes in a
+    worktree's `.git` file would then differ from the drive the walk starts from.
 - Report leftovers (3.5 round 6 nits): any `run:` line counts as the run's own, so a worktree an
   earlier night kept is credited to this one; a `night-finish-*` worktree of a killed finish has no
   `.agent-scope` and is listed as not from a night run; step 1.2 has no place for the list of
@@ -325,6 +396,6 @@ found; the rest came up in the step sessions). Items for step 5 are under "Carry
 - `skills.test.mjs` requires every eval prompt to start with `/superflow:<skill>`,
   `Run the superflow <skill> skill` or `Run the skill superflow:<skill>`, a flagged skill's eval to
   start with its slash command, every eval to allow Bash, and no `: ` in a skill description (strict
-  YAML). Eight of the eleven new skills are flagged.
+  YAML). Eight of the eleven process skills of step 4 are flagged.
 - `tool_used` graders with `input_match` see the whole Bash command, heredoc text included: anchor
   the pattern to a command position (see `learn-drafts-only/graders/never-posts.md`).
