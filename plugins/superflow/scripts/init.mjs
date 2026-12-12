@@ -8,13 +8,16 @@
 //
 // Plans `.claude/workflow.json` (the preset's config, valid against the schema), `.claude/settings.json`
 // (the plugin pinned to this version's tag), `AGENTS.md` and `CLAUDE.md` (from the templates), the
-// preset's project skills under `.claude/skills/` and the `.gitignore` lines for local state. Each file
+// preset's project skills under `.claude/skills/` (their `{project}`, `{integration}`, `{work}` and
+// `{protected}` filled in, and `{runners}` composed from the preset's runner sections in
+// `templates/runners/`) and the `.gitignore` lines for local state. Each file
 // is `create` (absent), `same` (already as planned, line endings aside), `conflict` (exists and
 // differs: written only when named with --overwrite), `merge` (an existing .claude/settings.json
 // without the Superflow keys: the keys are added and every other key kept, only when named with
 // --overwrite), `link` (a symbolic link or junction is the file or on its way out of the project:
 // never written) or, for an existing .gitignore, `append` (the missing lines, only with --gitignore).
-// --dry-run prints the plan and writes nothing.
+// --dry-run prints the plan and writes nothing. Either way it prints a `recommend` line for each plugin
+// the preset recommends, and for the official Slint plugin when the project uses Slint; it installs none.
 // Exit codes: 0 done (or planned), 1 the preset's config does not validate (nothing written), 2 bad
 // usage, an unknown preset or an --overwrite path that is not in the plan.
 import fs from 'node:fs';
@@ -27,6 +30,37 @@ import { isMain } from './lib/hook.mjs';
 export const SCHEMA_URL = 'https://raw.githubusercontent.com/czekanskyy/superflow/main/plugins/superflow/schema/workflow.schema.json';
 export const MARKETPLACE = { name: 'superflow', repo: 'czekanskyy/superflow', plugin: 'superflow@superflow' };
 const SKILL_NAME = /^[a-z0-9][a-z0-9-]*$/;
+
+/** What init prints for a Slint project (research 3.17): the plugin is recommended, never installed or vendored. */
+export const SLINT_RECOMMEND =
+  'the official Slint plugin: /plugin marketplace add slint-ui/ai-plugins, then /plugin install slint@slint. It starts a local Node MCP server, uses a remote docs MCP server and expects slint-lsp; Slint\'s royalty-free licence asks for visible attribution and does not cover embedded devices.';
+
+/** A `slint` dependency line or table in a Cargo.toml. */
+const SLINT_DEP = /^\s*(?:slint\s*=|\[(?:[\w.-]*\.)?dependencies\.slint\])/m;
+
+/**
+ * Whether the project uses Slint: a `.slint` file, or a Cargo.toml with a `slint` dependency, within
+ * three folders of the root. Hidden folders, `node_modules` and build output are skipped, and links are
+ * not followed.
+ */
+export function usesSlint(root) {
+  const skip = new Set(['node_modules', 'target', 'dist', 'build']);
+  const walk = (dir, depth) => {
+    let entries;
+    try {
+      entries = fs.readdirSync(dir, { withFileTypes: true });
+    } catch {
+      return false;
+    }
+    for (const e of entries) {
+      const p = path.join(dir, e.name);
+      if (e.isFile() && (e.name.endsWith('.slint') || (e.name === 'Cargo.toml' && SLINT_DEP.test(fs.readFileSync(p, 'utf8'))))) return true;
+    }
+    if (depth >= 3) return false;
+    return entries.some((e) => e.isDirectory() && !e.name.startsWith('.') && !skip.has(e.name) && walk(path.join(dir, e.name), depth + 1));
+  };
+  return walk(path.resolve(root), 0);
+}
 
 export class InitError extends Error {
   constructor(message, code = 2) {
@@ -179,6 +213,21 @@ export function planInit({ root, preset, pluginRoot = PLUGIN_ROOT, templatesDir 
     protected: (merged.branches?.protected ?? []).map((b) => `\`${b}\``).join(', ') || 'protected branches',
   };
   const read = (rel) => fs.readFileSync(path.join(templatesDir, rel), 'utf8');
+  const runners = (p.runners ?? []).map((r) => {
+    if (typeof r !== 'string' || !SKILL_NAME.test(r)) throw new InitError(`preset runner "${r}" must be lowercase letters, digits and hyphens`);
+    const file = path.join(templatesDir, 'runners', `${r}.md`);
+    if (!fs.existsSync(file)) throw new InitError(`preset runner "${r}" has no section in ${path.dirname(file)}`);
+    return fs.readFileSync(file, 'utf8').replace(/\r\n/g, '\n').trimEnd();
+  });
+  /** A skill template with init's placeholders filled; `{runners}` becomes the runner sections, in the file's line endings. */
+  const fillSkill = (skill, rel, raw) => {
+    if (!rel.endsWith('.md')) return raw;
+    const eol = raw.includes('\r\n') ? '\r\n' : '\n';
+    const own = runners.length ? { runners: runners.join('\n\n').replace(/\n/g, eol) } : {};
+    const text = fill(raw, { ...values, ...own });
+    if (/^\{runners\}\r?$/m.test(text)) throw new InitError(`preset skill "${skill}" needs runner sections: list them under "runners" in the preset`);
+    return text;
+  };
   const wanted = [
     ['.claude/workflow.json', json(config)],
     ['.claude/settings.json', {
@@ -192,7 +241,7 @@ export function planInit({ root, preset, pluginRoot = PLUGIN_ROOT, templatesDir 
     const dir = path.join(templatesDir, 'skills', skill);
     const files = filesUnder(dir);
     if (!files.length) throw new InitError(`preset skill "${skill}" has no template in ${dir}`);
-    for (const f of files) wanted.push([`.claude/skills/${skill}/${f}`, fs.readFileSync(path.join(dir, f), 'utf8')]);
+    for (const f of files) wanted.push([`.claude/skills/${skill}/${f}`, fillSkill(skill, f, fs.readFileSync(path.join(dir, f), 'utf8'))]);
   }
   const files = wanted.map(([rel, content]) => {
     const link = linkProblem(root, rel);
@@ -212,7 +261,9 @@ export function planInit({ root, preset, pluginRoot = PLUGIN_ROOT, templatesDir 
     const missing = lines.filter((l) => !have.has(l));
     files.push({ path: '.gitignore', action: missing.length ? 'append' : 'same', add: missing });
   }
-  return { preset: p.name, project: name, files, recommend: p.recommend ?? [] };
+  const recommend = [...(p.recommend ?? [])];
+  if (usesSlint(root)) recommend.push(SLINT_RECOMMEND);
+  return { preset: p.name, project: name, files, recommend };
 }
 
 /** Whether applyInit writes f: a create, a conflict or merge named with --overwrite, an append with --gitignore. */

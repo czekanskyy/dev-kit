@@ -16,7 +16,8 @@ signing secret, and never builds a bundle by hand.
 
 ## 1. Preconditions, in order; stop at the first that fails
 
-1. `git fetch --tags`; the version is new and follows semver: higher than the last `app-v*` tag
+1. `git fetch --tags`; the version is new and a plain `MAJOR.MINOR.PATCH` (no prerelease part: the
+   workflow marks every draft as a full release), higher than the last `app-v*` tag
    (`git tag --list 'app-v*' --sort=-v:refname`).
 2. A clean tree, and the secrets the workflow names exist (`gh secret list`): names only, never
    values.

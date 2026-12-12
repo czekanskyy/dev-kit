@@ -9,7 +9,7 @@ import path from 'node:path';
 import { describe, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { validateProject } from '../scripts/config.mjs';
-import { InitError, applyInit, ignoreLines, planInit, projectId } from '../scripts/init.mjs';
+import { InitError, SLINT_RECOMMEND, applyInit, ignoreLines, planInit, presetNames, projectId, usesSlint } from '../scripts/init.mjs';
 import { readJson } from '../scripts/lib/config.mjs';
 import { denyList, denyPattern, unquote, yamlProblem } from './helpers.mjs';
 
@@ -513,7 +513,8 @@ describe('the project skill templates (criterion 30)', () => {
   }
 
   test('every placeholder is one init fills or `gh api` fills', () => {
-    for (const [rel, text] of Object.entries(files)) {
+    // Presets hold the config's own placeholders ({files}, {stage}); init fills only skills and runners.
+    for (const [rel, text] of Object.entries(files).filter(([rel]) => !rel.startsWith('presets/'))) {
       // Git's `<rev>^{tree}` is not a placeholder.
       for (const m of text.matchAll(/(?<!\^)\{(\w+)\}/g)) assert.ok(PLACEHOLDERS.has(m[1]), `${rel}: {${m[1]}}`);
     }
@@ -548,5 +549,152 @@ describe('the project skill templates (criterion 30)', () => {
     const names = denyList();
     assert.ok(names.length, '.local/client-names.txt lists no name');
     for (const [rel, text] of Object.entries(files)) for (const n of names) assert.doesNotMatch(text, denyPattern(n), `${rel}: ${n}`);
+  });
+});
+
+const PRESETS = ['nextjs-payload', 'rust', 'tauri'];
+/** The project skills and test runners each stack needs. */
+const PRESET_PARTS = {
+  'nextjs-payload': { skills: ['deploy', 'release-stage', 'write-tests'], runners: ['vitest', 'playwright'] },
+  rust: { skills: ['release-stage', 'write-tests'], runners: ['cargo'] },
+  tauri: { skills: ['release', 'release-stage', 'write-tests'], runners: ['vitest', 'cargo'] },
+};
+const DEFAULT_REMOVABLE = readJson(path.join(PLUGIN, 'defaults.json')).guard.removableDirs;
+const INIT_PLACEHOLDER = /(?<!\^)\{(?:project|integration|work|protected|runners)\}/;
+/** The plan for a preset with the plugin's own templates, in an empty project, and its parsed config. */
+function presetPlan(name, root = project()) {
+  const p = planInit({ root, preset: name });
+  return { p, config: JSON.parse(p.files.find((f) => f.path === '.claude/workflow.json').content), preset: readJson(path.join(PLUGIN, 'presets', `${name}.json`)) };
+}
+/** The commands the gate runs, in order: a step names a command key, or an object step's run does. */
+const gateCommands = (config) => config.gate.steps.map((s) => config.commands[typeof s === 'string' ? s : s.run]);
+
+describe('the presets (criterion 27, task 5.4)', () => {
+  test('the plugin ships exactly nextjs-payload, rust and tauri, and --list names them', () => {
+    assert.deepEqual(presetNames(), PRESETS);
+    const r = spawnSync(process.execPath, [SCRIPT, '--list'], { encoding: 'utf8' });
+    assert.deepEqual(r.stdout.trim().split(/\r?\n/), PRESETS);
+  });
+
+  for (const name of PRESETS) {
+    test(`${name}: the config validates, every gate step is a command, and agent worktrees go under .claude/worktrees`, () => {
+      const { config, preset } = presetPlan(name);
+      assert.equal(preset.name, name);
+      assert.ok(preset.description.length >= 40 && preset.description.length <= 160, preset.description);
+      assert.deepEqual(validateProject(config), []);
+      assert.equal(config.$schema, SCHEMA_URL);
+      for (const [i, cmd] of gateCommands(config).entries()) assert.equal(typeof cmd, 'string', `gate step ${i + 1} names a command`);
+      assert.equal(config.worktree.root, '.claude/worktrees');
+      assert.deepEqual(ignoreLines(config).filter((l) => l === '/.claude/worktrees/'), ['/.claude/worktrees/'], 'one ignore line, not two');
+    });
+
+    test(`${name}: init copies the skills it names with every init placeholder filled, and write-tests holds exactly its runners`, () => {
+      const { p, preset } = presetPlan(name);
+      assert.deepEqual({ skills: preset.skills, runners: preset.runners }, PRESET_PARTS[name]);
+      const skills = [...new Set(p.files.filter((f) => f.path.startsWith('.claude/skills/')).map((f) => f.path.split('/')[2]))].sort();
+      assert.deepEqual(skills, [...preset.skills].sort());
+      for (const s of preset.skills) assert.ok(Object.hasOwn(TEMPLATE_SKILLS, s), s);
+      for (const f of p.files.filter((x) => x.path.startsWith('.claude/skills/'))) {
+        assert.doesNotMatch(f.content, INIT_PLACEHOLDER, f.path);
+      }
+      const writeTests = p.files.find((f) => f.path === '.claude/skills/write-tests/SKILL.md').content;
+      for (const r of Object.keys(RUNNERS)) {
+        const title = fs.readFileSync(path.join(TEMPLATES, 'runners', `${r}.md`), 'utf8').split(/\r?\n/)[0];
+        assert.equal(writeTests.includes(title), preset.runners.includes(r), `${r}: ${title}`);
+      }
+    });
+  }
+
+  test('rust and tauri run rustfmt, Clippy with warnings denied and cargo test, locked, and may delete target', () => {
+    for (const name of ['rust', 'tauri']) {
+      const { config } = presetPlan(name);
+      const cargo = gateCommands(config).filter((c) => c.startsWith('cargo '));
+      assert.equal(cargo.length, 3, name);
+      assert.match(cargo[0], /^cargo fmt .*--check/, name);
+      assert.match(cargo[1], /^cargo clippy .*--all-targets .*--locked .*-- -D warnings$/, name);
+      assert.match(cargo[2], /^cargo test .*--locked/, name);
+      for (const c of Object.values(config.commands).filter((c) => /^cargo (?:clippy|test|build|doc)\b/.test(c ?? ''))) assert.match(c, /--locked/, `${name}: ${c}`);
+      for (const d of [...DEFAULT_REMOVABLE, 'target']) assert.ok(config.guard.removableDirs.includes(d), `${name}: ${d}`);
+    }
+  });
+
+  test('tauri builds the frontend before Clippy, since src-tauri compiles against it, and points Cargo at src-tauri', () => {
+    const { config } = presetPlan('tauri');
+    const cmds = gateCommands(config);
+    assert.ok(cmds.indexOf('npm run build') < cmds.findIndex((c) => c.startsWith('cargo clippy')));
+    for (const c of cmds.filter((c) => c.startsWith('cargo '))) assert.match(c, /--manifest-path src-tauri\/Cargo\.toml/);
+    assert.equal(config.guard.packageManager, 'npm');
+  });
+
+  test('nextjs-payload deploys with Coolify, runs e2e from T2, and recommends the Payload plugin on its 3.x branch', () => {
+    const { p, config, preset } = presetPlan('nextjs-payload');
+    assert.ok(preset.skills.includes('deploy') && preset.skills.includes('release-stage'));
+    const e2e = config.gate.steps.find((s) => typeof s === 'object' && s.run === 'e2e');
+    assert.equal(e2e.minTier, 'T2');
+    assert.equal(p.recommend.length, 1);
+    assert.match(p.recommend[0], /payloadcms\/payload#3\.x/);
+    assert.match(p.recommend[0], /payload@payload-marketplace/);
+  });
+
+  test('a runner the templates lack, a runner name that leaves the folder, and a {runners} skill with no runners are refused', () => {
+    const base = { name: 'x', config: { branches: { integration: 'dev', protected: ['main'] }, commands: { test: 'npm test' }, gate: { steps: ['test'] } } };
+    const root = project();
+    assert.throws(() => planInit({ root, preset: { ...base, skills: ['write-tests'], runners: ['jest'] } }), (e) => e instanceof InitError && /runner "jest" has no section/.test(e.message));
+    assert.throws(() => planInit({ root, preset: { ...base, runners: ['../skills'] } }), (e) => e instanceof InitError && /lowercase/.test(e.message));
+    assert.throws(() => planInit({ root, preset: { ...base, skills: ['write-tests'] } }), (e) => e instanceof InitError && /needs runner sections/.test(e.message));
+  });
+
+  test('the runner sections take the line endings of the skill they go into', () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'superflow-templates-'));
+    for (const f of ['agents.md', 'claude.md']) fs.copyFileSync(path.join(TEMPLATES, f), path.join(dir, f));
+    write(dir, 'skills/write-tests/SKILL.md', '---\r\nname: write-tests\r\n---\r\n\r\n# Tests\r\n\r\n{runners}\r\n');
+    write(dir, 'runners/one.md', '### One\n\nFirst.\n');
+    write(dir, 'runners/two.md', '### Two\n');
+    const preset = { name: 'x', config: { branches: { integration: 'dev', protected: ['main'] }, commands: { test: 'npm test' }, gate: { steps: ['test'] } }, skills: ['write-tests'], runners: ['one', 'two'] };
+    const text = planInit({ root: project(), preset, templatesDir: dir }).files.find((f) => f.path === '.claude/skills/write-tests/SKILL.md').content;
+    assert.equal(text, '---\r\nname: write-tests\r\n---\r\n\r\n# Tests\r\n\r\n### One\r\n\r\nFirst.\r\n\r\n### Two\r\n');
+  });
+});
+
+describe('init recommends the official Slint plugin for a Slint project (criterion 27, task 5.4)', () => {
+  test('finds a .slint file or a slint dependency within three folders, and nothing else', () => {
+    const cases = [
+      [{}, false],
+      [{ 'ui/app.slint': 'export component App {}' }, true],
+      [{ 'Cargo.toml': '[dependencies]\nslint = "1.9"\n' }, true],
+      [{ 'src-tauri/Cargo.toml': '[dependencies.slint]\nversion = "1.9"\n' }, true],
+      [{ 'Cargo.toml': '[dependencies]\nserde = "1"\n# slint later\n' }, false],
+      [{ 'node_modules/x/ui.slint': '' }, false],
+      [{ '.hidden/ui.slint': '' }, false],
+      [{ 'a/b/c/d/ui.slint': '' }, false],
+      [{ 'a/b/c/ui.slint': '' }, true],
+    ];
+    for (const [files, expected] of cases) {
+      const root = project();
+      for (const [rel, text] of Object.entries(files)) write(root, rel, text);
+      assert.equal(usesSlint(root), expected, JSON.stringify(Object.keys(files)));
+    }
+  });
+
+  test('the dry run prints the Slint line with its warnings for a Slint project, and none otherwise', () => {
+    const root = project();
+    write(root, 'Cargo.toml', '[package]\nname = "demo"\n\n[dependencies]\nslint = "1.9"\n');
+    const out = spawnSync(process.execPath, [SCRIPT, '--preset', 'rust', '--dry-run'], { cwd: root, encoding: 'utf8' }).stdout;
+    assert.ok(out.split(/\r?\n/).includes(`recommend ${SLINT_RECOMMEND}`));
+    assert.match(SLINT_RECOMMEND, /\/plugin marketplace add slint-ui\/ai-plugins/);
+    assert.match(SLINT_RECOMMEND, /\/plugin install slint@slint/);
+    assert.match(SLINT_RECOMMEND, /MCP server/);
+    assert.match(SLINT_RECOMMEND, /attribution/);
+    assert.match(SLINT_RECOMMEND, /embedded/);
+    const plain = spawnSync(process.execPath, [SCRIPT, '--preset', 'rust', '--dry-run'], { cwd: project(), encoding: 'utf8' }).stdout;
+    assert.doesNotMatch(plain, /^recommend /m);
+    assert.deepEqual(fs.readdirSync(root).sort(), ['.git', 'Cargo.toml'], 'a dry run writes nothing');
+  });
+
+  test('the init skill passes each recommend line on and installs none', () => {
+    const skill = fs.readFileSync(path.join(PLUGIN, 'skills', 'init', 'SKILL.md'), 'utf8');
+    assert.match(skill, /`recommend`: a plugin the preset suggests/);
+    assert.match(skill, /Slint plugin, which init names when it finds a `\.slint` file or a `slint`/);
+    assert.match(skill, /never install one/);
   });
 });

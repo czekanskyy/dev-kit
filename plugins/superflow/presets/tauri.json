@@ -1,0 +1,61 @@
+{
+  "name": "tauri",
+  "description": "A Tauri 2 desktop app: a web frontend on npm and a Rust core in src-tauri/ with a committed Cargo.lock, released as draft GitHub releases.",
+  "config": {
+    "branches": { "integration": "dev", "protected": ["main"], "remote": "origin" },
+    "commands": {
+      "install": "npm ci",
+      "lint": "npm run lint --if-present",
+      "test": "npm run test --if-present",
+      "build": "npm run build",
+      "dev": "npm run tauri dev",
+      "rustFormat": "cargo fmt --manifest-path src-tauri/Cargo.toml --all --check",
+      "rustLint": "cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets --locked -- -D warnings",
+      "rustTest": "cargo test --manifest-path src-tauri/Cargo.toml --locked",
+      "outdated": "npm outdated --json",
+      "audit": "npm audit --json"
+    },
+    "gate": {
+      "steps": [
+        "install",
+        "lint",
+        "test",
+        { "name": "build the frontend (src-tauri compiles against it)", "run": "build" },
+        { "name": "rust format", "run": "rustFormat" },
+        { "name": "rust lint", "run": "rustLint" },
+        { "name": "rust test", "run": "rustTest" }
+      ],
+      "maxParallel": 1
+    },
+    "stopCheck": {
+      "commands": ["cargo fmt --manifest-path src-tauri/Cargo.toml --all --check"],
+      "codeGlobs": ["src-tauri/**/*.rs"]
+    },
+    "riskPaths": {
+      "globs": [
+        "src-tauri/capabilities/**",
+        "src-tauri/tauri.conf.json",
+        "src-tauri/tauri.*.conf.json",
+        "src-tauri/Cargo.toml",
+        "src-tauri/Cargo.lock",
+        "src-tauri/build.rs",
+        "package.json",
+        "package-lock.json",
+        ".github/**"
+      ],
+      "contentPatterns": ["\\bunsafe\\b", "std::process::Command"],
+      "alwaysT3": [
+        "a capability or permission beyond core:default",
+        "a change to the updater, its signing key or the release workflow"
+      ]
+    },
+    "guard": {
+      "removableDirs": ["node_modules", ".next", "dist", "build", "coverage", ".turbo", "tmp", ".cache", "target"],
+      "packageManager": "npm"
+    },
+    "worktree": { "root": ".claude/worktrees" }
+  },
+  "skills": ["release", "release-stage", "write-tests"],
+  "runners": ["vitest", "cargo"],
+  "recommend": []
+}
