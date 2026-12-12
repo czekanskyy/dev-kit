@@ -55,7 +55,9 @@ Run exactly `node "${CLAUDE_PLUGIN_ROOT}/scripts/night-lock.mjs" claim --run <ru
 command of its own: the guard registers this session in the marker when it sees it, and only then
 applies the night rules and turns every later `ask` into a `deny`. Do not chain it with other
 commands. It fails with no valid marker, before the start time, after the end time or for another
-run id: then write nothing, report the reason and stop.
+run id: then write nothing, report the reason and stop. A resumable run still paused at its end time
+is not finished by a resume call (it cannot claim): the next armed run on this queue continues it on
+its night branch and finishes it, and `night-branch.mjs finish` in a day session does too.
 
 ## 3. Preconditions
 
@@ -67,7 +69,12 @@ run id: then write nothing, report the reason and stop.
 2. If the session visibly runs in a bypass permission mode, stop: the guard must be able to refuse.
 3. `<q> heartbeat --session ${CLAUDE_SESSION_ID}`: exit 1 means another session holds a fresh
    heartbeat. Write nothing, send nothing, and stop.
-4. `<q> run running --session ${CLAUDE_SESSION_ID}`. A refusal (the run is stopped or finished) ends
+4. Read `<q> summary`. When `runStatus` is `finished` or `stopped` while `night.branch` is set and
+   `night.finish.done` is not true, an earlier night ended before its final PR. If this call armed the
+   run (step 1), run `<nb> finish` (it completes that night and leaves this call's marker, which then
+   stays until it expires), then the `superflow:report` skill, and stop (the queue is planned again
+   before another run). Without arguments, say so and stop. Otherwise run
+   `<q> run running --session ${CLAUDE_SESSION_ID}`. A refusal (the run is stopped or finished) ends
    the session with that message. A paused run (armed `--resumable`) continues here.
 5. The session folder is the main checkout. Never edit there: every task gets its own worktree.
 
@@ -81,7 +88,8 @@ nothing more, do not retry.
 `<remote>/<target>` and pushed (`-2`, `-3` when the name is taken), or, with `resumed: true`, the
 branch this run recorded, which a resumed run continues on. Call it `<night>`.
 - Refused because an earlier night "is not finished": run `<nb> finish` once (it completes that
-  night and opens its final PR), then `<nb> start` again.
+  night and opens its final PR), then `<nb> start` again. If `finish` fails, or `start` refuses
+  again, treat it as the refusal below.
 - Any other refusal (for example tasks an earlier night merged are not in the target yet: merge its
   final PR first, or plan the queue again): start no task, run `<q> run stopped`, and go to step 8
   with the message as the reason. The marker then stays until it expires.
@@ -126,7 +134,8 @@ into the night branch ("depends on <id>"), and turned a stale `running` task int
 2. `<nb> task <id>` prints `{ branch, worktree, nightHead, reused }`: the task worktree under
    `worktree.root` on a task branch named from `branches.work`, cut from the current night head (an
    interrupted task gets its pushed branch back), with `.agent-scope` written. Run `worktree.setup`
-   there if set, and run every command of the task from there.
+   there if set, and run every command of the task from there. Refused: defer the task (category
+   `blocked`) with the message.
 3. Route: a brief that starts with `Bug:` follows `/superflow:fix`; any other T0 task follows
    `/superflow:tweak`; T1 to T3 follow `/superflow:build` with the spec path and task id, or the
    brief. The queue's `decisions` lines are settled; do not reopen them. Pass the plugin root and
@@ -149,6 +158,10 @@ into the night branch ("depends on <id>"), and turned a stale `running` task int
      (a push without one may be refused while a night is live). The PR base is `<night>`:
      `gh pr create --base <night>`. Never a PR into the target, the integration branch or a
      protected branch.
+   - The base is the night branch: wherever those skills use `<remote>/<integration>` (the fetch,
+     the risk check, the gate `--base`, the commit range, the review diff, the Codex `--base`), use
+     `<remote>/<night>`, fetched first. Never rebase the task branch; to bring it up to date, merge
+     `<remote>/<night>` into it (step 7).
    - Skip the skill's merge step and what follows it: never `gh pr merge`. Step 7 merges.
    - A T0 task gets a review too (`/superflow:review`, reviewer model `models.reviewerT1`).
    - Do the docs step before the last review round, so the reviewed head is the PR head. Once the PR
@@ -159,7 +172,8 @@ into the night branch ("depends on <id>"), and turned a stale `running` task int
    - Never `AskUserQuestion`. A question, an implementer `STATUS: BLOCKED` or a step that asks the
      user means defer. So does a review still at CHANGES after `review.maxRounds` rounds, a gate red
      twice (the escalation retry red too), three failed fixes, and a refusal with a `Night mode:`
-     reason (do not retry it or route around it).
+     reason (do not retry it or route around it). A deferral sends no `high` push, whatever the
+     routed skill says: the report carries it.
 5. Defer: `<q> set <id> deferred --category <guard|gate|review|blocked|question|dependency> --reason "<one line: the exact action the developer must take>" [--pr <url>] --session ...`.
    Its PR stays open and its branch stays; tasks that depend on it are deferred with it. Then the
    next task at once (step 5).

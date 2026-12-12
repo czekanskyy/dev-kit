@@ -291,6 +291,21 @@ describe('night skills on one night branch (criteria 18, 19, 23)', () => {
     assert.match(night, /`gh pr create --base <night>`/);
   });
 
+  test('an armed call completes an earlier night that ended before its final PR, before it reopens the run (D22)', () => {
+    const night = read('night');
+    const step3 = night.slice(night.indexOf('## 3. Preconditions'), night.indexOf('## 4. Night branch'));
+    const check = step3.indexOf('`night.finish.done` is not true');
+    assert.ok(check > 0, 'step 3 does not look for an unfinished night');
+    assert.ok(check < step3.indexOf('`<q> run running --session'), 'the check comes after run running, which refuses a finished run');
+    assert.match(step3.replace(/\s+/g, ' '), /If this call armed the run \(step 1\), run `<nb> finish`/);
+  });
+
+  test('the routed skills take the night branch as their base and never rebase', () => {
+    const night = read('night').replace(/\s+/g, ' ');
+    assert.match(night, /wherever those skills use `<remote>\/<integration>`[^.]*use `<remote>\/<night>`/);
+    assert.match(night, /Never rebase the task branch/);
+  });
+
   test('the isolated implementer starts from the task branch and its commits reach it by a fast-forward (spec risk)', () => {
     const night = read('night').replace(/\s+/g, ' ');
     assert.match(night, /run `git reset --hard <branch>` \(the task branch/);

@@ -113,7 +113,7 @@ Before writing, run `node "${CLAUDE_PLUGIN_ROOT}/scripts/queue.mjs" busy` and
 1 while a run is live, paused or crashed and not ended, or while an earlier night has no final pull
 request yet. Any non-zero exit stops planning: refuse to overwrite the queue and write nothing.
 Exit 1 (busy): say why (the `reason` from its output) and what to do: wait for the run to end; for a
-night that is not finished, arm the next run on this queue (it completes that night first) or run
+night that is not finished, arm the next run on this queue (it completes that night and stops) or run
 `node "${CLAUDE_PLUGIN_ROOT}/scripts/night-branch.mjs" finish`; then plan again. Exit 2 (unreadable
 or corrupt state): show the error, tell the developer the state file needs a look, and stop. A
 `night-lock.mjs status` that is not valid JSON or reports an error is also a stop: show it. A plain

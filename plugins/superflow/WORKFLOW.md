@@ -315,11 +315,16 @@ run and what a run must not touch:
    destructive ones marked, review verdict, proof), the deferred tasks with their reasons, the gate
    result and a manual check list. Where GitHub has no draft pull requests, it stays ready with the
    title `Do not merge: Night run <branch>`. It then releases the marker and the sleep lock. A finish
-   that did not complete is recorded and completed by the next night call on the same branch.
+   that did not complete is recorded: the next armed night run on this queue completes it and stops
+   (plan the queue again afterwards), and `node scripts/night-branch.mjs finish` in a day session
+   does the same.
 7. **Resumable runs.** With `--resumable` a run that hits the 5-hour window pauses, writes a handoff
    to `paths.handoff` and keeps the marker. A second, separate trigger with the prompt
    `Run the superflow night skill` (no bound) fires every hour; it only continues an armed run on
-   its recorded night branch and does nothing otherwise.
+   its recorded night branch and does nothing otherwise. A run still paused at its end time gets no
+   final PR from a resume call (it can no longer claim): the next armed night run on this queue
+   continues it on the same night branch and finishes it, or `night-branch.mjs finish` in a day
+   session does.
 8. **Usage thresholds.** Before each task the run reads usage and `queue.mjs usage` answers from
    `limits`: 75 lowers subagent effort; 90 weekly leaves only T0 and T1 tasks and sends one `high`
    push; 90 of the 5-hour window (`nightWindowPauseAt`) pauses; 95 weekly stops the run. Reading
@@ -352,8 +357,9 @@ run and what a run must not touch:
     reported, or an earlier night has no final pull request (exit 1 while it is). A stale `running`
     task of a dead session becomes `interrupted` on the next `queue.mjs next`, and a resumed run
     continues it from its pushed branch. A night without its final pull request is completed by the
-    next night call on this queue, or by `node scripts/night-branch.mjs finish` in a day session;
-    then `/superflow:report` writes the report.
+    next armed night run on this queue, or by `node scripts/night-branch.mjs finish` in a day session
+    with the queue file that night ran on; then `/superflow:report` writes the report. To drop such a
+    night instead, move `night-state.json` aside by hand.
 
 ## Typical scenarios
 
