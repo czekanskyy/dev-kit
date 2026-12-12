@@ -368,6 +368,7 @@ const MERGE = 'gh pr merge 12 --squash --match-head-commit abc123';
 // ---------------------------------------------------------------- night rules (criterion 22, safety)
 describe('night rules (criterion 22, safety)', () => {
   fs.mkdirSync(path.join(root, 'queue'), { recursive: true });
+  fs.writeFileSync(path.join(root, 'queue', 'night.md'), '# Night queue\n');
   const NIGHT = { session: true, branch: 'night/2026-12-11', target: 'release/1.0' };
   const DAY = { session: false, branch: 'night/2026-12-11', target: 'release/1.0' };
   const ROWS = [
@@ -485,6 +486,35 @@ describe('night rules (criterion 22, safety)', () => {
     ['night: touch -t takes a time, not a path', 'touch -t 202601010000 notes.md', { night: NIGHT }, 'allow'],
     ['day: GIT_CONFIG_* stays as in 0.5', 'GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=core.pager GIT_CONFIG_VALUE_0=cat git log -1', { night: DAY }, 'allow'],
     ['day: rm fed by xargs stays as in 0.5', 'ls build | xargs rm', { night: DAY }, 'allow'],
+    ['night: sibling subshells each start in the working directory', "bash -c 'cd src && true'; bash -c 'cd queue && rm night-state.json'", { night: NIGHT }, 'deny'],
+    ['night: Push-Location then Remove-Item', 'Push-Location queue; Remove-Item night-state.json', { night: NIGHT, dialect: 'powershell' }, 'deny'],
+    ['night: git restore of the queue from an older commit', 'git restore --source=HEAD~1 --worktree -- queue/night.md', { night: NIGHT }, 'deny'],
+    ['night: git checkout of the queue from an older commit', 'git checkout HEAD~1 -- queue/night.md', { night: NIGHT }, 'deny'],
+    ['night: git checkout of the queue without --', 'git checkout HEAD~1 queue/night.md', { night: NIGHT }, 'deny'],
+    ['night: git restore --staged only touches the index', 'git restore --staged queue/night.md', { night: NIGHT }, 'allow'],
+    ['night: git restore of another file stays allowed', 'git restore src/a.ts', { night: NIGHT }, 'allow'],
+    ['night: git checkout of a branch stays allowed', 'git checkout e1/a', { night: NIGHT }, 'allow'],
+    ['night: git rm fed by xargs', 'ls queue/* | xargs git rm', { night: NIGHT }, 'deny'],
+    ['night: cp --context takes no value', 'cp --context x queue/night.md', { night: NIGHT }, 'deny'],
+    ['night: cp -T onto the queue directory', 'cp -rT /tmp/newqueue queue', { night: NIGHT }, 'deny'],
+    ['night: cp --target-directory=DIR', 'cp --target-directory=queue night-state.json', { night: NIGHT }, 'deny'],
+    ['night: cp --target-directory DIR', 'cp --target-directory queue night-state.json', { night: NIGHT }, 'deny'],
+    ['night: an option value read as a source does not hide the destination', 'cp --preserve mode x queue/night.md', { night: NIGHT }, 'deny'],
+    ['night: mv into the existing queue directory without a slash stays allowed', 'mv draft.md queue', { night: NIGHT }, 'allow'],
+    ['night: rmdir of the marker directory', 'rmdir .git/superflow', { night: NIGHT }, 'deny'],
+    ['night: find -exec cp into the queue directory', 'find build -name night-state.json -exec cp {} queue/ \\;', { night: NIGHT }, 'deny'],
+    ['night: find -exec cp out of the queue only reads it', 'find queue -exec cp {} build/ \\;', { night: NIGHT }, 'allow'],
+    ['night: xargs sed without -i stays allowed', 'git ls-files | xargs sed -n 1p', { night: NIGHT }, 'allow'],
+    ['night: find -exec sed without -i stays allowed', "find . -name '*.md' -exec sed -n 1p {} \\;", { night: NIGHT }, 'allow'],
+    ['night: PowerShell $env:GIT_CONFIG_*', '$env:GIT_CONFIG_COUNT=1', { night: NIGHT, dialect: 'powershell' }, 'deny'],
+    ['night: set -a before GIT_CONFIG_*', 'set -a; GIT_CONFIG_COUNT=1; git push origin', { night: NIGHT }, 'deny'],
+    ['night: HOME on a git command', 'HOME=/tmp/h git push origin', { night: NIGHT }, 'deny'],
+    ['night: HOME set for the shell', 'HOME=/tmp/h; git push origin', { night: NIGHT }, 'deny'],
+    ['night: PowerShell $env:HOME', "$env:HOME='C:/h'; git push origin", { night: NIGHT, dialect: 'powershell' }, 'deny'],
+    ['night: HOME on another command stays allowed', 'HOME=/tmp/h npm test', { night: NIGHT }, 'allow'],
+    ['night: a write to the user git config', 'printf x >> ~/.gitconfig', { night: NIGHT }, 'deny'],
+    ['night: many brace lists stay bounded', 'rm {a,b}{a,b}{a,b}{a,b}{a,b}{a,b}{a,b}{a,b}{a,b}{a,b}{a,b}{a,b}{a,b}{a,b}{a,b}{a,b}', { night: NIGHT }, 'allow'],
+    ['day: HOME on a git command stays as in 0.5', 'HOME=/tmp/h git status', { night: DAY }, 'allow'],
     ['night: writing another file stays allowed', 'echo x > notes.md', { night: NIGHT }, 'allow'],
     ['day: push to the live night branch', 'git push origin HEAD:night/2026-12-11', { night: DAY }, 'deny'],
     ['day: force-push of the live night branch', 'git push -f origin night/2026-12-11', { night: DAY }, 'deny'],

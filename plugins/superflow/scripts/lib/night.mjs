@@ -3,6 +3,7 @@
 // An expired or malformed marker means "no night". Night mode only ever makes the guard stricter.
 
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { findRepoRoot, normalizePath } from './config.mjs';
 import { LEGACY_MARKER_DIR, envValue } from './legacy.mjs';
@@ -360,7 +361,8 @@ export const NIGHT_STATE_FILES = ['night-state.json', 'night-state.lock'];
 
 /**
  * Files a night run never writes by hand (criterion 22): the queue (`paths.queue`, in this checkout
- * and in the main checkout), the night state and its lock next to each, the marker, and the git config.
+ * and in the main checkout), the night state and its lock next to each, the marker, and the git
+ * config files (the repository's, the user's and the XDG one).
  */
 export function nightFiles(cwd, config = {}) {
   const queueRel = config.paths?.queue ?? 'queue/night.md';
@@ -371,7 +373,13 @@ export function nightFiles(cwd, config = {}) {
   if (main) roots.add(path.resolve(main));
   const queues = [...roots].map((r) => path.resolve(r, queueRel));
   const states = queues.flatMap((q) => NIGHT_STATE_FILES.map((n) => path.join(path.dirname(q), n)));
-  // The repository's git config: a hand edit could add a push refspec, a mirror or an alias.
+  // The git config files: a hand edit could add a push refspec, a mirror or an alias.
   const common = commonGitDir(cwd);
-  return { queues, states, marker: markerPath(cwd), gitConfig: common ? path.join(common, 'config') : null };
+  const home = os.homedir();
+  const gitConfigs = [
+    ...(common ? [path.join(common, 'config'), path.join(common, 'config.worktree')] : []),
+    path.join(home, '.gitconfig'),
+    path.join(process.env.XDG_CONFIG_HOME || path.join(home, '.config'), 'git', 'config'),
+  ];
+  return { queues, states, marker: markerPath(cwd), gitConfigs };
 }

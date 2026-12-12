@@ -593,6 +593,13 @@ describe('night rules through the hook input (criterion 22, safety)', () => {
       assert.equal(verdict(root, config, cmd, 's1'), 'deny', cmd);
     }
     assert.equal(verdict(root, config, 'node plugins/superflow/scripts/night-branch.mjs merge 7', 's1'), 'allow');
+    // No queue directory here: a trailing slash alone says the destination is a directory, and
+    // Copy-Item onto a missing directory creates it with the source's contents.
+    assert.equal(verdict(root, config, 'mv draft.md queue/', 's1'), 'allow');
+    assert.equal(
+      runHook({ ...bashInput(root, 'Copy-Item -Recurse C:/tmp/newq -Destination queue', 's1'), tool_name: 'PowerShell' }, { config, exec: mockExec(), branch: 'feature/x', tmpDir: FAKE_TMP, env: {}, now: NOW })?.decision,
+      'deny',
+    );
   });
   test('a day session during a live night may not push to the night branch, and is otherwise unchanged', () => {
     const { root, config } = liveNight(['s1']);
@@ -684,6 +691,24 @@ describe('an internal guard error denies at night and allows in the day (D12)', 
     const v = (sid) => evaluateFileTool({ tool_name: 'Edit', tool_input: { file_path: 'src/migrations/001_init.ts' }, cwd: root, session_id: sid }, { config, exec: slow, env: {}, now: NOW });
     assert.equal(v('s1')?.decision, 'deny');
     assert.equal(v('s2'), null);
+  });
+  test('evaluateFileTool: the merged-migration lookups stop at a shared deadline', (t) => {
+    const { root, file, config } = setup();
+    writeMarker(file, validMarker(['s1']));
+    fs.mkdirSync(path.join(root, 'src', 'migrations'), { recursive: true });
+    fs.writeFileSync(path.join(root, 'src', 'migrations', '001_init.ts'), 'x');
+    let clock = 1000;
+    t.mock.method(Date, 'now', () => clock);
+    const calls = [];
+    // Each lookup finds nothing and takes 25 s, past the 20 s budget.
+    const slow = (cmd, args) => {
+      calls.push(args.join(' '));
+      clock += 25000;
+      throw Object.assign(new Error('not found'), { status: 128 });
+    };
+    const v = evaluateFileTool({ tool_name: 'Edit', tool_input: { file_path: 'src/migrations/001_init.ts' }, cwd: root, session_id: 's1' }, { config, exec: slow, env: {}, now: NOW });
+    assert.equal(calls.length, 1);
+    assert.equal(v?.decision, 'deny');
   });
   test('fileHookVerdict: the same for the file guard', () => {
     const { root, file } = setup();

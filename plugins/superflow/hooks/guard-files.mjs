@@ -117,7 +117,7 @@ export function nightFileKind(abs, files, { tree = false, glob = false } = {}) {
   if (hit(files.marker)) return 'the night marker';
   if (files.queues.some(hit)) return 'the night queue';
   if (files.states.some(hit)) return 'the night state';
-  if (hit(files.gitConfig)) return 'the git config of the repository';
+  if ((files.gitConfigs ?? []).some(hit)) return 'a git config file';
   return null;
 }
 
