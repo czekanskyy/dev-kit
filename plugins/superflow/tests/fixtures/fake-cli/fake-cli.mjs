@@ -16,7 +16,12 @@
 //   filter        add a clean filter for every file to the config, and touch src/a.js
 //   worktreeconfig  the same filter in config.worktree
 //   commondir     rewrite the commondir link of its worktree (same target, other spelling)
-//   branch        set branch.x.remote and branch.x.merge, as git elsewhere in the repository would
+//   branch        set branch keys, as git or an editor elsewhere in the repository would
+//   submodule     add a clean filter to the config of submodule `sub`, and touch sub/f.txt
+//   include       add a clean filter to the included .gitconfig of the working tree, and touch src/a.js
+//   samesize      change src/a.js keeping its size and times
+//   skipworktree  change src/a.js and mark it skip-worktree
+//   junction      link `link` in its working directory and in its git folder to <marker dir>/victim
 //   gitconfig     point the repository's core.fsmonitor at a script that leaves FAKE_CLI_MARKER
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
@@ -99,9 +104,46 @@ if (mode === 'commondir') {
   fs.writeFileSync(path.join(gitDir, 'commondir'), `${path.resolve(gitOut(['rev-parse', '--git-common-dir']))}\n`);
 }
 if (mode === 'branch') {
-  // What `git push -u` or a checkout elsewhere in the repository writes: no command.
+  // What `git push -u`, a checkout or an editor elsewhere in the repository writes: no command.
   execFileSync('git', ['config', 'branch.x.remote', 'origin']);
   execFileSync('git', ['config', 'branch.x.merge', 'refs/heads/x']);
+  execFileSync('git', ['config', 'branch.x.vscode-merge-base', 'origin/dev']);
+}
+const touch = (rel) => {
+  const later = new Date(Date.now() + 5000);
+  fs.utimesSync(path.join(process.cwd(), rel), later, later);
+};
+if (mode === 'submodule') {
+  // A clean filter in the submodule's own config, and a file of it whose stat changed.
+  const modules = path.join(path.resolve(gitOut(['rev-parse', '--git-common-dir'])), 'modules', 'sub');
+  fs.appendFileSync(path.join(modules, 'config'), `[filter "x"]\n\tclean = ${markerScript()}\n`);
+  fs.mkdirSync(path.join(modules, 'info'), { recursive: true });
+  fs.appendFileSync(path.join(modules, 'info', 'attributes'), '* filter=x\n');
+  touch('sub/f.txt');
+}
+if (mode === 'include') {
+  // A clean filter in a config file of the working tree that .git/config includes.
+  fs.appendFileSync(path.join(process.cwd(), '.gitconfig'), `[filter "x"]\n\tclean = ${markerScript()}\n`);
+  fs.writeFileSync(path.join(process.cwd(), '.gitattributes'), '* filter=x\n');
+  touch('src/a.js');
+}
+if (mode === 'samesize') {
+  // The same size and the old times: git's stat check sees no change.
+  const file = path.join(process.cwd(), 'src', 'a.js');
+  const st = fs.statSync(file);
+  fs.writeFileSync(file, fs.readFileSync(file, 'utf8').replace('2', '3'));
+  fs.utimesSync(file, st.atime, st.mtime);
+}
+if (mode === 'skipworktree') {
+  fs.appendFileSync(path.join(process.cwd(), 'src', 'a.js'), '// hidden\n');
+  execFileSync('git', ['update-index', '--skip-worktree', 'src/a.js']);
+}
+if (mode === 'junction') {
+  // Links to a folder outside the repository, from the worktree and from its record under .git.
+  const victim = path.join(path.dirname(process.env.FAKE_CLI_MARKER), 'victim');
+  const type = process.platform === 'win32' ? 'junction' : 'dir';
+  fs.symlinkSync(victim, path.join(process.cwd(), 'link'), type);
+  fs.symlinkSync(victim, path.join(path.resolve(gitOut(['rev-parse', '--git-dir'])), 'link'), type);
 }
 if (mode === 'auth') {
   console.error(role === 'codex' ? 'Not logged in. Run codex login.' : 'Run `grok login` first, or set `XAI_API_KEY`.');

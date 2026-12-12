@@ -79,12 +79,18 @@ export function parseArgs(argv) {
 }
 
 /**
- * Every git call of this script runs with no fsmonitor and no hooks. Filter and diff drivers of a
- * config still run, so after a CLI ran, the files git reads its commands from are compared by
- * reading them alone (gitFiles), and a change there fails the call before any git runs.
+ * Every git call of this script runs with no fsmonitor, no hooks and no replace refs. Filter and diff
+ * drivers of a config still run, so after a CLI ran, the files git reads its commands from are
+ * compared by reading them alone (gitFiles), and a change there fails the call before any git runs.
  */
-const SAFE = ['-c', 'core.fsmonitor=false', '-c', `core.hooksPath=${os.devNull}`];
+const SAFE = ['--no-replace-objects', '-c', 'core.fsmonitor=false', '-c', `core.hooksPath=${os.devNull}`];
 const git = (cwd, args) => execFileSync('git', [...SAFE, ...args], { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 256 * 1024 * 1024 });
+
+/** True when child is a path below parent (not parent itself, not on another drive). */
+function inside(parent, child) {
+  const rel = path.relative(parent, child);
+  return rel !== '' && !rel.startsWith('..') && !path.isAbsolute(rel);
+}
 
 function hashOf(abs) {
   try {
@@ -97,7 +103,8 @@ function hashOf(abs) {
 }
 
 /** A branch section header, or a branch key that runs nothing: git elsewhere in the repository writes them. */
-const BRANCH_LINE = /^\s*(?:\[branch "[^"\\\]]*"\]|(?:remote|merge|pushremote|rebase)\s*=[^\\]*?)\s*$/i;
+const BRANCH_LINE =
+  /^\s*(?:\[branch "[^"\\\]]*"\]|(?:remote|merge|pushremote|rebase|description|mergeoptions|vscode-merge-base|gh-merge-base|gk-[\w-]+|github-pr-[\w-]+)\s*=[^\\]*?)\s*$/i;
 
 /** A config file's hash, leaving out its branch lines (`git push -u` or a checkout elsewhere writes them). */
 function configHash(abs) {
@@ -111,21 +118,47 @@ function configHash(abs) {
   return createHash('sha256').update(kept.join('\n')).digest('hex');
 }
 
-/** A checkout's git folder and its repository's common folder, resolved with git before a CLI runs. */
+/**
+ * Every config file git reads in a checkout (system, global, the repository's, included ones), the
+ * global paths it would read if they appeared, and the targets of include paths, even missing ones.
+ */
+function configFiles(root) {
+  const home = os.homedir();
+  const files = new Set();
+  for (const h of new Set([home, process.env.HOME].filter(Boolean))) files.add(path.join(h, '.gitconfig'));
+  files.add(path.join(process.env.XDG_CONFIG_HOME || path.join(home, '.config'), 'git', 'config'));
+  const parts = git(root, ['config', '--list', '--show-origin', '-z']).split('\0');
+  for (let i = 0; i + 1 < parts.length; i += 2) {
+    if (!parts[i].startsWith('file:')) continue;
+    const file = path.resolve(root, parts[i].slice(5));
+    files.add(file);
+    const [key, ...value] = parts[i + 1].split('\n');
+    if (!value.length || !/^include(?:if\..*)?\.path$/i.test(key)) continue;
+    const target = value.join('\n');
+    files.add(target.startsWith('~/') ? path.join(home, target.slice(2)) : path.resolve(path.dirname(file), target));
+  }
+  return [...files];
+}
+
+/** A checkout's git folder, its repository's common folder and its config files, resolved with git before a CLI runs. */
 function gitPaths(root, name = '') {
   const gitDir = path.resolve(root, git(root, ['rev-parse', '--git-dir']).trim());
   const common = path.resolve(root, git(root, ['rev-parse', '--git-common-dir']).trim());
-  return { root, gitDir, common, name };
+  return { root, gitDir, common, name, configs: configFiles(root) };
 }
 
 /**
  * The files git reads its commands from, for each checkout: its `.git` file or folder, the links of a
- * linked worktree (commondir, gitdir, config.worktree), and the repository's config,
- * config.worktree, hooks and info files. Read from disk alone, so a driver planted there runs nothing.
+ * linked worktree (commondir, gitdir, config.worktree), the repository's config, config.worktree,
+ * hooks and info files, and every other config file of configFiles. Read from disk alone, so a
+ * driver planted there runs nothing.
  */
 function gitFiles(places) {
   const state = new Map();
-  for (const { root, gitDir, common, name } of places) {
+  for (const { root, gitDir, common, name, configs } of places) {
+    for (const abs of configs) {
+      state.set((inside(root, abs) ? path.relative(root, abs) : abs).replace(/\\/g, '/'), configHash(abs));
+    }
     const key = (abs) => `.git/${path.relative(common, abs).replace(/\\/g, '/')}`;
     state.set(name ? `${name}/.git` : '.git', hashOf(path.join(root, '.git')));
     for (const f of ['commondir', 'gitdir', 'config.worktree']) {
@@ -155,9 +188,11 @@ function gitFilesChanged(before, after) {
 const GIT_FILES = "the repository's git files (no git ran after that)";
 
 /**
- * What a working tree holds beyond its HEAD: each changed, untracked or ignored path (an ignored
- * folder as one entry) with its git status and a hash of its content, plus HEAD itself. Not seen:
- * writes inside an ignored folder (one entry). Run it after a CLI only once gitFiles is unchanged.
+ * What a working tree holds: each changed, untracked or ignored path (an ignored folder as one entry)
+ * with its git status and a hash of its content, the content of every tracked file read from disk
+ * (git's own view can be told to look away: the same size and an old mtime, skip-worktree), and HEAD.
+ * Not seen: writes inside an ignored folder (one entry) or a submodule's work tree. Run it after a
+ * CLI only once gitFiles is unchanged.
  */
 export function treeState(root) {
   let head = '';
@@ -166,7 +201,8 @@ export function treeState(root) {
   } catch {
     // no commit yet
   }
-  const parts = git(root, ['status', '--porcelain=v1', '-z', '--untracked-files=all', '--ignored=matching']).split('\0');
+  // No status inside a submodule: its config and attributes are not compared, so its drivers could run.
+  const parts = git(root, ['status', '--porcelain=v1', '-z', '--untracked-files=all', '--ignored=matching', '--ignore-submodules=dirty']).split('\0');
   const entries = new Map();
   for (let i = 0; i < parts.length; i++) {
     const e = parts[i];
@@ -176,7 +212,9 @@ export function treeState(root) {
     if (code[0] === 'R' || code[0] === 'C') i++; // the next field is the old path
     entries.set(rel, { code, hash: hashOf(path.join(root, rel)) });
   }
-  return { head, entries };
+  const tracked = new Map();
+  for (const rel of git(root, ['ls-files', '-z']).split('\0')) if (rel) tracked.set(rel, hashOf(path.join(root, rel)));
+  return { head, entries, tracked };
 }
 
 /** The paths that differ between two treeState results (and HEAD, when it moved). */
@@ -187,6 +225,9 @@ export function treeChanges(before, after) {
     if (!a || a.code !== e.code || a.hash !== e.hash) changed.add(rel);
   }
   for (const rel of after.entries.keys()) if (!before.entries.has(rel)) changed.add(rel);
+  for (const rel of new Set([...before.tracked.keys(), ...after.tracked.keys()])) {
+    if (before.tracked.get(rel) !== after.tracked.get(rel)) changed.add(rel);
+  }
   if (before.head !== after.head) changed.add(`HEAD (${before.head.slice(0, 12) || 'none'} to ${after.head.slice(0, 12) || 'none'})`);
   return [...changed];
 }
@@ -309,13 +350,15 @@ function runGrok(opts, root, range, text) {
   const tree = path.join(scratch, 'tree');
   const file = path.join(scratch, 'request.md');
   let added = false;
+  let ran = false;
+  let places = [];
   try {
     fs.writeFileSync(file, `${request(opts, { range, file: true })}\n\n${text}`);
     const rootPaths = gitPaths(root);
     const rootBefore = treeState(root);
     git(root, ['worktree', 'add', '--detach', '-q', tree, 'HEAD']);
     added = true;
-    const places = [rootPaths, gitPaths(tree, '<temporary worktree>')];
+    places = [rootPaths, gitPaths(tree, '<temporary worktree>')];
     const filesBefore = gitFiles(places);
     const treeBefore = treeState(tree);
     const args = ['-p', `Read the review request in ${file} and answer it. Review only: change no file.`];
@@ -324,6 +367,7 @@ function runGrok(opts, root, range, text) {
     args.push('--output-format', 'plain', '--no-auto-update');
     if (opts.model) args.push('--model', opts.model);
     if (opts.effort) args.push('--effort', opts.effort);
+    ran = true;
     const run = spawnCli(bin, args, tree);
     // A changed git file could make the next git run a command of Grok's: run no git then.
     const files = gitFilesChanged(filesBefore, gitFiles(places));
@@ -339,15 +383,20 @@ function runGrok(opts, root, range, text) {
     }
     return { code: 0, out };
   } finally {
-    if (added) {
+    if (added && !ran) {
       try {
         git(root, ['worktree', 'remove', '--force', tree]);
       } catch {
         // removed below; prune drops the record
       }
     }
+    // Once Grok ran, no git touches the worktree: git's removal follows a junction it left there.
+    // The files go with rmSync, which removes a link and never what it points at.
     fs.rmSync(scratch, { recursive: true, force: true });
-    if (added) {
+    const record = places[1]?.gitDir;
+    if (ran && record && inside(path.join(places[1].common, 'worktrees'), record)) {
+      fs.rmSync(record, { recursive: true, force: true });
+    } else if (added && !ran) {
       try {
         git(root, ['worktree', 'prune']);
       } catch {

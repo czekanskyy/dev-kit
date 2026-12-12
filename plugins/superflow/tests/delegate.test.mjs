@@ -320,6 +320,8 @@ describe('Grok (a temporary detached worktree, read-only flags, the tree checked
       ['grok', 'commondir', /\.git\/worktrees\/[^/,\s]+\/commondir/],
     ]) {
       const dir = repo();
+      // Without the extension git ignores config.worktree, and the planted filter could not run.
+      if (mode === 'worktreeconfig') git(dir, 'config', 'extensions.worktreeConfig', 'true');
       const marker = path.join(tmp('superflow-filter-'), 'filter-ran');
       const r = delegate(dir, ['diff', '--cli', cli, '--base', 'base'], { mode, marker });
       // Before any git call of this test, which would run the filter itself.
@@ -328,6 +330,55 @@ describe('Grok (a temporary detached worktree, read-only flags, the tree checked
       assert.match(r.out, file, `${cli} ${mode}`);
       assert.doesNotMatch(r.stdout, /FAKE-FINDING|APPROVE/);
     }
+  });
+
+  test('a filter planted in a submodule or in an included config of the working tree runs nothing, and the call fails', () => {
+    const subRepo = initRepo('superflow-sub-');
+    write(subRepo, 'f.txt', 'f\n');
+    git(subRepo, 'add', '.');
+    git(subRepo, 'commit', '-q', '-m', 'sub');
+    const withSub = repo();
+    git(withSub, '-c', 'protocol.file.allow=always', 'submodule', '-q', 'add', subRepo.replace(/\\/g, '/'), 'sub');
+    git(withSub, 'commit', '-q', '-m', 'add sub');
+    const withInclude = repo();
+    write(withInclude, '.gitconfig', '[core]\n\tquotepath = false\n');
+    git(withInclude, 'config', 'include.path', '../.gitconfig');
+    for (const [dir, mode, file] of [
+      [withSub, 'submodule', null],
+      [withInclude, 'include', /\.gitconfig/],
+    ]) {
+      const marker = path.join(tmp('superflow-filter-'), 'filter-ran');
+      const r = delegate(dir, ['diff', '--base', 'base'], { mode, marker });
+      assert.equal(fs.existsSync(marker), false, `${mode}: the planted filter ran`);
+      if (mode === 'include') {
+        assert.equal(r.status, 1, `${mode}: ${r.out}`);
+        assert.match(r.out, file, mode);
+      }
+    }
+  });
+
+  test('a write that git itself would not see (same size and times, skip-worktree) fails the call', () => {
+    for (const mode of ['samesize', 'skipworktree']) {
+      const dir = repo();
+      // An old file whose stat the index holds: git rehashes only a file that looks changed or racy.
+      const old = new Date(Date.now() - 3600_000);
+      fs.utimesSync(path.join(dir, 'src', 'a.js'), old, old);
+      git(dir, 'update-index', '--refresh');
+      const r = delegate(dir, ['diff', '--base', 'base'], { mode });
+      assert.equal(r.status, 1, `${mode}: ${r.out}`);
+      assert.match(r.out, /src\/a\.js/, mode);
+      assert.doesNotMatch(r.stdout, /FAKE-FINDING|APPROVE/);
+    }
+  });
+
+  test('removing the temporary worktree after Grok ran follows no link it left, there or in its git folder', () => {
+    const dir = repo();
+    const marker = path.join(tmp('superflow-link-'), 'unused');
+    write(path.dirname(marker), 'victim/keep.txt', 'keep\n');
+    const r = delegate(dir, ['diff', '--cli', 'grok', '--base', 'base'], { mode: 'junction', marker });
+    assert.equal(r.status, 1, r.out);
+    assert.ok(fs.existsSync(path.join(path.dirname(marker), 'victim', 'keep.txt')), 'a file the link pointed at was deleted');
+    assert.equal(worktrees(dir), 1, 'the temporary worktree and its record are gone');
   });
 
   test('branch settings that git elsewhere in the repository writes during a run are not blamed on the CLI', () => {
