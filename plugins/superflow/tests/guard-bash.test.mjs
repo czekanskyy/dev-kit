@@ -612,6 +612,12 @@ describe('night rules (criterion 22, safety)', () => {
     ['night: PowerShell splatting on a file cmdlet', 'Copy-Item @p', { night: NIGHT, dialect: 'powershell' }, 'deny'],
     ['night: time -o onto the marker', '/usr/bin/time -o .git/superflow/night.json true', { night: NIGHT }, 'deny'],
     ['night: time --output= onto the state', 'time --output=queue/night-state.json npm test', { night: NIGHT }, 'deny'],
+    ['night: time -oFILE onto the marker', 'time -o.git/superflow/night.json true', { night: NIGHT }, 'deny'],
+    ['night: a bash word starting with @ stays a path', 'cp @x build/', { night: NIGHT }, 'allow'],
+    ['night: time with an option cluster', '/usr/bin/time -ao .git/superflow/night.json true', { night: NIGHT }, 'deny'],
+    ['night: time with an abbreviated option', 'time --o=.git/superflow/night.json true', { night: NIGHT }, 'deny'],
+    ['night: time -p stays allowed', 'time -p npm test', { night: NIGHT }, 'allow'],
+    ['day: time with an option cluster stays as in 0.5', '/usr/bin/time -ao build/t.txt npm test', { night: DAY }, 'allow'],
     ['night: time -o elsewhere stays allowed', 'time -o build/time.txt npm test', { night: NIGHT }, 'allow'],
     ['night: fsutil without hardlink stays allowed', 'fsutil fsinfo drives', { night: NIGHT, dialect: 'powershell' }, 'allow'],
     ['night: New-Item -ItemType d stays allowed', 'New-Item -ItemType d -Path build/out', { night: NIGHT, dialect: 'powershell' }, 'allow'],
@@ -739,8 +745,17 @@ describe('night rules (criterion 22, safety)', () => {
     const named = (cmd, routes, night) => evaluateBash(cmd, { cwd: root, config, exec: mockExec(routes), branch: 'e1/a', tmpDir: FAKE_TMP, env: {}, night })?.decision ?? 'allow';
     for (const night of [NIGHT, DAY]) {
       assert.equal(named('git push origin e1/a', { 'git config --get-regexp': 'remote.origin.push refs/heads/e1/a:refs/heads/night/2026-12-11\n' }, night), 'deny');
+      assert.equal(named('git push origin --delete e1/a', { 'git config --get-regexp': 'remote.origin.push refs/heads/e1/a:refs/heads/night/2026-12-11\n' }, night), 'allow');
       assert.equal(named('git push origin e1/a:e1/a', { 'git config --get-regexp': 'remote.origin.push refs/heads/e1/a:refs/heads/night/2026-12-11\n' }, night), 'allow');
       assert.equal(named('git push origin e1/a', { 'git config --get push.default': 'matching\n' }, night), 'allow');
+      // push.default=upstream sends a named branch to its upstream (git switch -c review origin/night/...).
+      const upstream = { 'git config --get push.default': 'upstream\n', 'git config --get branch.review.merge': 'refs/heads/night/2026-12-11\n' };
+      assert.equal(named('git push origin review', upstream, night), 'deny');
+      assert.equal(named('git push origin HEAD', { ...upstream, 'git config --get branch.e1/a.merge': 'refs/heads/night/2026-12-11\n' }, night), 'deny');
+      assert.equal(named('git push origin e1/a', { 'git config --get push.default': 'tracking\n', 'git config --get branch.e1/a.merge': 'refs/heads/e1/a\n' }, night), 'allow');
+      assert.equal(named('git push origin e1/a', { 'git config --get push.default': 'upstream\n' }, night), 'allow');
+      assert.equal(named('git push origin e1/a', { 'git config --get push.default': 'upstream\n', 'git config --get branch.e1/a.merge': new Error('spawn git ENOENT') }, night), 'deny');
+      assert.equal(named('git push origin e1/a', { 'git config --get push.default': new Error('spawn git ENOENT') }, night), 'deny');
       assert.equal(named('git push origin e1/a', { 'git config --get-regexp': new Error('spawn git ENOENT') }, night), 'deny');
     }
     assert.equal(named('git push origin e1/a', { 'git config --get-regexp': 'remote.origin.push refs/heads/e1/a:refs/heads/night/2026-12-11\n' }, null), 'allow');

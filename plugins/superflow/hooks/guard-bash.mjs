@@ -760,7 +760,8 @@ function evalPush(args, ctx, current, known, gitCwd, out) {
     targets.push({ dst: dest, plus: false, del: false });
   } else {
     // A source without :<destination> goes where a push refspec configured for the remote maps it.
-    if (ctx.night?.branch && !del && specs.some((sp) => !sp.includes(':')) && implicitPushIsWide(ctx, gitCwd, { explicit: true })) {
+    const sources = specs.filter((sp) => !sp.includes(':')).map((sp) => sp.replace(/^\+/, ''));
+    if (ctx.night?.branch && !del && sources.length && implicitPushIsWide(ctx, gitCwd, { sources, current })) {
       deny('git push of a source without a destination refused while a night is live: a push refspec or mirror configured for a remote may map it to another branch, the night branch included. Push with source and destination, e.g. git push origin <task-branch>:<task-branch>.');
     }
     for (const spec of specs) {
@@ -801,7 +802,7 @@ function evalPush(args, ctx, current, known, gitCwd, out) {
  * True when a push without a refspec may send more than the current branch: push.default is matching,
  * or a remote has a push refspec or mirror set. A lookup that git could not run counts as true.
  */
-function implicitPushIsWide(ctx, cwd, { explicit = false } = {}) {
+function implicitPushIsWide(ctx, cwd, { sources = null, current = null } = {}) {
   const get = (args) => {
     try {
       return String(ctx.call('git', ['config', ...args], { cwd })).trim();
@@ -809,11 +810,21 @@ function implicitPushIsWide(ctx, cwd, { explicit = false } = {}) {
       return typeof err?.status === 'number' ? '' : null; // exit 1: not set
     }
   };
-  // push.default plays no part when the command names what to push.
-  const mode = explicit ? '' : get(['--get', 'push.default']);
+  const mode = get(['--get', 'push.default']);
   // Every remote, not only the named one: pushRemote or remote.pushDefault may choose another.
   const remotes = get(['--get-regexp', '^remote\\..*\\.(push|mirror)$']);
-  if (mode === null || remotes === null || mode === 'matching') return true;
+  if (mode === null || remotes === null) return true;
+  if (sources) {
+    // A named source: matching plays no part, but upstream (or tracking) sends a branch to
+    // branch.<name>.merge, which may be the night branch.
+    if (mode === 'upstream' || mode === 'tracking') {
+      for (const s of sources) {
+        const name = (s === 'HEAD' || s === '@' ? current ?? '' : s).replace(/^refs\/heads\//, '');
+        const merge = name ? get(['--get', `branch.${name}.merge`]) : null;
+        if (merge === null || (merge !== '' && merge !== `refs/heads/${name}`)) return true;
+      }
+    }
+  } else if (mode === 'matching') return true;
   // A bare mirror key, or any value but false, no, off and 0 (git reads a number as true unless it is 0), is true.
   return remotes.split('\n').some((l) => /\.push\s/i.test(l) || (/\.mirror(\s|$)/i.test(l) && !/\.mirror\s+(false|no|off|0+)\s*$/i.test(l)));
 }
@@ -2274,6 +2285,9 @@ export function evaluateBash(command, ctxOpts = {}) {
         // command in a directory or a string the guard cannot follow; env NAME=value cmd stays allowed.
         if (cmd.chdir !== undefined || cmd.envSplit || cmd.envOptions) {
           out.push({ decision: 'deny', reason: 'Night mode: env with an option can run a command in a directory or a string the guard cannot follow, so it is refused at night. Run the command plainly, or use env NAME=value only.' });
+        }
+        if (cmd.timeOptions) {
+          out.push({ decision: 'deny', reason: 'Night mode: time with an option cluster or an abbreviation is refused at night: the guard cannot tell which file it writes. Spell each option out.' });
         }
       }
       evalCustom(cmd, ctx, out);
