@@ -523,16 +523,18 @@ describe('night skills on one night branch (criteria 18, 19, 23)', () => {
   test('the hidden line names the head read before the diff, checked again before the comment is posted', () => {
     const review = read('review').replace(/\s+/g, ' ');
     const collect = review.slice(review.indexOf('## 1. Collect'), review.indexOf('## 2.'));
-    assert.ok(collect.indexOf('Head first:') >= 0 && collect.indexOf('Head first:') < collect.indexOf('Then a clean checkout at that SHA'), 'review reads the diff before the head');
+    assert.ok(collect.indexOf('Head first:') >= 0 && collect.indexOf('Head first:') < collect.indexOf('Then a review worktree of its own at that SHA'), 'review reads the diff before the head');
     // The diff and the risk come from that SHA, so a push and a push back between the two head reads
     // cannot put another diff under the line.
-    assert.match(collect, /Then a clean checkout at that SHA, for the diff, the risk and every pass: this one or the task worktree when `git rev-parse HEAD` is the SHA and `git status --porcelain` is empty; else `git fetch <remote> pull\/<n>\/head` for a PR \(git still lacks the SHA: the PR moved, start again\) and `git worktree add --detach <path> <SHA>` under `worktree\.root`, removed with `git worktree remove <path>` after step 6/);
+    assert.match(collect, /Then a review worktree of its own at that SHA, for the diff, the risk and every pass, so nothing committed or edited elsewhere meanwhile reaches them: for a PR, `git fetch <remote> pull\/<n>\/head` first \(git still lacks the SHA: the PR moved, start again\); then `git worktree add --detach <path> <SHA>` under `worktree\.root`, with `\.agent-scope` there holding `review: <SHA>` \(untracked\)/);
+    // The guard lets a worktree go unattended only with .agent-scope and nothing else untracked.
+    assert.match(review, /remove the worktree of step 1 from the main checkout \(the first `worktree` line of `git worktree list --porcelain`\) with `git worktree remove --force <path>` when `git -C <path> status --porcelain --ignored` lists only `\.agent-scope`; else leave it and name it in the report/);
     assert.match(collect, /The diff, of that SHA and never of the moving PR \(`gh pr diff` can show a later push\): `git diff <base>\.\.\.<SHA>`/);
-    assert.match(collect, /Risk, in that checkout: `node "\$\{CLAUDE_PLUGIN_ROOT\}\/scripts\/risk\.mjs" --base <base> --json`/);
+    assert.match(collect, /Risk, in that worktree: `node "\$\{CLAUDE_PLUGIN_ROOT\}\/scripts\/risk\.mjs" --base <base> --json`/);
     assert.doesNotMatch(collect, /risk\.mjs" --pr/);
     assert.match(review, /That SHA is the head this review is for, in every pass and in the hidden line of step 6/);
-    assert.match(review, /Run in the checkout of step 1 \(in the background for large diffs/);
-    assert.match(review, /either invoke the built-in `\/security-review` in the checkout of step 1, or spawn a second `superflow:reviewer`/);
+    assert.match(review, /Run in the worktree of step 1 \(in the background for large diffs/);
+    assert.match(review, /either invoke the built-in `\/security-review` in the worktree of step 1, or spawn a second `superflow:reviewer`/);
     assert.match(review, /Before posting, read `headRefOid` again: when it is not the head of step 1, the PR moved during the review, so post nothing, collect again and review the new head/);
   });
 

@@ -22,12 +22,12 @@ This skill reviews only. It never edits, commits or pushes code.
 - Head first: `gh pr view <n> --json headRefOid,baseRefName,title,body,url` (for a branch,
   `git rev-parse <branch>`). That SHA is the head this review is for, in every pass and in the
   hidden line of step 6.
-- Then a clean checkout at that SHA, for the diff, the risk and every pass: this one or the task
-  worktree when `git rev-parse HEAD` is the SHA and `git status --porcelain` is empty; else
-  `git fetch <remote> pull/<n>/head` for a PR (git still lacks the SHA: the PR moved, start again)
-  and `git worktree add --detach <path> <SHA>` under `worktree.root`, removed with
-  `git worktree remove <path>` after step 6. `<base>` is `<remote>/<baseRefName>` for a PR, else
-  `<remote>/<integration>`, after `git fetch <remote> <base branch>`.
+- Then a review worktree of its own at that SHA, for the diff, the risk and every pass, so nothing
+  committed or edited elsewhere meanwhile reaches them: for a PR, `git fetch <remote> pull/<n>/head`
+  first (git still lacks the SHA: the PR moved, start again); then `git worktree add --detach <path>
+  <SHA>` under `worktree.root`, with `.agent-scope` there holding `review: <SHA>` (untracked).
+  `<base>` is `<remote>/<baseRefName>` for a PR, else `<remote>/<integration>`, after
+  `git fetch <remote> <base branch>`.
 - The diff, of that SHA and never of the moving PR (`gh pr diff` can show a later push):
   `git diff <base>...<SHA>`.
 - Evidence: the PR body (for a branch, the description `build` hands over or the user points to,
@@ -37,7 +37,7 @@ This skill reviews only. It never edits, commits or pushes code.
   The reviewer needs them for the red-to-green check.
 - Spec: the path given, or the one linked in the PR body, or the task brief. None: review against the
   PR description and say so.
-- Risk, in that checkout: `node "${CLAUDE_PLUGIN_ROOT}/scripts/risk.mjs" --base <base> --json`.
+- Risk, in that worktree: `node "${CLAUDE_PLUGIN_ROOT}/scripts/risk.mjs" --base <base> --json`.
 - Tier: given, or from the PR body, or classify with the triage rules (risk means at least T2).
 - Project rules: paths of `CLAUDE.md`, `AGENTS.md`, `docs.done`, conventions docs, and the
   `guard.generated` and `guard.immutableOnceMerged` globs.
@@ -55,7 +55,7 @@ check), unless it is a bug fix whose recorded gap the user approved.
 ## 3. Security pass (risk paths)
 
 When `touchesRisk` is true and `review.securityReviewOnRisk` is on, run a focused security review of
-the risk-path hunks of the step 1 diff: either invoke the built-in `/security-review` in the checkout
+the risk-path hunks of the step 1 diff: either invoke the built-in `/security-review` in the worktree
 of step 1, or spawn a second `superflow:reviewer` whose brief limits it to security (auth and access
 control, input validation, injection, secrets and env exposure, data-losing migrations, unsafe
 redirects).
@@ -65,7 +65,7 @@ redirects).
 Applies when `review.codex.enabled` and either the tier is T2 with risk paths (`review.codex.T2risk`)
 or the tier is T3 (`review.codex.T3`).
 
-- Run in the checkout of step 1 (in the background for large diffs, it can take minutes):
+- Run in the worktree of step 1 (in the background for large diffs, it can take minutes):
   `node "${CLAUDE_PLUGIN_ROOT}/scripts/codex-review.mjs" --tier <T2|T3> --base <base> [--spec <spec path>]`.
   It calls Codex read-only with the model and effort from `review.codex.T2risk` / `review.codex.T3`
   (T3 asks for an adversarial review). Do not use `/codex:review` or `/codex:adversarial-review`:
@@ -103,6 +103,11 @@ line, on a line of its own:
 `codex=yes` when Codex reviewed this head, `unavailable` when step 4 applied and Codex could not run
 or failed, `no` when step 4 did not apply. A night run merges a task PR only when the latest such
 line for its current head says APPROVE, so a new commit needs a new review comment.
+
+Then, and whenever a moved PR starts the review again, remove the worktree of step 1 from the main
+checkout (the first `worktree` line of `git worktree list --porcelain`) with
+`git worktree remove --force <path>` when `git -C <path> status --porcelain --ignored` lists only
+`.agent-scope`; else leave it and name it in the report.
 
 ## 7. Report
 
