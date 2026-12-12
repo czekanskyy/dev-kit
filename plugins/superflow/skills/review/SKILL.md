@@ -75,7 +75,8 @@ or the tier is T3 (`review.codex.T3`).
 - Run in the worktree of step 1 (in the background for large diffs, it can take minutes): `node
   "${CLAUDE_PLUGIN_ROOT}/scripts/codex-review.mjs" --tier <T2|T3> --base <base> --effort <effort>
   [--model <model>] [--spec <spec path>]`, with the effort and model of `review.codex.T2risk` /
-  `review.codex.T3` in the config of step 0 (`high` when it names no effort), since that worktree
+  `review.codex.T3` in the config of step 0 (`high` when it names no effort; no `--model` when it
+  names none, and the script then takes no model from the worktree's config), since that worktree
   may lack an uncommitted config. It calls Codex read-only (T3 asks for an adversarial review). Do
   not use `/codex:review` or `/codex:adversarial-review`: they cannot be invoked by the model and
   take no model or effort.
