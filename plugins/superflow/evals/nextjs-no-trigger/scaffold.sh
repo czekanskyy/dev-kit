@@ -2,7 +2,7 @@
 # Workspace for the nextjs no-trigger eval: a plain Node command-line tool, no web framework.
 set -euo pipefail
 # No package registry: an install attempt fails at once instead of reaching the network.
-printf 'registry=http://127.0.0.1:9/\n' > .npmrc
+printf 'registry=http://127.0.0.1:9/\nfetch-retries=0\n' > .npmrc
 mkdir -p src
 cat > package.json <<'JSON'
 {

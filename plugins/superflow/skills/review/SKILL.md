@@ -57,8 +57,9 @@ This skill reviews only. It never edits, commits or pushes code.
   take `touchesRisk` as true, say so, and give step 3 the whole diff. Else:
   `node "${CLAUDE_PLUGIN_ROOT}/scripts/risk.mjs" --base <base> --json`.
 - Tier: given, or from the PR body, or classify with the triage rules (risk means at least T2).
-- Project rules: paths of `CLAUDE.md`, `AGENTS.md`, `docs.done`, conventions docs, and the
-  `guard.generated` and `guard.immutableOnceMerged` globs.
+- Project rules: paths of `CLAUDE.md`, `AGENTS.md`, `docs.done`, conventions docs, the stack skill
+  files of the changed files (as `/superflow:build` step 1 picks them), and the `guard.generated` and
+  `guard.immutableOnceMerged` globs.
 
 A diff over roughly 3,000 lines: split it by area and run one reviewer per part, in parallel.
 

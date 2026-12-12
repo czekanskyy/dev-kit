@@ -301,9 +301,22 @@ function globRe(glob) {
   return new RegExp('^' + (glob.includes('/') ? '' : '(?:.*/)?') + re + '$');
 }
 
-/** The file paths a prompt names: tokens with a slash or ending in a dot extension, trailing punctuation dropped. */
+/** A prompt token without the punctuation and the unmatched or wrapping parentheses around it. */
+function trimToken(token) {
+  const count = (s, c) => s.split(c).length - 1;
+  for (let t = token; ; ) {
+    let u = t.replace(/[.,;:]+$/, '');
+    if (u.endsWith(')') && count(u, ')') > count(u, '(')) u = u.slice(0, -1);
+    else if (u.startsWith('(') && count(u, '(') > count(u, ')')) u = u.slice(1);
+    else if (u.startsWith('(') && u.endsWith(')')) u = u.slice(1, -1);
+    if (u === t) return t;
+    t = u;
+  }
+}
+
+/** The file paths a prompt names: tokens with a slash or ending in a dot extension. */
 const namedPaths = (body) =>
-  [...body.matchAll(/[\w@()[\]./-]+/g)].map((m) => m[0].replace(/[.,;:)]+$/, '')).filter((t) => t.includes('/') || /\w\.[a-z]\w{0,5}$/i.test(t));
+  [...body.matchAll(/[\w@()[\]./-]+/g)].map((m) => trimToken(m[0])).filter((t) => t.includes('/') || /\w\.[a-z]\w{0,5}$/i.test(t));
 
 /** Whether a scaffold script writes the file: a redirect into it (`> path` or `>> path`). */
 const writes = (script, p) => new RegExp('>>?\\s*["\']?' + escRe(p) + '["\']?(?:\\s|$)', 'm').test(script);
@@ -328,6 +341,7 @@ describe('eval prompts (D23)', () => {
     assert.ok(globRe('src/**/*.{ts,tsx}').test('src/a/b.tsx') && !globRe('src/**/*.{ts,tsx}').test('src/a/b.js'));
     assert.deepEqual(namedPaths('Fix the title in app/(site)/about/page.tsx, then README.md.'), ['app/(site)/about/page.tsx', 'README.md']);
     assert.deepEqual(namedPaths('Set it in next.config.ts (and src-tauri/tauri.conf.json).'), ['next.config.ts', 'src-tauri/tauri.conf.json']);
+    assert.deepEqual(namedPaths('See (app/about/page.tsx). Then app/(site)/page.tsx, and the Payload/CMS posts.'), ['app/about/page.tsx', 'app/(site)/page.tsx', 'Payload/CMS']);
     assert.ok(writes("mkdir -p app/about\ncat > app/about/page.tsx <<'TSX'\n", 'app/about/page.tsx'));
     assert.ok(writes('printf x >> "app/(site)/page.tsx"\n', 'app/(site)/page.tsx'));
     assert.ok(!writes('printf x > app/about/page.tsx.bak\n', 'app/about/page.tsx'));
@@ -367,14 +381,13 @@ describe('eval prompts (D23)', () => {
         const globs = fs.existsSync(SKILL_FILE(skill)) ? pathsOf(SKILL_FILE(skill)) : null;
         assert.ok(globs?.length, `${skill} declares no paths`);
         assert.equal(started, null, 'a file-trigger prompt starts no skill');
-        // The file paths may hold the skill's name (src-tauri/); the words around them may not.
-        const named = namedPaths(c.body);
-        const words = named.reduce((text, p) => text.split(p).join(' '), c.body);
-        assert.doesNotMatch(words, new RegExp('superflow|\\bskill\\b|\\b' + skill + '\\b', 'i'));
         const scaffold = path.join(EVALS, c.name, 'scaffold.sh');
         const script = fs.existsSync(scaffold) ? fs.readFileSync(scaffold, 'utf8') : '';
-        const hits = named.filter((p) => globs.some((g) => globRe(g).test(p)) && writes(script, p));
+        const hits = namedPaths(c.body).filter((p) => globs.some((g) => globRe(g).test(p)) && writes(script, p));
         assert.ok(hits.length, `no path in the prompt both matches ${globs.join(', ')} and is written by scaffold.sh`);
+        // Those file paths may hold the skill's name (src-tauri/); the words around them may not.
+        const words = hits.reduce((text, p) => text.split(p).join(' '), c.body);
+        assert.doesNotMatch(words, new RegExp('superflow|\\bskill\\b|\\b' + skill + '\\b', 'i'));
       });
     } else if (c.tags.includes('no-trigger')) {
       // A should-not-trigger case is a plain request near a skill's use: it may start no skill.
@@ -516,7 +529,8 @@ describe('the stack skills (criterion 29)', () => {
 
   const flat = (name) => fs.readFileSync(SKILL_FILE(name), 'utf8').replace(/\s+/g, ' ');
 
-  test('build, specify and fix hand the stack skills of the files at hand to their agents (D10)', () => {
+  test('build, specify and fix hand the stack skills of the files at hand to their agents, and review checks against them (D10)', () => {
+    assert.match(flat('review'), /the stack skill files of the changed files \(as `\/superflow:build` step 1 picks them\)/);
     const build = flat('build');
     for (const name of Object.keys(STACK_SKILLS).filter((s) => skills.some((k) => k.name === s))) {
       assert.ok(build.includes('${CLAUDE_PLUGIN_ROOT}/skills/' + name + '/SKILL.md'), name);
@@ -525,7 +539,7 @@ describe('the stack skills (criterion 29)', () => {
     assert.match(build, /Agents cannot load a skill, so their briefs name these files to read/);
     assert.match(build, /the stack skill files of step 1 to read first/);
     const fix = flat('fix');
-    assert.match(fix, /the stack skills of the files involved, as `\/superflow:build` step 1 picks them/);
+    assert.match(fix, /When they return, read the stack skills of the files involved, as `\/superflow:build` step 1 picks them, before reproducing/);
     assert.match(fix, /the stack skill files of step 1/);
     assert.match(flat('specify'), /the stack skill files the feature touches, as `\/superflow:build` step 1 picks them, for the planner to read first/);
   });
@@ -554,7 +568,8 @@ describe('the stack skills (criterion 29)', () => {
     assert.match(text, /Never edit a generated file by hand/);
     // `migrate:create` diffs the config against the last migration's snapshot, not the database.
     assert.match(text, /`payload migrate:create <name>`, which compares the config with the last migration's snapshot/);
-    assert.match(text, /edit the generated `\.ts` migration \(never its `\.json` snapshot\)/);
+    assert.match(text, /a migration file from another branch left untracked in the folder \(remove it and create the migration again\)/);
+    assert.match(text, /edit the migration's `\.ts` file \(yours once created; never its `\.json` snapshot\)/);
     assert.match(text, /"enabledPlugins": \{ "payload@payload-marketplace": true \}/);
     assert.match(text, /only against a local throwaway database whose URL you read first/);
     assert.match(text, /stop and show it to the user; never answer it for them/);

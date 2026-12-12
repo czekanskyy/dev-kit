@@ -8,6 +8,7 @@ paths:
   - "pages/**"
   - "src/pages/**"
   - "proxy.*"
+  - "middleware.*"
 ---
 
 # Next.js in this project

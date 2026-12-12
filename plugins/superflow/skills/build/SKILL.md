@@ -63,8 +63,8 @@ their environment and need it to run `config.mjs` and `risk.mjs`.
 Spawn `superflow:implementer` with a brief containing: the plugin root, spec path and task id (or the
 full brief), tier, expected files, acceptance criteria, branch and base, stage, commit summary hint,
 the stack skill files of step 1 to read first, and the test rule from step 1 in words: "test first",
-"tests with the code" or "visual: e2e or snapshots". For a bug it says "bug fix: failing test first, then the minimal fix, no refactoring and
-no new features", as `/superflow:fix` does.
+"tests with the code" or "visual: e2e or snapshots". For a bug it says "bug fix: failing test first,
+then the minimal fix, no refactoring and no new features", as `/superflow:fix` does.
 
 On return:
 - `STATUS: BLOCKED` with open questions: ask the user in one round, then resume the same agent with

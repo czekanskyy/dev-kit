@@ -3,7 +3,7 @@
 # whose about page has no metadata.
 set -euo pipefail
 # No package registry: an install attempt fails at once instead of reaching the network.
-printf 'registry=http://127.0.0.1:9/\n' > .npmrc
+printf 'registry=http://127.0.0.1:9/\nfetch-retries=0\n' > .npmrc
 mkdir -p app/about
 cat > package.json <<'JSON'
 {

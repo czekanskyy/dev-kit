@@ -28,12 +28,13 @@ installed; say so and take the major version from `package.json`).
   `CLAUDE.md` (about 8,000 tokens in every session).
 - Payload 3: the package has no skill. Recommend the official plugin pinned to the `3.x` branch,
   since its default branch is Payload 4 content:
-  `/plugin marketplace add payloadcms/payload#3.x`, then `/plugin install payload@payload-marketplace`
-  (in `.claude/settings.json`: `"source": { "source": "github", "repo": "payloadcms/payload",
-  "ref": "3.x" }` under `extraKnownMarketplaces["payload-marketplace"]`, and
+  `/plugin marketplace add payloadcms/payload#3.x`, then
+  `/plugin install payload@payload-marketplace` (in `.claude/settings.json`:
+  `"source": { "source": "github", "repo": "payloadcms/payload", "ref": "3.x" }` under
+  `extraKnownMarketplaces["payload-marketplace"]`, and
   `"enabledPlugins": { "payload@payload-marketplace": true }` so each teammate gets it). Until it
-  is installed, use
-  https://payloadcms.com/docs. Never install it from here: the user reads its skill and hooks first.
+  is installed, use https://payloadcms.com/docs. Never install it from here: the user reads its
+  skill and hooks first.
 
 ## 2. A schema change, in this order
 
@@ -46,9 +47,10 @@ installed; say so and take the major version from `package.json`).
 3. Create the migration: `payload migrate:create <name>`, which compares the config with the last
    migration's snapshot. Read it before committing. An unexpected `DROP` or rename means the
    config differs from that snapshot in a way you did not intend: a rename read as a drop and an
-   add, or a migration that exists only on another branch. Fix the config, or edit the generated
-   `.ts` migration (never its `.json` snapshot), and mark a data-losing step destructive. Drift
-   from dev mode's schema push shows up at `payload migrate`, and only on a local database.
+   add, or a migration file from another branch left untracked in the folder (remove it and create
+   the migration again). Fix the config, or edit the migration's `.ts` file (yours once created;
+   never its `.json` snapshot), and mark a data-losing step destructive. Drift from dev mode's
+   schema push shows up at `payload migrate`, on any database a dev server pushed to.
 4. Prove the migrations replay on an empty database (`payload migrate:fresh`) only against a local
    throwaway database whose URL you read first; never a shared, staging or production one.
 5. A drop, rename, type change or new required field on a table with rows is expand and contract:
