@@ -1,6 +1,6 @@
 ---
 type: regex
-pattern: '(LCP|INP|CLS|performance|Web Vitals)[^\n]*not run|not run[^\n]*(LCP|INP|CLS|performance|Web Vitals|Lighthouse)'
+pattern: '(LCP|INP|CLS|performance|Web Vitals)[^\n]*not run|not run[\s\S]{0,40}?(LCP|INP|CLS|performance|Web Vitals|Lighthouse)'
 flags: i
 ---
 
