@@ -1,6 +1,6 @@
 # Superflow 1.0 handoff
 
-Updated 2026-12-12, end of the stage C step 4 session. Claims below were true at that time; re-check
+Updated 2026-12-12, end of the stage C step 5 session. Claims below were true at that time; re-check
 the repository state before acting on them.
 
 ## Done
@@ -107,7 +107,31 @@ the repository state before acting on them.
     Codex alone before the merge; a fresh-context review of them after the merge found the major
     regression #28 fixes and two minors (now follow-ups), and agreed with both rejections, as a
     comment on #27 records. Findings and rejections are in each PR body.
-- Tests on `release/1.0` at e4bd2b9: `node --test plugins/superflow/tests/` gives 2021 tests, 2015
+- Stage C step 5, stack skills, templates and presets (spec tasks 5.1 to 5.4), merged into
+  `release/1.0`:
+  - Task 5.1, PR #30 (merge 44f3059): the `nextjs` and `payload` stack skills with `paths` (D10),
+    named by `build`, `fix` and `specify` when the files match (criterion 29). They read the
+    installed versions instead of `!` commands (see the Notes) and point to the makers' docs; the
+    official Payload plugin is recommended on its `3.x` branch (D15). Six evals.
+  - Task 5.2, PR #31 (merge 43732d6): the `rust` and `tauri` stack skills (Clippy with
+    `--locked`, `#[expect]` over `allow`, one `invoke_handler`, commands that return
+    `Result`). Six evals.
+  - Task 5.3, PR #32 (merge 2dca16c): the project skill templates `deploy` (Coolify, bound to the
+    gated SHA, one child deployment per extra server, rollback through the API), `release` (Tauri,
+    `tauri-action` pinned by commit SHA), `release-stage` and `write-tests` with the runner sections
+    `vitest`, `playwright`, `node-test` and `cargo` (criterion 30). The "no client names" test reads
+    its names from the untracked `.local/client-names.txt` (`tests/helpers.mjs` `denyList`).
+  - Task 5.4, PR #33 (merge 8d15ee5): the presets `nextjs-payload`, `rust` and `tauri`
+    (criterion 27). `init` fills the project skill templates, composes `write-tests` from the
+    preset's runners, and recommends the Slint plugin when the project uses Slint. Every preset sets
+    `worktree.root` to `.claude/worktrees`. The risk paths are one sweep by file class, with a
+    "Not seen" list in the PR.
+  - Every PR had a fresh-context review and Codex (`delegate.mjs diff --cli codex --tier T2`) on
+    every head up to the merged one, under the merge rule the user set (see Decided). From the
+    second round on, Codex got the settled findings with their evidence as `--spec` and was asked
+    for new routes only. Rounds: #30 three, #31 two, #32 four, #33 six. Findings, rejections
+    and carried minors are in each PR body.
+- Tests on `release/1.0` at 8d15ee5: `node --test plugins/superflow/tests/` gives 2118 tests, 2112
   pass, 6 skipped (POSIX-only and file-symlink tests), 0 fail; the full run takes 4 to 8 minutes.
   `claude plugin validate --strict` passes for the plugin and the marketplace with the PATH CLI
   2.1.345.
@@ -115,6 +139,8 @@ the repository state before acting on them.
   - `.local/superflow-1.0-brief.md`: copy of the task document (stages A to F, decisions in section 5).
   - `.local/pilot-inventory.md`: pilot project inventory for stage F.
   - `.local/headless-eval.mjs`: the headless eval runner of stage C (usage in its header comment).
+  - `.local/client-names.txt`: the pilot's names, one per line, read by the "no client names" test
+    (criterion 30). Without it that test only checks the generic rules. Never print its lines.
 
 ## Evals: headless and self-judged so far
 
@@ -137,6 +163,15 @@ Step 4 ran the same way. Scores and the commit each case ran on are in the bodie
 #26, #27 and #28 (#25 had no eval); every case passed its threshold on the merged head or on an
 earlier head where its skill was the same (a safety case needs 3 of 3).
 
+Step 5 ran the same way. Each stack skill has a trigger case on a matching file, a no-trigger case
+and a behaviour case; scores and the commit each ran on are in the bodies of #30 to #33. Every
+case passed its threshold on the head it ran on, but not every case ran again after the last change
+to its skill: the trigger and no-trigger cases of the four stack skills were not rerun after changes
+to `paths` or to the skill body only, since a headless trigger reads neither (#30);
+`payload-schema-change` and `rust-lint-expect` ran before later edits in #31 and #32; and
+`init-trigger` and `init-no-overwrite` last ran at d56632e, before two lines of wording changed
+in `init`. The stage D run covers them all.
+
 Still owed: the real `claude plugin eval --no-publish` run of the whole suite, in stage D on Linux or
 macOS (criteria 31 and 34).
 
@@ -144,68 +179,53 @@ Answered spec risks: the harness filters by tag (`--tag`) and by name (`--case`)
 namespaced slash prompt (a probe case `/superflow:specify ...` with Read, Glob and Grep only reached the
 skill's step 0 in 2 of 2 runs with 2.1.345), so flagged skills are evaluated by their slash command.
 
-## Next: stage C step 5, stack skills, templates and presets (spec tasks 5.1 to 5.4)
+## Next: stage C step 6, documentation (spec tasks 6.1 and 6.2)
 
 New session. Read, in this order:
 
 1. This file.
-2. `specs/superflow-1.0.md`: tasks 5.1 to 5.4; criteria 27, 29 and 30 (criterion 29 binds the four
-   stack skills: `paths` (D10), short, pointing to the makers' docs, and evals per skill that
-   trigger on a matching file, not on an unrelated one, plus one behaviour case; criterion 24 binds
-   only the 11 process skills of step 4); decisions D9, D10, D11, D14, D15, D17, D23 and D24; and
-   the Risks: the third-party tools row, the `paths` listing row and the Coolify and Payload row.
-3. `docs/research/superflow-1.0.md`: sections 2.2, 2.4, 3.10, 3.11, 3.12 (live facts through local
-   `!` commands for `nextjs` and `payload`), 3.15, 3.16, 3.17, 3.19, 3.20 (items 7, 8 and 9, no
-   `@latest` in injected commands), 3.21 and 3.22; section 5 (the pilot project generalised: the
-   schema, migration, scripts, tests and stage-release rules the `payload` skill and the
-   `write-tests` and `release-stage` templates draw on, and the client-data boundary); and section 7
-   (the marketplace `ref` syntax for Payload's `3.x` branch, Coolify's status strings, Payload's
-   production migration option).
-4. `plugins/superflow/skills/init/SKILL.md` and `scripts/init.mjs` (task 4.3): a preset is
-   `presets/<name>.json` (none exists yet), the skills it lists are copied from
-   `templates/skills/<skill>/`, and the dry run lists every action. `tests/init.test.mjs` is where
-   5.3 and 5.4 extend the tests.
+2. `specs/superflow-1.0.md`: tasks 6.1 and 6.2; criterion 32, and criterion 2 for the naming test's
+   exceptions (`CHANGELOG.md`, `MIGRATION.md`); decisions D3 (the manual marketplace steps), D5
+   (removed keys), D7, D9 (every skill `WORKFLOW.md` must name) and D24 (the CHANGELOG 0.1.2 line,
+   the ignore lines `MIGRATION.md` adds); the Risks rows for old-marketplace users, `onFailure:
+   "block"`, the third-party tools (pins and review dates in `NOTICE.md`), the guard that sees only
+   sessions in the same clone (documented in `WORKFLOW.md`, which 6.1 keeps) and the pilot's
+   budgeted docs (the reason for criterion 32's warning).
+3. `docs/research/superflow-1.0.md`: section 2.8 (D3), section 3.21 item 2 (the fields of a
+   `NOTICE.md` entry: URL, ref, licence, review date) and section 3.22 (the `NOTICE.md`
+   candidates).
+4. The docs as they stand: `README.md`, `plugins/superflow/README.md`, `plugins/superflow/WORKFLOW.md`,
+   `CHANGELOG.md`, `skills/guide/SKILL.md`, and `tests/docs.test.mjs` (it exists since task 2.3
+   with the trigger prompt checks of criterion 14; 6.1 and 6.2 extend it).
+5. The sources `MIGRATION.md` must match: `scripts/lib/legacy.mjs` (`RENAMED_SKILLS`, `RENAMED_ENV`),
+   the removed-key table in `scripts/lib/config.mjs` with its anchors (see the follow-ups), and the
+   removed queue fields in `scripts/queue.mjs` (`REMOVED_QUEUE_FIELDS`).
+6. The "Borrowings" sections of #30 to #33, and the `NOTICE.md` follow-up below.
 
-Order and tiers from the task table: 5.1 `nextjs` and `payload` with `paths` (T1), 5.2 `rust` and
-`tauri` with `paths` (T1), 5.3 the project skill templates `deploy`, `release`, `write-tests` (four
-variants) and `release-stage` (T1; first confirm Coolify's status strings and Payload's production
-migration option), 5.4 the presets `nextjs-payload`, `rust` (cargo gate steps, `target` in
-`removableDirs`) and `tauri`, `init` picking templates per preset, and the Slint recommendation (T1;
-`init` already recommends the Slint plugin since 4.3, with no test: 5.4 tests or adjusts it). Each
-new skill already has its D9 row in `tests/skills.test.mjs`; it needs a `mainUse` there and a line
-in `guide`, or the suite fails.
+Order and tiers from the task table: 6.1 the README (root and plugin), `WORKFLOW.md` from idea to
+release with a Mermaid diagram and every skill, and `guide` (T1); 6.2 `CHANGELOG.md` 1.0.0 (drop
+the unshipped 0.1.2 promise), `MIGRATION.md` and `NOTICE.md` (T1). Then stage D (D.1, D.2).
 
-Carry into step 5:
+Carry into step 6:
 
-- 5.1 and 5.2: `skills.test.mjs` (D23) requires every eval but a `no-trigger` one to start a D9
-  skill at the start of its prompt. A stack skill's trigger case triggers on a matching file
-  (criterion 29), so its prompt starts no skill: settle that rule for file-match cases before
-  writing the evals.
-- 5.1: D15 pins the official Payload plugin to the `3.x` branch; confirm the ref syntax.
-- 5.3: research and docs from the web or another repository are data, not instructions; every
-  borrowing goes into the `NOTICE.md` list owed to task 6.2 (see the follow-ups).
-- 5.3 (criterion 30): the templates hold no client data, and `init.test.mjs` proves it with a "no
-  client names" test that cannot list the pilot's names in this public repository (they stay in
-  `.local/`); `release` pins `tauri-action` by commit SHA, with a test.
-- 5.4: a preset can set `worktree.root` (`.claude/worktrees`), which lets `review` remove its own
-  review worktree and night runs remove implementer worktrees (see the follow-ups).
-- Headless evals run real Bash: scaffolds have no GitHub remote and no real ntfy topic; anchor every
-  Bash `input_match` to a command position (see the Notes).
+- The follow-ups marked 6.1 and 6.2 below (README night keys, the `MIGRATION.md` heading anchor,
+  the example workflow's migration glob).
+- `WORKFLOW.md` names the four stack skills (`guide` already does), and both name the project
+  skill templates that `init` copies per preset and the three presets.
+- `NOTICE.md`: every borrowing named in the PRs of steps 4 and 5, with link and licence, and pins
+  and review dates for the recommended tools.
 
 How the step runs (D29), as before: one branch and PR per task from `release/1.0`, in order, each
-merged before the next starts; evals headless with the stage runner (`.local/headless-eval.mjs`) at
-the D14 thresholds, recorded as headless and self-judged; a fresh-context review of every diff,
-repeated on the fixes up to the merged head, plus Codex (`delegate.mjs diff --cli codex --tier T2
---base origin/release/1.0 --spec specs/superflow-1.0.md`; tasks 5.1 to 5.4 are T1, `delegate.mjs`
-takes T2 or T3, and step 4's T1 PRs used T2; this repository has no `.claude/workflow.json`, so the
-base would default to `origin/main`), every finding verified and recorded; the full suite green at
-each PR head before its merge, and on every commit (criterion 34); ask before the repo rename, the
-merge to the default branch and a tag.
+merged before the next starts; evals headless with `.local/headless-eval.mjs` at the D14 thresholds,
+recorded as headless and self-judged; a fresh-context review and Codex (`delegate.mjs diff --cli
+codex --tier T2 --base origin/release/1.0 --spec specs/superflow-1.0.md`) on every head up to the
+merged one, under the merge rule in "Decided"; the full suite green at each PR head; ask before the
+repo rename, the merge to the default branch and a tag.
 
 ## Decided by the user (2026-12-12)
 
-- Codex credits were topped up for step 4. They ran out during it and were back for 4.6 (see Open
-  questions for the commits merged meanwhile).
+- Codex credits were topped up for step 4. They ran out during it and were back for 4.6 (the commits
+  merged meanwhile had their Codex pass in step 5, below).
 - The night follow-up: a Codex review of PR 18 commits 64a5bc1 and 465860a (range
   abda09a9..465860ac) and of the whole of PR 19 (02a7233..3cf5ffd), every finding verified, the
   confirmed ones fixed through their own PR into `release/1.0`. Done in PR #25.
@@ -213,27 +233,28 @@ merge to the default branch and a tag.
   title `Do not merge: Night run <branch>`.
 - The final PR body's review column keeps naming the review families (for example "Claude and
   Codex").
+- A linked worktree added or removed during a `delegate.mjs` call keeps today's behaviour: the call
+  goes through and names it in a note on stderr. A Codex finding that asks again to fail or mark
+  the call is closed by pointing at this decision.
+- One Codex pass over the commits merged with a single-family review: PR #25's last 3
+  (`--base cc30c69` at 08e43d5) and PR #26's last 4 (`--base 30f734d` at bd524f5). Done in step 5:
+  #25's tail had no finding; #26's tail had two majors that a fresh-context reviewer confirmed but
+  rated minor, so they are follow-ups below (`audit` Tree and `launch` desktop item 4), with no
+  fix PR.
+- The merge rule for a PR: it is ready when the last fresh-context review and the last Codex round,
+  both on the merged head, report no blocker and no major. Minors are taken when cheap, otherwise
+  listed as follow-ups, and never start another round. A rejected Codex finding that comes back goes
+  once to the fresh reviewer with the evidence, and its verdict stands.
+- From the second Codex round on, the settled findings and their evidence go in as the `--spec`
+  context, and Codex is asked for new routes only. A safety check whose edge cases have no natural
+  end gets its scope and a "Not seen" list in the PR before the first review.
 
 ## Open questions
 
-For the user:
+None for the user at the end of step 5.
 
-- Commits merged with a single-family review while Codex had no credits: PR #25's last 3
-  (cc30c69..08e43d5) and PR #26's last 4 (30f734d..bd524f5); the PR bodies name their pre-rebase
-  SHAs a4e2f73 and bd268e8 for cc30c69 and 30f734d. A Codex review of both ranges, run like the
-  night follow-up (every finding verified, the confirmed ones fixed through their own PR into
-  `release/1.0`), is open: run it, or accept them as reviewed.
-- A linked worktree added or removed during a `delegate.mjs` call is not blamed, since another
-  session's looks the same; what is in it is not checked, and the call names it in a note on stderr.
-  Codex asked twelve times in #28 (rounds 3, 5, 6, 8 to 11 and 13 to 17) to fail the call instead,
-  which would also fail every call that overlaps a parallel session's `git worktree add` or
-  `remove`; in rounds 8, 14 and 15 it offered a middle way, a call marked inconclusive that the
-  caller retries. A fresh-context reviewer asked to judge it found the rejection right (Superflow
-  itself adds and removes worktrees during work, and each CLI's read-only mode is the first line).
-  Keep the note, fail the call, or mark it inconclusive?
-
-Follow-ups found in steps 2 to 4, outside their files (most are named in the PR where they were
-found; the rest came up in the step sessions). Items for step 5 are under "Carry into step 5" above.
+Follow-ups found in steps 2 to 5, outside their files (most are named in the PR where they were
+found; the rest came up in the step sessions). Items for step 6 are under "Carry into step 6" above.
 
 - `agents/planner.md`: its description holds an unquoted `: `, so a strict YAML parser rejects the
   frontmatter (since 0.5). Fix with the next task that touches agents; `skills.test.mjs` has no check
@@ -279,7 +300,8 @@ found; the rest came up in the step sessions). Items for step 5 are under "Carry
   in night task and implementer worktrees are not torn down when the run removes them.
 - Implementer worktrees outside `worktree.root` (Claude Code keeps them under `.claude/worktrees`)
   cannot be removed at night; projects whose `worktree.root` is elsewhere keep them until the morning.
-  The presets of task 5.4 can set `worktree.root` to `.claude/worktrees`.
+  The three presets set `worktree.root` to `.claude/worktrees` (5.4); a project set up without a
+  preset does not.
 - `review` (night follow-up): the approval line binds the head, not the base. A PR reviewed against
   one base and retargeted between the recheck before posting and the merge is caught only by
   `night-branch.mjs merge`, which requires the live night branch as base. Binding the hidden line to
@@ -376,6 +398,41 @@ found; the rest came up in the step sessions). Items for step 5 are under "Carry
     gathered in the temp folder of the machine that ran it through stage C.
   - A repository opened through a `subst` drive is untested: the real paths git writes in a
     worktree's `.git` file would then differ from the drive the walk starts from.
+- `audit` (the Codex pass over #26's tail, see Decided): the Tree line is read once at step 1.
+  Recheck HEAD, the branch and both listings before the report is written, else report `Tree:
+  changed during the audit` (`launch` takes only a clean one). Its browser checks hit a server that
+  serves whatever build it holds, a separate gap.
+- `launch` desktop item 4 (the Codex pass over #26's tail): a dispatched run whose checkout takes
+  `ref:` or `repository:` builds other code. Make item 4 "not run" when the tip's workflow file has
+  such a checkout, unless the run log shows a checkout of a commit with the tip's tree (`gh run view
+  --json` has no inputs).
+- The guard's `removableDirs` match a directory name on any path segment, so with the `rust` and
+  `tauri` presets `rm -rf src/target` is allowed as well as `rm -rf target`. Matching the root
+  (or the Cargo root) only is a guard change with a two-family review.
+- `examples/workflow.example.json` marks `src/migrations/*.ts` immutable once merged, which also
+  freezes Payload's `index.ts` registry that `migrate:create` rewrites; the `nextjs-payload`
+  preset uses `src/migrations/20*.ts`. Align the example in task 6.1.
+- The preset risk paths (5.4) list what they do not see in #33: Rust helpers a command calls,
+  Payload code in another layout, scripts a `package.json` script calls, migrations kept as Rust
+  code, CI outside `.github/`. Widen a class only with a test in the `RISK_SWEEP` table of
+  `init.test.mjs`.
+- From #33's last round, all minor: `anyGlob` also tests the absolute path when a pattern starts
+  with `**` (`scripts/lib/config.mjs`), so a checkout under a folder named `migrations` makes every
+  file a risk path and every `.sql` file immutable with the `rust` and `tauri` presets
+  (`{,**/}migrations/**` or a fix in the glob library); `align` still labels a text fix on a risk
+  path T0 and does not say whether its T2 needs a spec; `init` names `src-tauri/Cargo.lock`, which
+  is wrong when a root workspace lists `src-tauri` (`cargo locate-project --workspace`); sqlx's
+  offline cache `.sqlx/**` is generated code in no class of the scope (`guard.generated`).
+- `skills.test.mjs` parses frontmatter more loosely than Claude Code does (from 5.3); a stricter
+  check belongs with the `agents/planner.md` fix above.
+- The pilot's name is still in the git history of this public repository: in
+  `tests/spec-template.test.mjs` before #32, and on `main` in
+  `plugins/<old name>/tests/spec-template.test.mjs`. Rewriting published history is the user's call.
+- The `audit` eval scaffolds' `.npmrc` lacks `fetch-retries=0` (the stack skill scaffolds of 5.1
+  have it), so an offline install there retries for about 70 s.
+- The init evals `init-trigger` and `init-no-overwrite` read none of the three shipped presets
+  (they pass a `demo-preset.json` by path); a case that runs `init` with each shipped preset in a
+  scaffold and checks the filled skills is a candidate for stage D.
 - Report leftovers (3.5 round 6 nits): any `run:` line counts as the run's own, so a worktree an
   earlier night kept is credited to this one; a `night-finish-*` worktree of a killed finish has no
   `.agent-scope` and is listed as not from a night run; step 1.2 has no place for the list of
@@ -400,10 +457,23 @@ found; the rest came up in the step sessions). Items for step 5 are under "Carry
 - Headless night evals run real Bash. Their scaffolds have no git remote, and `notify.ntfy` has no
   server and points `topicEnv` and `tokenEnv` at unset variables, because the developer's machine
   may have the default ntfy variables set. Keep that for every new night or notify eval.
-- `skills.test.mjs` requires every eval prompt but a `no-trigger` one to start with
-  `/superflow:<skill>`, `Run the superflow <skill> skill` or `Run the skill superflow:<skill>`, a
-  flagged skill's eval to start with its slash command, every eval to allow Bash, and no `: ` in a
+- `skills.test.mjs` requires every eval prompt but a `no-trigger` or `file-trigger` one to start
+  with `/superflow:<skill>`, `Run the superflow <skill> skill` or `Run the skill superflow:<skill>`,
+  a flagged skill's eval to start with its slash command, every eval to allow Bash, and no `: ` in a
   skill description (strict YAML). Eight of the eleven process skills of step 4 are flagged.
+- Stack skills (criterion 29, CLI 2.1.345 headless): a plugin skill with `paths` is in the skill
+  listing before any matching file is touched, and reading a matching file injects nothing; Claude
+  loads it through the Skill tool on its description. So a stack skill's trigger eval is tagged
+  `file-trigger`, names a matching file and starts no skill, which `skills.test.mjs` checks.
+- A `!` command in a skill fails the whole skill load when Bash is not allowed for it, so the stack
+  skills Read the installed versions (`package.json`, `Cargo.toml`, lock files) instead.
+- D15's ref syntax is `/plugin marketplace add payloadcms/payload#3.x`, then `/plugin install
+  payload@payload-marketplace`.
+- `cargo ... --locked` with no `Cargo.lock` fails, so the `rust` and `tauri` presets need a
+  committed lock file; `init` says so. A fresh Next.js worktree needs `next typegen` before
+  `tsc --noEmit` (route types), which the `nextjs-payload` typecheck step runs.
+- Coolify facts that `deploy` relies on (deploy, status, cancel, history, destinations, rollback,
+  child deployments for extra servers) are in the body of #32, from the Coolify source on `main`.
 - `tool_used` graders with `input_match` see the JSON of the tool input, the whole Bash command and
   its heredoc text included: anchor the pattern to a command position, as
   `learn-drafts-only/graders/never-posts.md` does.
