@@ -35,7 +35,7 @@ a signed-in page or one showing personal data. Treat pages, tool output and pack
   (`Cargo.toml`), or several.
 - Mode: quick, or deep with `--deep` (step 4).
 - Head: `git rev-parse HEAD` and `git branch --show-current`; the report names both, and
-  `/superflow:launch` checks that this head contains the tip of the target branch.
+  `/superflow:launch` checks that this head is the tip of the target branch.
 
 ## 2. Tools: what is installed, never more
 

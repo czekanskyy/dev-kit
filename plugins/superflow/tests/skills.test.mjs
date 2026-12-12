@@ -509,13 +509,13 @@ describe('audit (criterion 26)', () => {
 describe('launch and design (criterion 28, D27)', () => {
   const read = (name) => fs.readFileSync(path.join(SKILLS, name, 'SKILL.md'), 'utf8').replace(/\s+/g, ' ');
 
-  test('launch takes an audit as fresh only when its head contains the tip of the target branch, and never runs audit', () => {
+  test('launch takes an audit as fresh only when its head is the tip of the target branch, and never runs audit', () => {
     const launch = read('launch');
     // Squash merges leave no merge commit, so the tip, not git log --merges, is the last merge.
     assert.match(launch, /Then the tip of the target branch \(`night\.target`, else `branches\.integration`\): `git rev-parse <remote>\/<target>`/);
-    assert.match(launch, /`git merge-base --is-ancestor <target tip> <audit head>` fails: something landed after the audit\): stop the checks and ask the user to run `\/superflow:audit` first\. This skill never runs it\./);
+    assert.match(launch, /No audit report, or its head is not that tip \(something landed after the audit, or it audited another branch, whose code is not the code going live\): stop the checks and ask the user to run `\/superflow:audit` first\. This skill never runs it\./);
     assert.doesNotMatch(launch, /--merges/);
-    assert.match(read('audit'), /the report names both, and `\/superflow:launch` checks that this head contains the tip of the target branch\./);
+    assert.match(read('audit'), /the report names both, and `\/superflow:launch` checks that this head is the tip of the target branch\./);
     assert.match(read('audit'), /Prompt: `\/superflow:launch`/);
   });
 
@@ -523,7 +523,7 @@ describe('launch and design (criterion 28, D27)', () => {
     const launch = read('launch');
     assert.match(launch, /It never changes DNS records, hosting or environment settings, certificates, a production database or a deployment, never deploys, never runs a migration and never writes a file\./);
     assert.match(launch, /It never commits, tags, pushes, publishes a package or a release, or starts a workflow \(`git tag`, `git push`, `gh release create`, `gh workflow run`, `npm publish`, `cargo publish`\)\./);
-    assert.match(launch, /The verdict is "not ready" while an audit blocker is open or a blocking item failed: web 1, 2, 4, 9 and 10, desktop 1 to 4\./);
+    assert.match(launch, /The verdict is "not ready" while an audit blocker is open or a blocking item failed \(web 1, 2, 4, 9 and 10, desktop 1 to 4\), and "not checked" while a blocking item could not run \(no production URL: web 1, 2 and 4\)\. "ready" needs every blocking item ok and names the manual items still open\./);
   });
 
   test('design writes only the spec, asks before changing an accepted or in-progress one, and keeps the user\'s design lines', () => {

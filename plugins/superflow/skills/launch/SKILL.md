@@ -31,10 +31,9 @@ its `Head:` line. Then the tip of the target branch (`night.target`, else `branc
 `<target>`). The tip is the last merge: `build` and night runs squash-merge, which leaves no merge
 commit.
 
-- No audit report, or its head does not contain that tip
-  (`git merge-base --is-ancestor <target tip> <audit head>` fails: something landed after the
-  audit): stop the checks and ask the user to run `/superflow:audit` first. This skill never runs
-  it.
+- No audit report, or its head is not that tip (something landed after the audit, or it audited
+  another branch, whose code is not the code going live): stop the checks and ask the user to run
+  `/superflow:audit` first. This skill never runs it.
 - Otherwise: carry its blockers and majors over. An open blocker makes the verdict "not ready".
 
 ## 2. What is being launched
@@ -85,9 +84,10 @@ watch production.
 
 ## 6. Reply
 
-The verdict is "not ready" while an audit blocker is open or a blocking item failed: web 1, 2, 4, 9
-and 10, desktop 1 to 4. Other failed items are listed as majors. "ready" names the manual items
-still open.
+The verdict is "not ready" while an audit blocker is open or a blocking item failed (web 1, 2, 4, 9
+and 10, desktop 1 to 4), and "not checked" while a blocking item could not run (no production URL:
+web 1, 2 and 4). "ready" needs every blocking item ok and names the manual items still open. Other
+failed items are listed as majors.
 
 ```
 Launch check: <web | desktop | both>   Target: <URL>   Audit: <path, head> | missing or stale
