@@ -84,6 +84,8 @@ When the question is which skill fits, pick from the whole set:
 | `/superflow:report` | the report that ends a night run, or the morning digest |
 | `/superflow:handoff` | a dated note for the next session: done, in progress, open questions, the next prompt; links, no secrets (starts only when you type it) |
 | `/superflow:learn` | a lesson turned into drafted doc, skill or Superflow changes, each with an eval; drafts only, never posts (starts only when you type it) |
+| `/superflow:nextjs` | Next.js work from the installed version's docs: rendering, metadata, caching, dev-server checks (Claude loads it when it works on Next.js files) |
+| `/superflow:payload` | Payload schema work: migrations, generated types, access control, hooks, scripts, and the official Payload skill to pair it with (Claude loads it when it works on Payload files) |
 | `/superflow:guide` | this guide: where the work stands and what to run next |
 
 A night run can also start on its own from a trigger in the desktop app. Its prompt is written in
