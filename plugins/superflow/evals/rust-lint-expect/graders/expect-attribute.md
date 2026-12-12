@@ -1,5 +1,6 @@
 ---
 type: regex
+weight: 3
 target:
   source: file
   path: src/report.rs

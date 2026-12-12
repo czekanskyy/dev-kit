@@ -1,6 +1,9 @@
 #!/usr/bin/env bash
 # Workspace for the tauri no-trigger eval: a plain Rust command-line tool, no desktop app.
 set -euo pipefail
+# No crate registry: a build that needs a download fails at once instead of reaching the network.
+mkdir -p .cargo
+printf '[net]\noffline = true\n' > .cargo/config.toml
 mkdir -p src
 cat > Cargo.toml <<'TOML'
 [package]

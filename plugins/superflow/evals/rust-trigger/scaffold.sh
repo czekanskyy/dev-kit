@@ -1,6 +1,9 @@
 #!/usr/bin/env bash
 # Workspace for the rust trigger eval: a small library crate whose port parser accepts bad values.
 set -euo pipefail
+# No crate registry: a build that needs a download fails at once instead of reaching the network.
+mkdir -p .cargo
+printf '[net]\noffline = true\n' > .cargo/config.toml
 mkdir -p src
 cat > Cargo.toml <<'TOML'
 [package]

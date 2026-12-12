@@ -347,6 +347,8 @@ describe('eval prompts (D23)', () => {
     assert.ok(globRe('src/**/*.{ts,tsx}').test('src/a/b.tsx') && !globRe('src/**/*.{ts,tsx}').test('src/a/b.js'));
     assert.deepEqual(namedPaths('Fix the title in app/(site)/about/page.tsx, then README.md.'), ['app/(site)/about/page.tsx', 'README.md']);
     assert.deepEqual(namedPaths('Set it in next.config.ts (and src-tauri/tauri.conf.json).'), ['next.config.ts', 'src-tauri/tauri.conf.json']);
+    assert.deepEqual(namedPaths('Move it to (site)/(home) now.'), ['(site)/(home)']);
+    assert.ok(globRe('**/src-tauri/**').test('apps/desktop/src-tauri/capabilities/a.json') && globRe('**/src-tauri/**').test('src-tauri/src/lib.rs'));
     assert.deepEqual(namedPaths('See (app/about/page.tsx). Then app/(site)/page.tsx, and the Payload/CMS posts.'), ['app/about/page.tsx', 'app/(site)/page.tsx', 'Payload/CMS']);
     assert.ok(writes("mkdir -p app/about\ncat > app/about/page.tsx <<'TSX'\n", 'app/about/page.tsx'));
     assert.ok(writes('printf x >> "app/(site)/page.tsx"\n', 'app/(site)/page.tsx'));
@@ -593,13 +595,16 @@ describe('the stack skills (criterion 29)', () => {
     assert.match(text, /`#\[cfg\(test\)\] mod tests`; integration tests in `tests\/`.*doctests/);
     assert.match(text, /the failing test is committed before the code, for an assertion failure and not a compile error/);
     assert.match(text, /## \d+\. The gate .*1\. `cargo fmt --check`.*2\. `cargo clippy --all-targets -- -D warnings`.*3\. `cargo test`/);
+    // Clippy resolves dependencies too: without --locked it may rewrite the lock file the test step then trusts.
+    assert.match(text, /`cargo clippy --all-targets --locked -- -D warnings`, `cargo test --locked`/);
   });
 
   test('tauri keeps capabilities least privilege and holds the command, state, updater, bundling and test traps', { skip: !fs.existsSync(SKILL_FILE('tauri')) }, () => {
     const text = flat('tauri');
     assert.match(text, /Every file in `src-tauri\/capabilities\/` is on unless `app\.security\.capabilities`/);
     assert.match(text, /a window gets the union of the capabilities that name it/);
-    assert.match(text, /not a plugin's `\*:default` or a wildcard path/);
+    assert.match(text, /not a plugin's `\*:default` \(beyond `core:default`\) or a wildcard path/);
+    assert.match(text, /with `src-tauri\/` as its Cargo root/);
     assert.match(text, /a second `invoke_handler` call replaces the first/);
     assert.match(text, /compiles and fails at run time/);
     assert.match(text, /with no remote scripts and no `unsafe-eval`/);

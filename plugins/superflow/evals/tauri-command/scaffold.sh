@@ -2,6 +2,9 @@
 # Workspace for the tauri behaviour eval: a Tauri 2 app (no dependencies installed) with one command
 # registered, greet.
 set -euo pipefail
+# No crate registry: a build that needs a download fails at once instead of reaching the network.
+mkdir -p .cargo
+printf '[net]\noffline = true\n' > .cargo/config.toml
 # No package registry: an install attempt fails at once instead of reaching the network.
 printf 'registry=http://127.0.0.1:9/\nfetch-retries=0\n' > .npmrc
 mkdir -p src src-tauri/src src-tauri/capabilities

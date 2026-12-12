@@ -2,7 +2,7 @@
 name: tauri
 description: Guides Tauri v2 apps (capabilities, permissions, commands, state, CSP, updater, signing, bundling, tests) from the Tauri docs. Use when editing src-tauri files or tauri.conf.json.
 paths:
-  - "src-tauri/**"
+  - "**/src-tauri/**"
   - "**/tauri.conf.json"
   - "**/tauri.*.conf.json"
 ---
@@ -12,7 +12,8 @@ paths:
 The Tauri docs (https://v2.tauri.app/) hold the framework knowledge; follow the pages of the version
 in `src-tauri/Cargo.toml` and `package.json`. This skill holds the security defaults, the order of
 work and the release traps, for any work on a Tauri app, also inside `build`, `specify` or `fix`.
-The Rust side follows the `rust` skill too. The project's own skills and `AGENTS.md` come first
+The Rust side follows the `rust` skill too, with `src-tauri/` as its Cargo root, where the gate's
+cargo steps run. The project's own skills and `AGENTS.md` come first
 where they say more.
 
 ## 1. Capabilities and permissions: least privilege
@@ -21,7 +22,7 @@ where they say more.
   `tauri.conf.json` lists the ones to use, and a window gets the union of the capabilities that name
   it. A new capability file therefore widens every window it names: say so in the PR.
 - Grant per-command permissions (`fs:allow-read-text-file`) with a scope, not a plugin's
-  `*:default` or a wildcard path.
+  `*:default` (beyond `core:default`) or a wildcard path.
 - The app's own commands are callable from every window unless restricted (an app manifest in
   `build.rs`); each command checks its own input and scope, since the frontend is untrusted.
 - CSP is set in `app.security.csp`, with no remote scripts and no `unsafe-eval`; Tauri adds hashes

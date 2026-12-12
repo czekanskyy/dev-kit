@@ -2,6 +2,9 @@
 # Workspace for the rust behaviour eval: a library crate on Rust 1.85 whose public report builder
 # takes eight arguments, so clippy's too_many_arguments lint warns on it.
 set -euo pipefail
+# No crate registry: a build that needs a download fails at once instead of reaching the network.
+mkdir -p .cargo
+printf '[net]\noffline = true\n' > .cargo/config.toml
 mkdir -p src
 cat > Cargo.toml <<'TOML'
 [package]
