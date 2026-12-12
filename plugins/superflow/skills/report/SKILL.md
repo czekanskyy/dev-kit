@@ -19,8 +19,7 @@ closing a run that never reached `finished` or `stopped` (step 1.1).
 Run `node "${CLAUDE_PLUGIN_ROOT}/scripts/config.mjs"`. If it exits 1 naming a key that was removed
 in Superflow 1.0, show its message as it is and stop. If it fails otherwise or reports that
 `.claude/workflow.json` is missing, stop and tell the user: "This project has no
-`.claude/workflow.json`. Create one from `examples/workflow.example.json` in the Superflow repo
-(schema: `plugins/superflow/schema/workflow.schema.json`), then run this again." Never continue with
+`.claude/workflow.json`. Run `/superflow:init` to set it up, then run this again." Never continue with
 guessed values. If `night.rules` is not set (the defaults always supply a `night` object, so test `night.rules`, not
 the `night` key), stop and name the missing key `night.rules`. Keep `paths.queue`,
 `paths.reports`, `paths.handoff`, `night`, `notify`, `tiers` and `languages.chat` in mind and

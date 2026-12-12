@@ -28,8 +28,7 @@ Run `node "${CLAUDE_PLUGIN_ROOT}/scripts/config.mjs"`.
 - It exits 1 naming a key that was removed in Superflow 1.0: show its message as it is (it names the
   `MIGRATION.md` section) and stop.
 - It fails otherwise, or reports that `.claude/workflow.json` is missing: stop and say: "This
-  project has no `.claude/workflow.json`. Create one from `examples/workflow.example.json` in the
-  Superflow repo (schema: `plugins/superflow/schema/workflow.schema.json`), then run this again."
+  project has no `.claude/workflow.json`. Run `/superflow:init` to set it up, then run this again."
 
 Then run `node "${CLAUDE_PLUGIN_ROOT}/scripts/config.mjs" night.target`. A non-zero exit means
 neither `night.target` nor `branches.integration` is set: stop and say so, naming both keys.

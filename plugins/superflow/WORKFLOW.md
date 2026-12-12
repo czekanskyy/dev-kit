@@ -406,8 +406,8 @@ you approve.
 **Where do branch names, commit language and PR sections come from?** From `.claude/workflow.json`:
 `branches`, `commit.format`, `languages`, `pullRequest`.
 
-**A skill says the config is missing.** Create `.claude/workflow.json` from
-`examples/workflow.example.json` and run `config.mjs --validate`.
+**A skill says the config is missing.** Run `/superflow:init`: it writes `.claude/workflow.json` from
+a preset and validates it.
 
 **Several teammates?** The config, settings and plugin pin live in the repo, so everyone runs the same
 rules. Each person installs the plugin once with `--scope project` and sets their own ntfy topic.

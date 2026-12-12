@@ -98,7 +98,7 @@ function main() {
   }
   if (args.includes('--validate')) {
     if (!config.configured) {
-      console.error(`No project config at ${config.configFile}. Create it (see the Superflow setup skill).`);
+      console.error(`No project config at ${config.configFile}. Run /superflow:init to set it up.`);
       return 3;
     }
     const problems = validateProject(readJson(config.configFile));

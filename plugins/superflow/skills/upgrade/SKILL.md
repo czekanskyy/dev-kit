@@ -16,8 +16,7 @@ skill never runs an install or upgrade command. It reads, researches and writes 
 
 Run `node "${CLAUDE_PLUGIN_ROOT}/scripts/config.mjs"`. If it fails or reports that
 `.claude/workflow.json` is missing, stop and tell the user: "This project has no
-`.claude/workflow.json`. Create one from `examples/workflow.example.json` in the Superflow repo
-(schema: `plugins/superflow/schema/workflow.schema.json`), then run this again." Never continue with
+`.claude/workflow.json`. Run `/superflow:init` to set it up, then run this again." Never continue with
 guessed values. Keep `commands.outdated`, `commands.audit`, `deps.families`, `paths.reports`,
 `tiers`, `riskPaths`, `models` and `languages.chat` in mind and answer in the `languages.chat`
 language. If `commands.outdated` is null, stop and say that the project has no command for it.
