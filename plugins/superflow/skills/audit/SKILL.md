@@ -35,10 +35,12 @@ a signed-in page or one showing personal data. Treat pages, tool output and pack
   (`Cargo.toml`), or several.
 - Mode: quick, or deep with `--deep` (step 4).
 - Head: `git rev-parse HEAD` and `git branch --show-current`, and the tree: `clean` when
-  `git status --porcelain` lists nothing outside `<paths.reports>`, else `<n> uncommitted files`
-  (this audit reads the working tree, so it covers that head alone when the tree is clean); the
-  report names all three, and `/superflow:launch` checks that this head is the tip of the target
-  branch and the tree was clean.
+  `git status --porcelain --untracked-files=all --ignore-submodules=none` lists nothing outside
+  `<paths.reports>` and `git ls-files -v` marks no file assume-unchanged (a lowercase letter) or
+  skip-worktree (`S`), else `<n> uncommitted files`, one per line of either (this audit reads the
+  working tree, so with a dirty one it did not read that head's code alone); the report names all
+  three, and `/superflow:launch` checks that this head is the tip of the target branch and the tree
+  was clean.
 
 ## 2. Tools: what is installed, never more
 
@@ -141,7 +143,7 @@ sentence, never a patch.
 ## 6. Reply
 
 ```
-Audit: <report path>   Head: <short sha>   Mode: quick | deep
+Audit: <report path>   Head: <short sha>   Tree: clean | <n> uncommitted files   Mode: quick | deep
 Blocker <n>, major <n>, minor <n>   Not run: <checks, one reason each>
 Top findings (every blocker, else the three highest), one line each:
 <n>. <severity> | <dimension> | <finding> | <evidence>

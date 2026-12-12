@@ -32,9 +32,9 @@ remote: the local `<target>`). The tip is the last merge: `build` and night runs
 leaves no merge commit.
 
 - No audit report, or its head is not that tip (something landed after the audit, or it audited
-  another branch, whose code is not the code going live), or its tree was not `clean` (it read
-  uncommitted files, not the tip's): stop the checks and ask the user to run `/superflow:audit`
-  first. This skill never runs it.
+  another branch, whose code is not the code going live), or it does not say `Tree: clean` (it may
+  have read uncommitted files, not the tip's): stop the checks and ask the user to run
+  `/superflow:audit` first. This skill never runs it.
 - Otherwise: carry its blockers and majors over. An open blocker makes the verdict "not ready".
 
 From here on, read the project's files at that tip (`git show <tip>:<path>`,
@@ -76,12 +76,17 @@ read only), the repository and its config.
 2. Signing: Windows code signing and macOS notarization configured in the release workflow (the
    secrets themselves are a manual check; never print them).
 3. Updater: signed updates, the public key in the config, an HTTPS endpoint that answers.
-4. Bundles per OS built by the release workflow (`tauri-action` pinned by commit SHA) for that tip:
-   read the workflow file at the tip, then its runs of the tip
-   (`gh run list --workflow <file> --commit <tip> --json databaseId,conclusion`) and their jobs
-   (`gh run view <id> --json jobs`). ok needs a successful job for each OS the workflow builds; a
-   failed job is failed; no run of the tip, or no job for an OS, is not run (an older run built
-   other code). Never start one.
+4. Bundles per OS built by the release workflow (`tauri-action` pinned by commit SHA) from the tip's
+   code: read the workflow file at the tip, list its runs
+   (`gh run list --workflow <name.yml> -L 50 --json databaseId,headSha,status,conclusion,createdAt`)
+   and keep those whose commit has the tip's tree
+   (`gh api repos/{owner}/{repo}/commits/<headSha> --jq .commit.tree.sha` equals
+   `git rev-parse <tip>^{tree}`: a merge or a tag on the protected branch builds the same code under
+   another SHA). Judge the newest completed one by its jobs (`gh run view <id> --json jobs`): ok
+   needs a successful job for each OS the workflow builds and a workflow that publishes the bundles
+   (tauri-action with `tagName` or `releaseId`, or an upload step); a failed or timed-out job is
+   failed; no such run, or any other job state, is not run (an older run built other code). Never
+   start one.
 5. Capabilities: least privilege, CSP set (the audit's Tauri findings).
 6. Install and first start on each OS, and an update from the previous version: manual.
 
@@ -95,8 +100,8 @@ watch production.
 
 The verdict is "not ready" while an audit blocker is open or a blocking item failed (web 1, 2, 4, 9
 and 10, desktop 1 to 4), and "not checked" while a blocking item could not run (no production URL:
-web 1, 2 and 4; no release run of the tip: desktop 4). "ready" needs every blocking item ok and
-names the manual items still open. Other failed items are listed as majors.
+web 1, 2 and 4; no release run of the tip's code: desktop 4). "ready" needs every blocking item ok
+and names the manual items still open. Other failed items are listed as majors.
 
 ```
 Launch check: <web | desktop | both>   Target: <URL>   Audit: <path, head> | missing or stale
