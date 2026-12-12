@@ -128,6 +128,8 @@ const nightSession = (ctx) => ctx.night?.session === true;
 const NIGHT_BRANCH_WAY = 'the night branch changes only through node night-branch.mjs (merge and finish)';
 // Git settings that change where a push goes or what a git word runs; at night they are not set.
 const NIGHT_GIT_KEYS = /^(remote\.[^=]*\.(push|mirror)|remote\.pushdefault|push\.|alias\.|include\.|includeif\.|branch\.[^=]*\.(merge|remote|pushremote))/i;
+// The push destination keys: during a live night a day push may not override them either.
+const NIGHT_PUSH_KEYS = /^(remote\.[^=]*\.(push|mirror)|remote\.pushdefault|push\.|branch\.[^=]*\.(merge|remote|pushremote))/i;
 
 const escapeRe = (s) => String(s).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
@@ -359,6 +361,11 @@ function evalGit(cmd, ctx, state, out) {
   for (const c of globals.c) {
     if (/^core\.hookspath\b/i.test(c)) deny('git -c core.hooksPath=... refused: it disables the repository hooks. Run the command without overriding hooks.');
     if (nightSession(ctx) && NIGHT_GIT_KEYS.test(c)) deny(`git -c ${c.split('=')[0]} refused in a night run: it can send a push or a git command past the night rules. Run the command without it.`);
+    // While a night is live, a day push with a destination override may reach the night branch.
+    else if (sub === 'push' && ctx.night?.branch && NIGHT_PUSH_KEYS.test(c)) deny(`git -c ${c.split('=')[0]} on a push refused while a night run is live: it can send the push to the live night branch "${ctx.night.branch}". Push with an explicit refspec instead.`);
+  }
+  if (sub === 'push' && ctx.night?.branch && !nightSession(ctx) && Object.keys(cmd.envAssignments ?? {}).some((k) => /^GIT_CONFIG/i.test(k))) {
+    deny(`git push with GIT_CONFIG_* in its environment refused while a night run is live: it can send the push to the live night branch "${ctx.night.branch}".`);
   }
   // GIT_CONFIG_*, HOME and XDG_CONFIG_HOME choose which config files git reads.
   if (nightSession(ctx) && Object.keys(cmd.envAssignments ?? {}).some((k) => /^(GIT_CONFIG|HOME$|XDG_CONFIG_HOME$)/i.test(k))) {
@@ -508,6 +515,7 @@ function evalGit(cmd, ctx, state, out) {
     }
     case 'update-ref': {
       if (onProtected) deny(protMsg('update-ref'));
+      if (nightSession(ctx) && args.includes('--stdin')) deny('git update-ref --stdin refused in a night run: the guard cannot read which refs it changes.');
       const o = parseOpts(args, { short: 'm', long: ['create-reflog'] });
       for (const r of o.pos) {
         if (/^refs\/heads\//.test(r) && (isProt(r) || isInteg(r))) deny(`git update-ref on "${r}" refused: it is a protected or integration branch.`);
@@ -1750,7 +1758,7 @@ function nightTargets(cmd, cwd) {
 
 /**
  * True when a find command line deletes, or runs a command that writes, under its start paths. A copy
- * run by find only reads them; its destination is checked on the copy itself.
+ * run by find -exec only reads them; its destination is checked on the copy itself.
  */
 function nightFindWrites(argv) {
   if (argv.includes('-delete')) return true;
@@ -1758,7 +1766,8 @@ function nightFindWrites(argv) {
     if (!['-exec', '-execdir', '-ok', '-okdir'].includes(a)) return false;
     const inner = argv.slice(i + 1);
     const b = baseName(inner[0] ?? '');
-    return writesFiles(inner) && !(NIGHT_COPIERS.has(b) && b !== 'ln');
+    // -execdir and -okdir run in each found file's directory, so a copy's destination is read there.
+    return writesFiles(inner) && (a === '-execdir' || a === '-okdir' || !(NIGHT_COPIERS.has(b) && b !== 'ln'));
   });
 }
 

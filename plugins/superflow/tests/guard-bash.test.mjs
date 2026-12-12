@@ -369,6 +369,8 @@ const MERGE = 'gh pr merge 12 --squash --match-head-commit abc123';
 describe('night rules (criterion 22, safety)', () => {
   fs.mkdirSync(path.join(root, 'queue'), { recursive: true });
   fs.writeFileSync(path.join(root, 'queue', 'night.md'), '# Night queue\n');
+  fs.mkdirSync(path.join(root, 'src'), { recursive: true });
+  fs.writeFileSync(path.join(root, 'src', 'a.ts'), 'export {};\n');
   const NIGHT = { session: true, branch: 'night/2026-12-11', target: 'release/1.0' };
   const DAY = { session: false, branch: 'night/2026-12-11', target: 'release/1.0' };
   const ROWS = [
@@ -411,7 +413,12 @@ describe('night rules (criterion 22, safety)', () => {
     ['night: gh alias set', 'gh alias set pm "pr merge"', { night: NIGHT }, 'deny'],
     ['night: reading git config stays allowed', 'git config --get remote.origin.push', { night: NIGHT }, 'allow'],
     ['day: git config of an alias stays as in 0.5', 'git config alias.st status', { night: DAY }, 'allow'],
-    ['day: git -c remote.origin.push stays as in 0.5 (an unresolved push asks)', 'git -c remote.origin.push=HEAD:refs/heads/e1/a push origin', { night: DAY }, 'ask'],
+    ['day: git -c remote.origin.push while a night is live', 'git -c remote.origin.push=HEAD:refs/heads/night/2026-12-11 push origin', { night: DAY }, 'deny'],
+    ['day: GIT_CONFIG_* on a push while a night is live', 'GIT_CONFIG_COUNT=1 git push origin', { night: DAY }, 'deny'],
+    ['day: git -c on another command while a night is live stays as in 0.5', 'git -c push.default=current status', { night: DAY }, 'allow'],
+    ['night: git update-ref --stdin', 'git update-ref --stdin < refs.txt', { night: NIGHT }, 'deny'],
+    ['day: git update-ref --stdin stays as in 0.5', 'git update-ref --stdin < refs.txt', { night: DAY }, 'allow'],
+    ['night: find -execdir cp writes next to each found file', 'find queue -name draft.md -execdir cp {} night.md \;', { night: NIGHT }, 'deny'],
     ['night: git update-ref of the night branch', 'git update-ref refs/heads/night/2026-12-11 HEAD', { night: NIGHT }, 'deny'],
     ['night: night-lock.mjs release', 'node plugins/superflow/scripts/night-lock.mjs release', { night: NIGHT }, 'deny'],
     ['night: night-lock.mjs status stays allowed', 'node plugins/superflow/scripts/night-lock.mjs status', { night: NIGHT }, 'allow'],
@@ -500,6 +507,8 @@ describe('night rules (criterion 22, safety)', () => {
     ['night: git switch -c from a start point in the main checkout', 'git switch -c e1/new origin/dev', { night: NIGHT }, 'deny'],
     ['night: git merge after a cd inside a subshell', "bash -c 'cd ../night-worktree && git merge e1/a'", { night: NIGHT }, 'deny'],
     ['night: git commit after a cd inside a subshell', "bash -c 'cd src && git commit -m x'", { night: NIGHT }, 'deny'],
+    ['night: git -C with an absolute path after a cd inside a subshell stays allowed', `bash -c 'cd src && git -C ${root.split(path.sep).join('/')} commit -m x'`, { night: NIGHT }, 'allow'],
+    ['night: git checkout of a file in the main checkout stays allowed', 'git checkout src/a.ts', { night: NIGHT }, 'allow'],
     ['night: git status after a cd inside a subshell stays allowed', "bash -c 'cd src && git status'", { night: NIGHT }, 'allow'],
     ['night: cp --parents into a parent directory', "bash -c 'cd plugins && cp --parents queue/night-state.json ../'", { night: NIGHT }, 'deny'],
     ['night: cp --parents elsewhere stays allowed', 'cp --parents src/a.ts build/', { night: NIGHT }, 'allow'],
