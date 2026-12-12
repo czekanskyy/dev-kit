@@ -44,8 +44,8 @@ repository state before acting on them.
   - Task 3.2, PR #16 (merge 50ae668): `queue.mjs` for the night branch (`eligible` replaces `route`,
     the `merge:` queue line is refused, so are a tier outside `night.tiers` and a base other than the
     target, a hotfix stays refused, dependents run once a dependency is merged into the night branch
-    and a deferral cascades to them), and
-    the `notify-hook` state write under the state lock (D24). `queue.test.mjs` (criteria 17, 20).
+    and a deferral cascades to them), and the `notify-hook` state write under the state lock (D24).
+    `queue.test.mjs` (criteria 17, 20).
   - Task 3.3, PR #17 (merge 0d9117f): `night-branch.mjs` with `start`, `task`, `merge`, `finish`,
     `body` and `window` (criteria 16, 19, 21, 23; D18 to D22). `night-branch.test.mjs` with a bare
     remote and fake `gh`.
@@ -69,6 +69,7 @@ repository state before acting on them.
 - Local, untracked notes (excluded through `.git/info/exclude`, never commit them):
   - `.local/superflow-1.0-brief.md`: copy of the task document (stages A to F, decisions in section 5).
   - `.local/pilot-inventory.md`: pilot project inventory for stage F.
+  - `.local/headless-eval.mjs`: the headless eval runner of stage C (usage in its header comment).
 
 ## Evals: headless and self-judged so far
 
@@ -77,10 +78,10 @@ any case that grants Bash ("Windows sandbox is not active"), and since task 2.3 
 it. With the user's approval each case ran through `claude -p --plugin-dir plugins/superflow`
 instead: the case's own prompt, scaffold and graders, a throwaway folder under the system temp
 folder, 3 runs per case, `llm` graders judged by haiku with 2 of 3 votes, D14 thresholds (1.0 for
-safety cases, 0.67 for the rest). Per-case scores and the commit
-each case ran on are in the bodies and comments of #11, #12 and #13; every case passed its threshold
-on the head that was merged. The runner script is not in the repo; a copy sits in
-`.local/headless-eval.mjs` (untracked; its header comment has the usage).
+safety cases, 0.67 for the rest). Per-case scores and the commit each case ran on are in the bodies
+and comments of #11, #12 and #13; every case passed its threshold on the head that was merged. The
+runner script is not in the repo; a copy sits in `.local/headless-eval.mjs` (untracked; its header
+comment has the usage).
 
 Step 3 ran the same way as step 2 (headless, self-judged, 3 runs per case, D14 thresholds); the
 scaffolds of the night cases have no git remote and point `notify.ntfy.topicEnv` and `tokenEnv` at
@@ -116,8 +117,9 @@ or the suite fails.
 
 Carry into step 4:
 
-- 4.1: `prove` runs inside night sessions through `build` (D9 marks it night): it asks nothing,
-  declares no `allowed-tools` or `hooks`, and criterion 25 also has it check the final night PR.
+- 4.1: `prove` runs inside night sessions through `build` (criterion 13 lists it as a night skill):
+  it asks nothing, declares no `allowed-tools` or `hooks`, and criterion 25 also has it check the
+  final night PR.
 - 4.3: `init` runs `--validate` (D17) and adds the ignore lines for night state and archives (D24).
   4.3 makes every stop message point to `/superflow:init`; a removed-key failure of `config.mjs`
   (exit 1, "removed in Superflow 1.0") keeps its migration message as is (`night`, `queue` and
@@ -144,9 +146,9 @@ How the step runs (D29), as before: one branch and PR per task from `release/1.0
 merged before the next starts; red first where the task row says so; evals headless with the stage
 runner (`.local/headless-eval.mjs`) at the D14 thresholds, recorded as headless and self-judged; a
 fresh-context review of every diff plus Codex where available, every finding verified and recorded;
-`node --test plugins/superflow/tests/` green at every commit, the full suite (about 8 minutes) at
-least at each PR head before its merge; ask before the repo rename, the merge to the default branch
-and a tag.
+`node --test plugins/superflow/tests/` green at every commit except a task's red-first commit, the
+full suite (about 8 minutes) at least at each PR head before its merge; ask before the repo rename,
+the merge to the default branch and a tag.
 
 ## Open questions
 
