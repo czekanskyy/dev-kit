@@ -49,7 +49,8 @@ Each question is one `AskUserQuestion` call with one question:
 - never two questions in one call, never a batch.
 
 Without `AskUserQuestion` (a headless run), write that one question and its options as text, the
-recommended one first and labelled the same way, and end the turn: the answer comes as the next message.
+recommended one first and labelled the same way, with no second ask beside it, and end the turn: the
+answer comes as the next message.
 
 After each answer: restate it in one line, settle what it implies (record each implication as an
 assumption the user can correct), and pick the next question from the tree. A vague answer ("fast",
