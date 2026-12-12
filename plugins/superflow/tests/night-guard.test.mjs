@@ -10,6 +10,7 @@ import { fileHookVerdict } from '../hooks/guard-files.mjs';
 import { NIGHT_DENY_PREFIX, emitPreToolUse, nightVerdict } from '../scripts/lib/hook.mjs';
 import {
   EXPIRY_GRACE_MS,
+  MarkerLockError,
   buildMarker,
   isNightSession,
   markerPath,
@@ -546,6 +547,12 @@ describe('night files (criterion 22)', () => {
     const w = nightFiles(wt, { ...config, repoRoot: wt }) ?? {};
     assert.deepEqual(w.queues, [path.join(wt, 'queue', 'night.md'), path.join(root, 'queue', 'night.md')]);
   });
+  test('paths.queue moves the queue and the state with it', () => {
+    const { root, config } = setup();
+    const f = nightFiles(root, { ...config, paths: { ...config.paths, queue: 'plans/night-queue.md' } });
+    assert.deepEqual(f.queues, [path.join(root, 'plans', 'night-queue.md')]);
+    assert.deepEqual(f.states, [path.join(root, 'plans', STATE_FILE), path.join(root, 'plans', 'night-state.lock')]);
+  });
 });
 
 describe('night rules through the hook input (criterion 22, safety)', () => {
@@ -560,8 +567,13 @@ describe('night rules through the hook input (criterion 22, safety)', () => {
   };
   test('a registered session may not gh pr merge, release the marker or write the queue, state or marker', () => {
     const { root, config } = liveNight(['s1']);
+    const merge = runHook(bashInput(root, 'gh pr merge 7 --squash --match-head-commit abc1234', 's1'), { config, exec: mockExec(), branch: 'feature/x', tmpDir: FAKE_TMP, env: {}, now: NOW });
+    assert.match(merge?.reason ?? '', /night-branch\.mjs merge/);
     for (const cmd of [
       'gh pr merge 7 --squash --match-head-commit abc1234',
+      'rm .git/superflow/*',
+      'mv queue queue.old',
+      'rm queue/night-state.{json,lock}',
       'node plugins/superflow/scripts/night-lock.mjs release',
       'echo x > queue/night.md',
       'rm queue/night-state.json',
@@ -579,6 +591,11 @@ describe('night rules through the hook input (criterion 22, safety)', () => {
     assert.equal(verdict(root, config, 'git push origin feature/x', 's2'), 'allow');
     assert.equal(verdict(root, config, 'node plugins/superflow/scripts/night-lock.mjs release', 's2'), 'allow');
     assert.equal(verdict(root, config, 'echo x > queue/night.md', 's2'), 'allow');
+  });
+  test('the marker target is the target: a push to it is refused at night, also when it is not the integration branch', () => {
+    const { root, config } = liveNight(['s1'], { branch: 'night/2026-01-10', target: 'release/2' });
+    assert.equal(verdict(root, config, 'git push origin HEAD:release/2', 's1'), 'deny');
+    assert.equal(verdict(root, config, 'git push origin HEAD:release/2', 's2'), 'allow');
   });
   test('a worktree session of the run (.agent-scope) gets the night rules too', () => {
     const { root, config } = liveNight([]);
@@ -625,6 +642,27 @@ describe('an internal guard error denies at night and allows in the day (D12)', 
     const opts = { register: boom, run: boom, now: NOW };
     assert.equal(hookVerdict(bashInput(root, 'ls', 's1'), opts)?.decision, 'deny');
     assert.equal(hookVerdict(bashInput(root, 'ls', 's2'), opts), null);
+  });
+  test('hookVerdict: a busy marker lock refuses the claim', () => {
+    const { root } = setup();
+    const opts = {
+      register: () => {
+        throw new MarkerLockError('busy');
+      },
+      run: () => null,
+      now: NOW,
+    };
+    const v = hookVerdict(bashInput(root, 'node /p/night-lock.mjs claim --run run-1', 's1'), opts);
+    assert.equal(v?.decision, 'deny');
+    assert.match(v.reason, /marker lock busy/);
+  });
+  test('evaluateFileTool: a failing night file check denies for a night session and keeps the day verdict', () => {
+    const { root, file, config } = setup();
+    writeMarker(file, validMarker(['s1']));
+    const bad = { ...config, paths: { ...config.paths, queue: 42 } };
+    const v = (sid) => evaluateFileTool({ tool_name: 'Edit', tool_input: { file_path: 'src/a.ts' }, cwd: root, session_id: sid }, { config: bad, exec: mockExec(), env: {}, now: NOW });
+    assert.equal(v('s1')?.decision, 'deny');
+    assert.equal(v('s2'), null);
   });
   test('fileHookVerdict: the same for the file guard', () => {
     const { root, file } = setup();

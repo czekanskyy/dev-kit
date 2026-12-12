@@ -312,6 +312,49 @@ export function samePath(a, b) {
   return false;
 }
 
+/** True when inner is outer or lies under it; both are compared as samePath compares them. */
+export function pathWithin(inner, outer) {
+  const ci = canonicalPath(inner);
+  const co = canonicalPath(outer);
+  return ci === co || ci.startsWith(co.endsWith('/') ? co : `${co}/`);
+}
+
+/** A shell glob (`*`, `?` and `[...]` inside one path component) as a regex over normalized paths. */
+function globRegex(glob) {
+  const g = normalizePath(glob);
+  let re = '';
+  for (let i = 0; i < g.length; i++) {
+    const c = g[i];
+    if (c === '*') re += '[^/]*';
+    else if (c === '?') re += '[^/]';
+    else if (c === '[' && g.indexOf(']', i + 2) !== -1) {
+      const end = g.indexOf(']', i + 2);
+      let cls = g.slice(i + 1, end);
+      if (cls[0] === '!' || cls[0] === '^') cls = `^${cls.slice(1)}`;
+      re += `[${cls.replace(/[\\\]]/g, '\\$&')}]`;
+      i = end;
+    } else re += c.replace(/[.+^${}()|[\]\\]/g, '\\$&');
+  }
+  return new RegExp(`^${re}$`, process.platform === 'win32' || process.platform === 'darwin' ? 'i' : '');
+}
+
+/**
+ * True when the absolute shell glob names file, or with tree one of the directories file lies in
+ * (`rm -r q*` removes queue/night.md). Matched lexically and against the canonical path.
+ */
+export function globNamesPath(glob, file, { tree = false } = {}) {
+  const re = globRegex(glob);
+  for (const form of new Set([normalizePath(path.resolve(file)), canonicalPath(file)])) {
+    for (let f = form; ; ) {
+      if (re.test(f)) return true;
+      const up = path.posix.dirname(f);
+      if (!tree || up === f) break;
+      f = up;
+    }
+  }
+  return false;
+}
+
 /** The night state next to the queue (queue.mjs STATE_FILE) and the lock queue.mjs takes for it. */
 export const NIGHT_STATE_FILES = ['night-state.json', 'night-state.lock'];
 
@@ -320,7 +363,7 @@ export const NIGHT_STATE_FILES = ['night-state.json', 'night-state.lock'];
  * and in the main checkout), the night state and its lock next to each, and the marker.
  */
 export function nightFiles(cwd, config = {}) {
-  const queueRel = config.paths?.queue || 'queue/night.md';
+  const queueRel = config.paths?.queue ?? 'queue/night.md';
   const roots = new Set();
   const here = config.repoRoot ?? findRepoRoot(path.resolve(cwd || process.cwd()));
   if (here) roots.add(path.resolve(here));

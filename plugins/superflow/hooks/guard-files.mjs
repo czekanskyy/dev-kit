@@ -16,7 +16,7 @@ import {
   toAbsolute,
 } from '../scripts/lib/config.mjs';
 import { combineVerdicts, emitPreToolUse, isMain, nightErrorVerdict, readHookInput } from '../scripts/lib/hook.mjs';
-import { isNightSession, nightFiles, samePath } from '../scripts/lib/night.mjs';
+import { globNamesPath, isNightSession, nightFiles, pathWithin, samePath } from '../scripts/lib/night.mjs';
 
 const READ_TOOLS = new Set(['Read', 'Grep', 'Glob']);
 const EDIT_TOOLS = new Set(['Edit', 'Write', 'MultiEdit', 'NotebookEdit']);
@@ -108,13 +108,21 @@ export function namesOwnAgentScope(arg, cwd, scopeRoot) {
 export const SCOPE_DENY_REASON =
   'Night mode: .agent-scope ties this worktree to the night run and is not edited, deleted or overwritten by a run. Leave it as it is and note the task in the run report.';
 
-/** Which night file abs is ('the night marker', 'the night queue', 'the night state'), or null. */
-export function nightFileKind(abs, files) {
-  if (files.marker && samePath(abs, files.marker)) return 'the night marker';
-  if (files.queues.some((q) => samePath(abs, q))) return 'the night queue';
-  if (files.states.some((s) => samePath(abs, s))) return 'the night state';
+/**
+ * Which night file abs names ('the night marker', 'the night queue', 'the night state'), or null.
+ * tree: abs also names what lies under it (a removed or moved directory). glob: abs is a shell glob.
+ */
+export function nightFileKind(abs, files, { tree = false, glob = false } = {}) {
+  const hit = (f) => Boolean(f) && (glob ? globNamesPath(abs, f, { tree }) : samePath(abs, f) || (tree && pathWithin(f, abs)));
+  if (hit(files.marker)) return 'the night marker';
+  if (files.queues.some(hit)) return 'the night queue';
+  if (files.states.some(hit)) return 'the night state';
   return null;
 }
+
+/** Why a night run leaves its files alone; used by both guards. */
+export const NIGHT_FILES_WAY =
+  'a night run never writes it by hand: queue.mjs and night-branch.mjs keep the night state and the marker, and the queue changes only in the day';
 
 /** Night mode: a night session may not write the queue, the night state or the marker. Returns a deny verdict or null. */
 function nightWriteDeny(input, abs, target, { config, root, now }) {
@@ -124,7 +132,7 @@ function nightWriteDeny(input, abs, target, { config, root, now }) {
   if (!isNightSession(input, nightOpts)) return null;
   return {
     decision: 'deny',
-    reason: `Night mode: "${target}" is ${kind}, which a run never writes by hand (queue.mjs and night-branch.mjs write it). Defer the task and note it in the run report.`,
+    reason: `Night mode: "${target}" is ${kind}; ${NIGHT_FILES_WAY}. Defer the task and note it in the run report.`,
   };
 }
 
@@ -194,10 +202,15 @@ export function evaluateFileTool(input, opts = {}) {
     const remote = br.remote || 'origin';
     const refs = [br.integration, ...(br.protected ?? [])].filter(Boolean).map((b) => `${remote}/${b}`);
     const rel = relativeTo(abs, root);
+    // The lookups stay inside the 30 s hook timeout, which blocks the call (onFailure "block"). A ref
+    // left unchecked gives no verdict, as a timed-out 0.5 hook did.
+    const deadline = Date.now() + 20000;
     for (const ref of refs) {
+      const left = deadline - Date.now();
+      if (left <= 0) break;
       let exists = false;
       try {
-        exec('git', ['cat-file', '-e', `${ref}:${rel}`], { cwd: root, timeout: 10000 });
+        exec('git', ['cat-file', '-e', `${ref}:${rel}`], { cwd: root, timeout: Math.min(10000, left) });
         exists = true;
       } catch {
         exists = false;
@@ -219,8 +232,10 @@ export function evaluateFileTool(input, opts = {}) {
   try {
     const night = nightWriteDeny(input, abs, target, { config, root, now: opts.now });
     if (night) out.push(night);
-  } catch {
-    // A failing night helper must not discard the other verdicts.
+  } catch (err) {
+    // A failing night helper must not discard the other verdicts; for a night session it denies (D12).
+    const v = nightErrorVerdict(input, err, { now: opts.now });
+    if (v) out.push(v);
   }
 
   const pluginRoot = opts.pluginRoot ?? env.CLAUDE_PLUGIN_ROOT;
