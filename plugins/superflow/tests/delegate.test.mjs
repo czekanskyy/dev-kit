@@ -529,7 +529,7 @@ describe('Grok (a temporary detached worktree, read-only flags, the tree checked
     assert.match(prompt, /at docs\/plan\.md\b/);
   });
 
-  test('the Grok worktree is checked out with no attribute of the tree, so a smudge filter of the config runs nothing', () => {
+  test('a smudge filter of the config that an attribute of the tree points at runs nothing in the Grok checkout', () => {
     const dir = repo();
     write(dir, '.gitattributes', '*.js filter=x\n');
     git(dir, 'add', '.');
