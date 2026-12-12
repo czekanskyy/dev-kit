@@ -25,11 +25,11 @@ This skill reviews only. It never edits, commits or pushes code.
 - Then a review worktree of its own at that SHA, for the diff, the risk and every pass, so nothing
   committed or edited elsewhere meanwhile reaches them: for a PR, `git fetch <remote> pull/<n>/head`
   first (git still lacks the SHA: the PR moved, start again); then `git worktree add --detach <path>
-  <SHA>` under `worktree.root`, with `.agent-scope` there holding `review: <SHA>` (untracked; add
-  `/.agent-scope` to `git rev-parse --git-path info/exclude` when that file lacks it, so no pass
-  counts it). `<base>` is the SHA of `<remote>/<baseRefName>` for a PR, else of
-  `<remote>/<integration>`, read once with `git rev-parse` after `git fetch <remote> <base branch>`
-  and used in every pass.
+  <SHA>` under `worktree.root` (`.claude/worktrees` when it is unset, as a night run does), with
+  `.agent-scope` there holding `review: <SHA>` (untracked; add `/.agent-scope` to `git rev-parse
+  --git-path info/exclude` when that file lacks it, so no pass counts it). `<base>` is the SHA of
+  `<remote>/<baseRefName>` for a PR, else of `<remote>/<integration>`, read once with `git
+  rev-parse` after `git fetch <remote> <base branch>` and used in every pass.
 - The diff, of that SHA and never of the moving PR (`gh pr diff` can show a later push):
   `git diff <base>...<SHA>`.
 - Evidence: the PR body (for a branch, the description `build` hands over or the user points to,
@@ -62,10 +62,10 @@ bug fix whose recorded gap the user approved.
 ## 3. Security pass (risk paths)
 
 When `touchesRisk` is true and `review.securityReviewOnRisk` is on, run a focused security review of
-the risk-path hunks of the step 1 diff (all of it when step 1 took `touchesRisk` as true without a
-classification): either invoke the built-in `/security-review` in the worktree of step 1, or spawn a
-second `superflow:reviewer` whose brief limits it to security (auth and access control, input
-validation, injection, secrets and env exposure, data-losing migrations, unsafe redirects).
+the risk-path hunks of the step 1 diff (all of it when step 1 took `touchesRisk` as true): either
+invoke the built-in `/security-review` in the worktree of step 1, or spawn a second
+`superflow:reviewer` whose brief limits it to security (auth and access control, input validation,
+injection, secrets and env exposure, data-losing migrations, unsafe redirects).
 
 ## 4. Codex review (second model family)
 
@@ -81,10 +81,9 @@ or the tier is T3 (`review.codex.T3`).
   take no model or effort.
 - Exit 3 (`CODEX_UNAVAILABLE`: not installed, not logged in, or out of limits): continue with Claude
   only and record "single-family review" for the PR comment and the report. Exit 1: report the error
-  and continue single-family. Exit 3 saying `disabled in workflow.json` while the config of step 0
-  enables Codex: when the step 1 diff changes `review.codex` in `.claude/workflow.json`, the head
-  under review turned Codex off, a blocker finding (CHANGES); else (only an uncommitted config
-  enables it) single-family, and say why.
+  and continue single-family. Whether this step applies is decided by the config of step 0 alone:
+  the script does not read `review.codex.enabled`, so neither the head under review nor a config
+  missing from the worktree can turn it off.
 
 ## 5. Merge findings
 
@@ -120,7 +119,8 @@ line for its current head says APPROVE, so a new commit needs a new review comme
 Then, for a PR or a branch, and whenever a moved PR starts the review again, remove the worktree of
 step 1 from the main checkout (the first `worktree` line of `git worktree list --porcelain`) with
 `git worktree remove --force <path>` when `git -C <path> status --porcelain --ignored` lists only
-`.agent-scope`; else leave it and name it in the report.
+`.agent-scope` (the guard asks first when `worktree.root` is unset); else, or when the removal is
+refused, leave it and name it in the report.
 
 ## 7. Report
 

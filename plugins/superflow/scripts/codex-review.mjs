@@ -6,7 +6,9 @@
 // The Codex plugin's /codex:review commands cannot be invoked by the model and take no model or
 // effort, so this calls the plugin's companion script `task` subcommand directly, WITHOUT --write
 // (read-only). Model and effort default to review.codex.T2risk / review.codex.T3 in the project
-// config. Exit codes: 0 review printed, 3 Codex unavailable (caller continues single-family), 1 error.
+// config. Whether to run it at all is the caller's call (review step 4 reads review.codex.enabled in
+// its own config), so a reviewed head's config cannot turn it off.
+// Exit codes: 0 review printed, 3 Codex unavailable (caller continues single-family), 1 error.
 import { execFileSync, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -39,7 +41,6 @@ const tier = arg('tier', 'T2');
 const config = loadConfig(process.cwd());
 const root = config.repoRoot;
 const codex = config.review?.codex ?? {};
-if (codex.enabled === false) unavailable('disabled in workflow.json (review.codex.enabled)');
 const choice = (tier === 'T3' ? codex.T3 : codex.T2risk) ?? {};
 const model = arg('model', choice.model);
 const effort = arg('effort', choice.effort ?? 'high');

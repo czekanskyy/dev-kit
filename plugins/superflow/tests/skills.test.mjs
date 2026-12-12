@@ -526,7 +526,7 @@ describe('night skills on one night branch (criteria 18, 19, 23)', () => {
     assert.ok(collect.indexOf('Head first:') >= 0 && collect.indexOf('Head first:') < collect.indexOf('Then a review worktree of its own at that SHA'), 'review reads the diff before the head');
     // The diff and the risk come from that SHA, so a push and a push back between the two head reads
     // cannot put another diff under the line.
-    assert.match(collect, /Then a review worktree of its own at that SHA, for the diff, the risk and every pass, so nothing committed or edited elsewhere meanwhile reaches them: for a PR, `git fetch <remote> pull\/<n>\/head` first \(git still lacks the SHA: the PR moved, start again\); then `git worktree add --detach <path> <SHA>` under `worktree\.root`, with `\.agent-scope` there holding `review: <SHA>` \(untracked;/);
+    assert.match(collect, /Then a review worktree of its own at that SHA, for the diff, the risk and every pass, so nothing committed or edited elsewhere meanwhile reaches them: for a PR, `git fetch <remote> pull\/<n>\/head` first \(git still lacks the SHA: the PR moved, start again\); then `git worktree add --detach <path> <SHA>` under `worktree\.root` \(`\.claude\/worktrees` when it is unset, as a night run does\), with `\.agent-scope` there holding `review: <SHA>` \(untracked;/);
     // The guard lets a worktree go unattended only with .agent-scope and nothing else untracked.
     assert.match(review, /remove the worktree of step 1 from the main checkout \(the first `worktree` line of `git worktree list --porcelain`\) with `git worktree remove --force <path>` when `git -C <path> status --porcelain --ignored` lists only `\.agent-scope`; else leave it and name it in the report/);
     assert.match(collect, /The diff, of that SHA and never of the moving PR \(`gh pr diff` can show a later push\): `git diff <base>\.\.\.<SHA>`/);
@@ -536,8 +536,12 @@ describe('night skills on one night branch (criteria 18, 19, 23)', () => {
     assert.doesNotMatch(collect, /risk\.mjs" --pr/);
     assert.match(collect, /A worktree without `\.claude\/workflow\.json` \(the config is not committed\) would classify with the defaults, and a diff that touches that file with the rules of the head under review: take `touchesRisk` as true in either case, say so, and give step 3 the whole diff/);
     assert.match(collect, /with `\.agent-scope` there holding `review: <SHA>` \(untracked; add `\/\.agent-scope` to `git rev-parse --git-path info\/exclude` when that file lacks it, so no pass counts it\)/);
-    assert.match(review, /run a focused security review of the risk-path hunks of the step 1 diff \(all of it when step 1 took `touchesRisk` as true without a classification\)/);
-    assert.match(review, /Exit 3 saying `disabled in workflow\.json` while the config of step 0 enables Codex: when the step 1 diff changes `review\.codex` in `\.claude\/workflow\.json`, the head under review turned Codex off, a blocker finding \(CHANGES\); else \(only an uncommitted config enables it\) single-family, and say why/);
+    assert.match(review, /run a focused security review of the risk-path hunks of the step 1 diff \(all of it when step 1 took `touchesRisk` as true\)/);
+    assert.match(review, /For a branch without a PR, post nothing; the clean-up below still applies/);
+    assert.match(review, /Then, for a PR or a branch, and whenever a moved PR starts the review again, remove the worktree of step 1/);
+    assert.match(review, /under `worktree\.root` \(`\.claude\/worktrees` when it is unset, as a night run does\)/);
+    assert.match(review, /Whether this step applies is decided by the config of step 0 alone: the script does not read `review\.codex\.enabled`, so neither the head under review nor a config missing from the worktree can turn it off/);
+    assert.doesNotMatch(fs.readFileSync(path.join(PLUGIN, 'scripts', 'codex-review.mjs'), 'utf8'), /codex\.enabled === false/, 'the reviewed head cannot turn Codex off');
     assert.match(review, /The brief names the worktree of step 1 by its absolute path as the root of every read and of every check of a finding, with absolute paths, never the main checkout/);
     assert.match(review, /`node "\$\{CLAUDE_PLUGIN_ROOT\}\/scripts\/codex-review\.mjs" --tier <T2\|T3> --base <base> --effort <effort> \[--model <model>\] \[--spec <spec path>\]`, with the effort and model of `review\.codex\.T2risk` \/ `review\.codex\.T3` in the config of step 0 \(`high` when it names no effort\), since that worktree may lack an uncommitted config/);
     assert.match(review, /That SHA is the head this review is for, in every pass and in the hidden line of step 6/);
