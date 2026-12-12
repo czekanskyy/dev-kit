@@ -324,7 +324,7 @@ describe('night skills on one night branch (criteria 18, 19, 23)', () => {
     assert.match(night, /run the routed skill's return checks \(commits, test first\) on its own commits/);
     // A deferral removes the implementer worktrees whose work came over; the report names what is left.
     const report = read('report').replace(/\s+/g, ' ');
-    assert.match(report, /Leftovers: `git worktree list`\. The run's leftovers are the linked worktrees whose `\.agent-scope` reads `run: <runId>`/);
+    assert.match(report, /Leftovers: `git worktree list`\. The run's leftovers are the linked worktrees whose `\.agent-scope` holds a `run:` line/);
     assert.match(report, /give its worktree, its local branch and its remote branch/);
     assert.match(report, /`git push <remote> --delete <branch>` also closes its PR/);
     // The check comes before the set, so the reason can name the branch that holds the only copy.
