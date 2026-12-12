@@ -4,6 +4,7 @@ import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { loadConfig } from '../scripts/lib/config.mjs';
 
 /**
@@ -102,4 +103,45 @@ export function write(root, rel, text) {
   const p = path.join(root, rel);
   fs.mkdirSync(path.dirname(p), { recursive: true });
   fs.writeFileSync(p, text);
+}
+
+/**
+ * Why a one-line YAML value would not parse, or null. Plain values may not hold `: ` or ` #` and may
+ * not start with an indicator; quoted values close their quote at the end; a flow list closes too.
+ */
+export function yamlProblem(value, key = '') {
+  if (value === '') return null;
+  if (['description', 'argument-hint'].includes(key) && value.startsWith('[')) return 'a list where a string belongs (quote it)';
+  if (value.startsWith('"')) return /^"(?:[^"\\]|\\.)*"$/.test(value) ? null : 'unclosed double quote';
+  if (value.startsWith("'")) return /^'(?:[^']|'')*'$/.test(value) ? null : 'unclosed single quote';
+  if (value.startsWith('[')) return /^\[[^[\]{}]*\]$/.test(value) ? null : 'text after a flow list';
+  if (/^[-?:,\]{}#&*!|>%@`]/.test(value)) return 'starts with a YAML indicator';
+  if (/: |:$/.test(value)) return 'plain value holds ": " (quote it, or reword)';
+  if (/ #/.test(value)) return 'plain value holds " #" (quote it)';
+  return null;
+}
+
+/** A one-line YAML value without its quotes. */
+export function unquote(value) {
+  if (/^".*"$/.test(value)) return JSON.parse(value);
+  if (/^'.*'$/.test(value)) return value.slice(1, -1).replace(/''/g, "'");
+  return value;
+}
+
+/**
+ * A deny-list name as a pattern: case-insensitive, any separator or none between its parts, and no
+ * word boundary, so a plural, a suffix or camelCase still matches.
+ */
+export function denyPattern(name) {
+  const parts = name.trim().split(/[\s._-]+/).map((p) => p.replace(/[.*+?^$|()[\]{}\\]/g, (c) => '\\' + c));
+  return new RegExp(parts.join('[\\s._-]?'), 'i');
+}
+
+/** The repository root: helpers.mjs sits in plugins/superflow/tests. */
+const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', '..');
+
+/** The client and pilot names kept out of tracked files, from the untracked `.local/client-names.txt`, or null. */
+export function denyList(file = path.join(REPO_ROOT, '.local', 'client-names.txt')) {
+  if (!fs.existsSync(file)) return null;
+  return fs.readFileSync(file, 'utf8').split(/\r?\n/).map((l) => l.trim()).filter((l) => l && !l.startsWith('#'));
 }

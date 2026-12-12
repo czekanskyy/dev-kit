@@ -11,6 +11,7 @@ import { fileURLToPath } from 'node:url';
 import { validateProject } from '../scripts/config.mjs';
 import { InitError, applyInit, ignoreLines, planInit, projectId } from '../scripts/init.mjs';
 import { readJson } from '../scripts/lib/config.mjs';
+import { denyList, denyPattern, unquote, yamlProblem } from './helpers.mjs';
 
 const TESTS = path.dirname(fileURLToPath(import.meta.url));
 const PLUGIN = path.resolve(TESTS, '..');
@@ -423,5 +424,129 @@ describe('stop messages point to /superflow:init (task 4.3)', () => {
     assert.equal(r.status, 3);
     assert.match(r.stderr, /\/superflow:init/);
     assert.doesNotMatch(r.stderr, /setup skill/);
+  });
+});
+
+// The project skill templates of task 5.3 (criterion 30): `init` copies them into a project's
+// `.claude/skills/`, so each must be a valid skill, hold no client data, and pin every action it
+// runs by commit SHA.
+const TEMPLATES = path.join(PLUGIN, 'templates');
+/** Each template skill and whether it carries the flag (side effects: Claude may not start it). */
+const TEMPLATE_SKILLS = { deploy: true, release: true, 'release-stage': true, 'write-tests': false };
+/** The write-tests runner fragments init picks from (task 5.4), and the docs each one points to. */
+const RUNNERS = {
+  'node-test': 'https://nodejs.org/api/test.html',
+  vitest: 'https://vitest.dev/',
+  playwright: 'https://playwright.dev/',
+  cargo: 'https://doc.rust-lang.org/',
+};
+/** Placeholders init fills (task 5.4), and the two that `gh api` fills itself in a `repos/` path. */
+const PLACEHOLDERS = new Set(['project', 'integration', 'work', 'protected', 'runners', 'owner', 'repo']);
+/** Hosts a template may name: placeholders under example.com, and the makers' docs. */
+const HOSTS = /^(?:(?:[\w-]+\.)*example\.com|nodejs\.org|vitest\.dev|playwright\.dev|doc\.rust-lang\.org|v2\.tauri\.app|coolify\.io|payloadcms\.com|nextjs\.org)$/;
+
+/** Every file under a templates folder that a project receives, relative path to text. */
+function templateFiles() {
+  const out = {};
+  for (const dir of [path.join(TEMPLATES, 'skills'), path.join(TEMPLATES, 'runners'), path.join(PLUGIN, 'presets')]) {
+    if (!fs.existsSync(dir)) continue;
+    const walk = (d) => {
+      for (const e of fs.readdirSync(d, { withFileTypes: true })) {
+        const p = path.join(d, e.name);
+        if (e.isDirectory()) walk(p);
+        else out[path.relative(dir === path.join(PLUGIN, 'presets') ? PLUGIN : TEMPLATES, p).replaceAll('\\', '/')] = fs.readFileSync(p, 'utf8');
+      }
+    };
+    walk(dir);
+  }
+  return out;
+}
+
+/** A SKILL.md frontmatter of one-line `key: value` pairs: keys to raw values, or null without one. Throws on any other line or a repeated key. */
+function templateFrontmatter(text) {
+  const block = text.match(/^---\r?\n([\s\S]*?)\r?\n---\r?\n/);
+  if (!block) return null;
+  const fields = new Map();
+  for (const line of block[1].split(/\r?\n/)) {
+    const m = line.match(/^([\w-]+):[ \t]*(\S.*)$/);
+    if (!m) throw new Error(`not a one-line key: value: ${JSON.stringify(line)}`);
+    if (fields.has(m[1])) throw new Error(`repeated key: ${m[1]}`);
+    fields.set(m[1], m[2].trim());
+  }
+  return fields;
+}
+
+/** The `uses:` lines of a workflow text that are not pinned to a full commit SHA with its tag in a comment. */
+const unpinned = (text) =>
+  [...text.matchAll(/^\s*-?\s*uses:\s*(.+)$/gm)].map((m) => m[1].trim()).filter((u) => !/^[\w.-]+\/[\w./-]+@[0-9a-f]{40} # \S+/.test(u));
+
+describe('the project skill templates (criterion 30)', () => {
+  const files = templateFiles();
+
+  test('the pin, host and name checks catch what they are for', () => {
+    assert.deepEqual(unpinned('      - uses: actions/checkout@v4\n      - uses: a/b@0123456789abcdef0123456789abcdef01234567\n'), ['actions/checkout@v4', 'a/b@0123456789abcdef0123456789abcdef01234567']);
+    assert.deepEqual(unpinned('      - uses: a/b@0123456789abcdef0123456789abcdef01234567 # v1.2.3\n'), []);
+    assert.deepEqual(unpinned('      - uses: a/b@0123456 # v1\n'), ['a/b@0123456 # v1']);
+    assert.ok(HOSTS.test('staging.example.com') && HOSTS.test('nodejs.org'));
+    assert.ok(!HOSTS.test('example.com.evil.test') && !HOSTS.test('client.pl'));
+    assert.ok(denyPattern('acme-shop').test('the Acme Shop site') && denyPattern('acme-shop').test('acmeshop.pl') && denyPattern('acme shop').test('ACME_SHOP'));
+    assert.ok(denyPattern('acme-shop').test('myAcmeShops2') && !denyPattern('acme-shop').test('acme and shop'));
+    assert.throws(() => templateFrontmatter('---\nname: x\n  more\n---\n'), /one-line/);
+    assert.throws(() => templateFrontmatter('---\nname: x\nname: y\n---\n'), /repeated/);
+    assert.throws(() => templateFrontmatter('---\nname:\n---\n'), /one-line/);
+  });
+
+  for (const [name, flagged] of Object.entries(TEMPLATE_SKILLS)) {
+    test(`${name} is a valid project skill whose frontmatter YAML parses`, () => {
+      const text = files[`skills/${name}/SKILL.md`];
+      assert.ok(text, `templates/skills/${name}/SKILL.md`);
+      const fields = templateFrontmatter(text);
+      assert.ok(fields, 'frontmatter');
+      for (const key of fields.keys()) assert.ok(['name', 'description', 'argument-hint', 'disable-model-invocation'].includes(key), key);
+      for (const [key, value] of fields) assert.equal(yamlProblem(value, key), null, `${key}: ${value}`);
+      assert.equal(unquote(fields.get('name')), name);
+      const description = unquote(fields.get('description') ?? '');
+      assert.ok(description.length >= 40 && description.length <= 250, `${description.length} characters`);
+      assert.equal(fields.get('disable-model-invocation') === 'true', flagged, 'disable-model-invocation: true exactly for a skill with side effects');
+      assert.match(text, /\n# \S/, 'a title');
+    });
+  }
+
+  test('every placeholder is one init fills or `gh api` fills', () => {
+    for (const [rel, text] of Object.entries(files)) {
+      // Git's `<rev>^{tree}` is not a placeholder.
+      for (const m of text.matchAll(/(?<!\^)\{(\w+)\}/g)) assert.ok(PLACEHOLDERS.has(m[1]), `${rel}: {${m[1]}}`);
+    }
+  });
+
+  test('write-tests holds the common rules and one runner section per runner the project uses', () => {
+    const skill = files['skills/write-tests/SKILL.md'];
+    assert.match(skill, /^\{runners\}$/m);
+    assert.match(skill, /Break the code on purpose once per new test/);
+    for (const [runner, docs] of Object.entries(RUNNERS)) {
+      const text = files[`runners/${runner}.md`];
+      assert.ok(text, `templates/runners/${runner}.md`);
+      assert.match(text, /^### \S/, 'starts with its section title');
+      assert.ok(text.includes(docs), `${runner}: ${docs}`);
+      assert.ok(text.trimEnd().split(/\r?\n/).length <= 15, `${runner} is a short section`);
+    }
+  });
+
+  test('release pins tauri-action by commit SHA, and every action any template runs is pinned', () => {
+    assert.match(files['skills/release/SKILL.md'], /uses: tauri-apps\/tauri-action@[0-9a-f]{40} # action-v\d+\.\d+\.\d+/);
+    for (const [rel, text] of Object.entries(files)) assert.deepEqual(unpinned(text), [], rel);
+  });
+
+  test('no template names a client: hosts are placeholders or makers\' docs, and no e-mail address', () => {
+    for (const [rel, text] of Object.entries(files)) {
+      for (const m of text.matchAll(/https?:\/\/([^/\s)>'"`]+)/g)) assert.ok(HOSTS.test(m[1]), `${rel}: ${m[1]}`);
+      for (const m of text.matchAll(/[\w.+-]+@([\w-]+(?:\.[\w-]+)+)/g)) assert.ok(/^(?:[\w-]+\.)*example\.com$/.test(m[1]), `${rel}: ${m[0]}`);
+    }
+  });
+
+  test('no template holds a name from the local deny-list', { skip: denyList() ? false : 'no .local/client-names.txt in this checkout' }, () => {
+    const names = denyList();
+    assert.ok(names.length, '.local/client-names.txt lists no name');
+    for (const [rel, text] of Object.entries(files)) for (const n of names) assert.doesNotMatch(text, denyPattern(n), `${rel}: ${n}`);
   });
 });

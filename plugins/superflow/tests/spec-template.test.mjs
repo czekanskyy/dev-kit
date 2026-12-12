@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { describe, test } from 'node:test';
+import { denyList, denyPattern } from './helpers.mjs';
 
 const read = (rel) => readFileSync(new URL(`../${rel}`, import.meta.url), 'utf8');
 const SECTIONS = ['Goal', 'Acceptance criteria', 'Data model', 'Tasks', 'Decisions', 'Risks'];
@@ -52,7 +53,11 @@ describe('templates/spec.md', () => {
   });
 
   test('carries no project data', () => {
-    assert.doesNotMatch(template, /body-work|bodywork|payload|coolify/i);
+    assert.doesNotMatch(template, /payload|coolify/i);
+  });
+
+  test('carries no client name from the local deny-list', { skip: denyList() ? false : 'no .local/client-names.txt in this checkout' }, () => {
+    for (const name of denyList()) assert.doesNotMatch(template, denyPattern(name));
   });
 
   test('the criteria guidance itself names all four proof kinds and limits e2e to the gate', () => {
