@@ -543,7 +543,7 @@ describe('Grok (a temporary detached worktree, read-only flags, the tree checked
     }
   });
 
-  test('a hook helper in a subfolder, a config a nested repository includes, or the outside git folder a nested .git file points at, changed by the CLI, fails the call', () => {
+  test('a hook helper in a subfolder, a config a nested repository includes, or the outside git folder a nested .git file points at, changed by the CLI, fails the call', (t) => {
     const dir = repo();
     write(dir, '.gitignore', 'vendor/\n');
     git(dir, 'add', '.gitignore');
@@ -563,6 +563,7 @@ describe('Grok (a temporary detached worktree, read-only flags, the tree checked
       fs.symlinkSync(shared, path.join(dir, '.git', 'hooks', 'pre-push'), 'file');
     } catch {
       linkedHook = false; // file links need developer mode or admin rights on Windows
+      t.diagnostic('no file links here: the cases of a hook linked to a shared script did not run');
     }
     // A hooks subfolder that is a link (a junction on Windows) to a shared folder outside.
     const sharedDir = tmp('superflow-sharedhooks-');
@@ -660,6 +661,32 @@ describe('Grok (a temporary detached worktree, read-only flags, the tree checked
         assert.match(r.out, /a worktree came or went during the codex call, not checked: \.claude\/worktrees\/w2\/ \((added|removed)\)/);
       }
     }
+    // Seen halfway through its removal: git deletes the .git file first and the record last.
+    for (const ignore of ['', '/.claude/worktrees/\n']) {
+      const dir = repo();
+      if (ignore) {
+        write(dir, '.gitignore', ignore);
+        git(dir, 'add', '.gitignore');
+        git(dir, 'commit', '-q', '-m', 'ignore');
+      }
+      git(dir, 'worktree', 'add', '-q', '--detach', '.claude/worktrees/w1', 'HEAD');
+      const r = delegate(dir, ['diff', '--base', 'base'], { mode: 'rmfile', env: { FAKE_CLI_FILE: '.claude/worktrees/w1/.git' } });
+      assert.equal(r.status, 0, `w1 losing its .git first, ignore ${JSON.stringify(ignore)}: ${r.out}`);
+    }
+    // Run from a junction (a link elsewhere) to the repository: git writes real paths in a worktree's .git file.
+    {
+      const dir = repo();
+      git(dir, 'worktree', 'add', '-q', '--detach', '.claude/worktrees/w1', 'HEAD');
+      const via = path.join(tmp('superflow-via-'), 'repo');
+      fs.symlinkSync(dir, via, 'junction');
+      const wrote = delegate(via, ['diff', '--base', 'base'], { mode: 'writefile', env: { FAKE_CLI_FILE: '.claude/worktrees/w1/src/a.js', FAKE_CLI_TEXT: 'another session\n' } });
+      assert.equal(wrote.status, 0, `a write in w1, through a junction: ${wrote.out}`);
+      const added = delegate(via, ['diff', '--base', 'base'], {
+        mode: 'gitin',
+        env: { FAKE_CLI_FILE: dir, FAKE_CLI_TEXT: JSON.stringify(['worktree', 'add', '-q', '--detach', '.claude/worktrees/w3', 'HEAD']) },
+      });
+      assert.equal(added.status, 0, `a worktree added, through a junction: ${added.out}`);
+    }
     // The first worktree, under a worktrees folder ignored whole that is not there yet (as init writes
     // it), and one whose name holds a slash, under `/*`.
     for (const [ignore, name] of [
@@ -720,7 +747,7 @@ describe('Grok (a temporary detached worktree, read-only flags, the tree checked
     assert.ok(r.out.includes('.git/hooks'), r.out);
   });
 
-  test('a tracked file a nested repository\'s config includes keeps its own entry, and a nested .git linked to a .git file is followed', () => {
+  test('a tracked file a nested repository\'s config includes keeps its own entry, and a nested .git linked to a .git file is followed', (t) => {
     const dir = repo();
     write(dir, 'shared.gitconfig', '[user]\n\tname = s\n');
     git(dir, 'add', 'shared.gitconfig');
@@ -747,6 +774,7 @@ describe('Grok (a temporary detached worktree, read-only flags, the tree checked
     });
     assert.equal(r.status, 1, r.out);
     assert.match(r.out, /shared\.gitconfig/);
+    if (!linked) t.diagnostic('no file links here: the case of a nested .git linked to a .git file did not run');
     if (linked) {
       const w = delegate(dir, ['diff', '--base', 'base'], {
         mode: 'writefile',

@@ -27,9 +27,9 @@
 // folder, each file's size, modification time and id), links as links, and HEAD with its branch,
 // with no status or diff, so no driver of a config runs. git is found on PATH once, before the CLI,
 // and every call has fsmonitor, hooks and replace refs off. A CLI that changed one fails the call,
-// the files are named and the opinion dropped. A linked worktree that came or went meanwhile is not
-// blamed (another session's looks the same) but named in a note. Once Grok ran, its worktree goes
-// without git.
+// the files are named and the opinion dropped. A linked worktree in the tree that came or went
+// meanwhile is not blamed (another session's looks the same) but named in a note; one outside the
+// tree is neither. Once Grok ran, its worktree goes without git.
 // Exit codes: 0 opinion printed, 3 the CLI is unavailable (a `<CLI>_UNAVAILABLE: <why>` line; the
 // caller goes on single-family), 1 bad usage, an error, or a changed tree.
 import { execFileSync, spawnSync } from 'node:child_process';
@@ -472,9 +472,33 @@ export function treeState(root, skip = []) {
   } catch {
     // detached
   }
-  const common = path.resolve(root, git(root, ['rev-parse', '--git-common-dir']).trim());
+  // Its real path: git writes real paths in a worktree's .git file, and the root may be a junction
+  // or a subst drive on Windows.
+  const common = realOr(path.resolve(root, git(root, ['rev-parse', '--git-common-dir']).trim()));
   // Left out: this script's own scratch folder (when the temp folder lies in the repository).
   const skipped = (rel) => skip.some((s) => s === path.join(root, rel) || inside(s, path.join(root, rel)));
+  // Another checkout being removed meanwhile: git deletes its .git file first and its record last, so
+  // for a while its folder is files with no .git. A folder of the tree a record names, with no .git
+  // there, is left out (as another checkout's files are).
+  const going = [];
+  let ids = [];
+  try {
+    ids = fs.readdirSync(path.join(common, 'worktrees'));
+  } catch {
+    // no linked worktree
+  }
+  for (const id of ids) {
+    const record = path.join(common, 'worktrees', id);
+    try {
+      const named = path.resolve(record, fs.readFileSync(path.join(record, 'gitdir'), 'utf8').trim());
+      if (fs.lstatSync(named, { throwIfNoEntry: false })) continue;
+      const rel = path.relative(realOr(root), path.dirname(named));
+      if (rel && !rel.startsWith('..') && !path.isAbsolute(rel)) going.push(`${rel.replace(/\\/g, '/')}/`);
+    } catch {
+      // no gitdir: not a checkout
+    }
+  }
+  const leaving = (rel) => going.some((g) => rel.startsWith(g));
   const entries = new Map();
   // A nested repository's git files, apart: one may also be a file of the tree (a tracked config a
   // nested config includes), whose own entry must stay.
@@ -494,8 +518,8 @@ export function treeState(root, skip = []) {
     const rel = e.slice(tab + 1);
     entries.set(rel, `${e.slice(0, tab)} ${content(rel)}`);
   }
-  for (const rel of list(['-o', '--exclude-standard'])) entries.set(rel, `untracked ${content(rel)}`);
-  for (const rel of list(['-o', '-i', '--exclude-standard', '--directory'])) entries.set(rel, `ignored ${content(rel)}`);
+  for (const rel of list(['-o', '--exclude-standard'])) if (!leaving(rel)) entries.set(rel, `untracked ${content(rel)}`);
+  for (const rel of list(['-o', '-i', '--exclude-standard', '--directory'])) if (!leaving(rel)) entries.set(rel, `ignored ${content(rel)}`);
   for (const dir of folders) {
     const link = linkOf(path.join(root, dir));
     if (link) entries.set(`${dir}/`, link);
@@ -512,7 +536,7 @@ export function treeState(root, skip = []) {
     // A submodule or an untracked repository holds source: its files by content. An ignored folder can
     // be large (node_modules): its files by size, modification time and id.
     const content = !value.startsWith('ignored ');
-    walk(root, rel.endsWith('/') ? rel : `${rel}/`, entries, { common, skip, content, gitEntries });
+    walk(root, rel.endsWith('/') ? rel : `${rel}/`, entries, { common, skip, content, gitEntries, going });
   }
   return { head, branch, entries, gitEntries };
 }
@@ -525,14 +549,15 @@ export function treeState(root, skip = []) {
  * objects or logs. Left out: another checkout of this repository (its .git file points at a folder
  * of .git/worktrees; that file alone is recorded) and the skip folders.
  */
-function walk(root, rel, entries, { common, skip, content, gitEntries }) {
+function walk(root, rel, entries, { common, skip, content, gitEntries, going = [] }) {
   const dir = path.join(root, rel);
   const worktrees = path.join(common, 'worktrees');
   if (skip.some((s) => s === dir.replace(/[\\/]$/, '') || inside(s, dir))) return;
+  if (going.includes(rel)) return;
   const gitfile = path.join(dir, '.git');
   try {
     const target = /^gitdir:\s*(.+?)\s*$/m.exec(fs.readFileSync(gitfile, 'utf8'))?.[1];
-    const gitDir = target && path.resolve(dir, target);
+    const gitDir = target && realOr(path.resolve(dir, target));
     if (gitDir && inside(worktrees, gitDir) && !path.relative(worktrees, gitDir).includes(path.sep) && pointsBack(gitDir, gitfile)) {
       // Another checkout of this repository: its files are left out, but not its .git file (one
       // another session adds or removes meanwhile is no change: treeChanges).
@@ -555,7 +580,7 @@ function walk(root, rel, entries, { common, skip, content, gitEntries }) {
       const st = fs.lstatSync(abs, { bigint: true });
       if (name === '.git') nestedGit(root, r, abs, st, entries, { common, gitEntries });
       else if (st.isSymbolicLink()) entries.set(r, linkOf(abs) ?? 'link');
-      else if (st.isDirectory()) walk(root, `${r}/`, entries, { common, skip, content, gitEntries });
+      else if (st.isDirectory()) walk(root, `${r}/`, entries, { common, skip, content, gitEntries, going });
       else if (content) entries.set(r, `file ${hashOf(abs)} ${(st.mode & 0o777n).toString(8)}`);
       else entries.set(r, `file ${st.size} ${st.mtimeNs} ${st.ino} ${(st.mode & 0o777n).toString(8)}`);
     } catch {
@@ -577,7 +602,7 @@ function nestedGit(root, r, abs, st, entries, { common, gitEntries }) {
   const named = () => {
     try {
       const target = /^gitdir:\s*(.+?)\s*$/m.exec(fs.readFileSync(abs, 'utf8'))?.[1];
-      return target ? path.resolve(path.dirname(abs), target) : null;
+      return target ? realOr(path.resolve(path.dirname(abs), target)) : null;
     } catch {
       return null; // unreadable: its entry says so
     }
@@ -587,7 +612,7 @@ function nestedGit(root, r, abs, st, entries, { common, gitEntries }) {
     entries.set(r, reached?.isFile() ? `${linkOf(abs) ?? 'link'} ${hashOf(abs)} ${fileMode(abs)}` : (linkOf(abs) ?? 'link'));
     if (reached?.isDirectory()) gitDir = fs.realpathSync(abs);
     else if (reached?.isFile()) gitDir = named();
-  } else if (st.isDirectory()) gitDir = abs;
+  } else if (st.isDirectory()) gitDir = realOr(abs);
   else {
     entries.set(r, `file ${hashOf(abs)} ${(st.mode & 0o777n).toString(8)}`);
     gitDir = named();
@@ -598,6 +623,15 @@ function nestedGit(root, r, abs, st, entries, { common, gitEntries }) {
   const covered =
     path.relative(common, gitDir || common) === '' || inside(path.join(common, 'modules'), gitDir) || inside(path.join(common, 'worktrees'), gitDir);
   if (gitDir && !covered) nestedGitDir(root, gitDir, gitEntries);
+}
+
+/** The real path of p (links and junctions resolved), or p when it is missing. */
+function realOr(p) {
+  try {
+    return fs.realpathSync(p);
+  } catch {
+    return p;
+  }
 }
 
 /** True when the worktree record gitDir names gitfile as its checkout's .git file (a real worktree, not a planted .git file). */
