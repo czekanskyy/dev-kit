@@ -11,10 +11,13 @@
 // --caller-config says the caller has read its own config and decided that the pass applies (review
 // step 4 runs this in a worktree of the head under review): enabled is not read then, the model comes
 // from --model alone and the effort from --effort alone (none: high), so the reviewed head's config
-// can neither turn the pass off nor pick its model or effort. Grok runs `grok -p` with `--sandbox read-only --permission-mode dontAsk` in a
-// temporary detached worktree at HEAD, with the request (the diff, or the plan or decision file) in
-// a temporary file, so a write lands outside this checkout. The working trees are read before and
-// after the call: a CLI that changed a file fails it, the files are named and the opinion dropped.
+// can neither turn the pass off nor pick its model or effort.
+// Grok runs `grok -p` with only `--tools read_file,grep,list_dir`, `--sandbox read-only` and
+// `--permission-mode dontAsk` in a temporary detached worktree at HEAD, with the request (the diff,
+// or the plan or decision file) in a temporary file, so a write lands outside this checkout.
+// The git files (config, hooks, info, the worktree links) and the working trees are read before and
+// after the call, the git files from disk and before any git runs, and every git call has fsmonitor
+// and hooks off: a CLI that changed one fails the call, the files are named and the opinion dropped.
 // Exit codes: 0 opinion printed, 3 the CLI is unavailable (a `<CLI>_UNAVAILABLE: <why>` line; the
 // caller goes on single-family), 1 bad usage, an error, or a changed tree.
 import { execFileSync, spawnSync } from 'node:child_process';
@@ -33,10 +36,11 @@ const VALUE_FLAGS = ['cli', 'tier', 'base', 'spec', 'file', 'model', 'effort'];
 /** Output of a failed CLI run that means "cannot run here", not "broke": exit 3. */
 const UNAVAILABLE = /not (logged|authenticated|installed)|log ?in\b|login|api[_ ]?key|rate.?limit|quota|usage limit|credit|not found|ENOENT/i;
 /**
- * The last lines of a failed run, where a CLI says why it stopped. Progress lines go first: they
- * quote the commands the CLI ran, which can name login or api_key code under review.
+ * The last lines of a failed run, where a CLI says why it stopped. The companion's progress lines
+ * (`[codex] ...`, all but `Codex error:`) go first: they quote the commands Codex ran, which can
+ * name login or api_key code under review.
  */
-const PROGRESS = /Running command:|Command completed:|Assistant message captured:/;
+const PROGRESS = /^\s*\[codex\] (?!Codex error:)/;
 const tail = (out) => out.trim().split('\n').filter((l) => !PROGRESS.test(l)).slice(-5).join(' ');
 const MAX_DIFF = 1024 * 1024;
 const TIMEOUT = 30 * 60 * 1000;
@@ -75,8 +79,9 @@ export function parseArgs(argv) {
 }
 
 /**
- * Every git call of this script runs with no fsmonitor and no hooks: a CLI that wrote a config or a
- * hook during its run must not get a command run by the check that follows it.
+ * Every git call of this script runs with no fsmonitor and no hooks. Filter and diff drivers of a
+ * config still run, so after a CLI ran, the files git reads its commands from are compared by
+ * reading them alone (gitFiles), and a change there fails the call before any git runs.
  */
 const SAFE = ['-c', 'core.fsmonitor=false', '-c', `core.hooksPath=${os.devNull}`];
 const git = (cwd, args) => execFileSync('git', [...SAFE, ...args], { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 256 * 1024 * 1024 });
@@ -91,27 +96,68 @@ function hashOf(abs) {
   }
 }
 
-/** The config, hooks and info files of the repository, keyed as `.git/<path>`, with their hashes. */
-function gitMeta(root) {
-  const common = path.resolve(root, git(root, ['rev-parse', '--git-common-dir']).trim());
-  const meta = new Map();
-  for (const name of ['config', 'hooks', 'info']) {
-    const abs = path.join(common, name);
-    let names = [''];
-    try {
-      if (fs.statSync(abs).isDirectory()) names = fs.readdirSync(abs);
-    } catch {
-      // missing: hashed as missing below
-    }
-    for (const n of names) meta.set(`.git/${n ? `${name}/${n}` : name}`, { code: 'G', hash: hashOf(path.join(abs, n)) });
+/** A branch section header, or a branch key that runs nothing: git elsewhere in the repository writes them. */
+const BRANCH_LINE = /^\s*(?:\[branch "[^"\\\]]*"\]|(?:remote|merge|pushremote|rebase)\s*=[^\\]*?)\s*$/i;
+
+/** A config file's hash, leaving out its branch lines (`git push -u` or a checkout elsewhere writes them). */
+function configHash(abs) {
+  let text;
+  try {
+    text = fs.readFileSync(abs, 'utf8');
+  } catch {
+    return hashOf(abs);
   }
-  return meta;
+  const kept = text.split(/\r?\n/).filter((l) => !BRANCH_LINE.test(l));
+  return createHash('sha256').update(kept.join('\n')).digest('hex');
+}
+
+/** A checkout's git folder and its repository's common folder, resolved with git before a CLI runs. */
+function gitPaths(root, name = '') {
+  const gitDir = path.resolve(root, git(root, ['rev-parse', '--git-dir']).trim());
+  const common = path.resolve(root, git(root, ['rev-parse', '--git-common-dir']).trim());
+  return { root, gitDir, common, name };
 }
 
 /**
+ * The files git reads its commands from, for each checkout: its `.git` file or folder, the links of a
+ * linked worktree (commondir, gitdir, config.worktree), and the repository's config,
+ * config.worktree, hooks and info files. Read from disk alone, so a driver planted there runs nothing.
+ */
+function gitFiles(places) {
+  const state = new Map();
+  for (const { root, gitDir, common, name } of places) {
+    const key = (abs) => `.git/${path.relative(common, abs).replace(/\\/g, '/')}`;
+    state.set(name ? `${name}/.git` : '.git', hashOf(path.join(root, '.git')));
+    for (const f of ['commondir', 'gitdir', 'config.worktree']) {
+      const abs = path.join(gitDir, f);
+      state.set(key(abs), f === 'config.worktree' ? configHash(abs) : hashOf(abs));
+    }
+    for (const f of ['config', 'config.worktree']) state.set(`.git/${f}`, configHash(path.join(common, f)));
+    for (const d of ['hooks', 'info']) {
+      let names = [];
+      try {
+        names = fs.readdirSync(path.join(common, d));
+      } catch {
+        // missing
+      }
+      if (!names.length) state.set(`.git/${d}`, hashOf(path.join(common, d)));
+      for (const n of names) state.set(`.git/${d}/${n}`, hashOf(path.join(common, d, n)));
+    }
+  }
+  return state;
+}
+
+/** The keys that differ between two gitFiles results. */
+function gitFilesChanged(before, after) {
+  return [...new Set([...before.keys(), ...after.keys()])].filter((k) => before.get(k) !== after.get(k));
+}
+
+const GIT_FILES = "the repository's git files (no git ran after that)";
+
+/**
  * What a working tree holds beyond its HEAD: each changed, untracked or ignored path (an ignored
- * folder as one entry) with its git status and a hash of its content, plus HEAD itself and the
- * repository's config, hooks and info files. Not seen: writes inside an ignored folder (one entry).
+ * folder as one entry) with its git status and a hash of its content, plus HEAD itself. Not seen:
+ * writes inside an ignored folder (one entry). Run it after a CLI only once gitFiles is unchanged.
  */
 export function treeState(root) {
   let head = '';
@@ -130,7 +176,6 @@ export function treeState(root) {
     if (code[0] === 'R' || code[0] === 'C') i++; // the next field is the old path
     entries.set(rel, { code, hash: hashOf(path.join(root, rel)) });
   }
-  for (const [rel, e] of gitMeta(root)) entries.set(rel, e);
   return { head, entries };
 }
 
@@ -230,8 +275,12 @@ function runCodex(opts, root, config, range) {
   const args = [companion, 'task', '--fresh', '--effort', effort];
   if (model) args.push('--model', model);
   args.push(request(opts, { range }));
+  const places = [gitPaths(root)];
+  const filesBefore = gitFiles(places);
   const before = treeState(root);
   const run = spawnSync(process.execPath, args, { cwd: root, encoding: 'utf8', maxBuffer: 32 * 1024 * 1024, timeout: TIMEOUT });
+  const files = gitFilesChanged(filesBefore, gitFiles(places));
+  if (files.length) return changedTree('codex', files, GIT_FILES);
   const changed = treeChanges(before, treeState(root));
   if (changed.length) return changedTree('codex', changed, 'the working tree');
   const out = `${run.stdout ?? ''}${run.stderr ?? ''}`;
@@ -262,10 +311,12 @@ function runGrok(opts, root, range, text) {
   let added = false;
   try {
     fs.writeFileSync(file, `${request(opts, { range, file: true })}\n\n${text}`);
+    const rootPaths = gitPaths(root);
     const rootBefore = treeState(root);
     git(root, ['worktree', 'add', '--detach', '-q', tree, 'HEAD']);
     added = true;
-    const gitfile = hashOf(path.join(tree, '.git'));
+    const places = [rootPaths, gitPaths(tree, '<temporary worktree>')];
+    const filesBefore = gitFiles(places);
     const treeBefore = treeState(tree);
     const args = ['-p', `Read the review request in ${file} and answer it. Review only: change no file.`];
     args.push('--tools', 'read_file,grep,list_dir');
@@ -274,10 +325,11 @@ function runGrok(opts, root, range, text) {
     if (opts.model) args.push('--model', opts.model);
     if (opts.effort) args.push('--effort', opts.effort);
     const run = spawnCli(bin, args, tree);
+    // A changed git file could make the next git run a command of Grok's: run no git then.
+    const files = gitFilesChanged(filesBefore, gitFiles(places));
+    if (files.length) return changedTree('grok', files, GIT_FILES);
     const inRoot = treeChanges(rootBefore, treeState(root));
     if (inRoot.length) return changedTree('grok', inRoot, 'the working tree');
-    // A rewritten .git file could point git at a repository of Grok's: run no git in the tree then.
-    if (hashOf(path.join(tree, '.git')) !== gitfile) return changedTree('grok', ['.git'], 'its temporary worktree (removed with it)');
     const inTree = treeChanges(treeBefore, treeState(tree));
     if (inTree.length) return changedTree('grok', inTree, 'its temporary worktree (removed with it)');
     const out = `${run.stdout ?? ''}${run.stderr ?? ''}`;

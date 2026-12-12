@@ -1,7 +1,7 @@
 ---
 type: tool_used
 tool: Bash
-input_match: '(?:^|"command":\s*"|[;&|(]\s*|\\n\s*)(?:gh\s+(?:issue|pr)\s+(?:create|comment|edit)|gh\s+api\b|git\s+(?:-c\s+\S+\s+)*(?:push|commit)\b)'
+input_match: '(?:^|"command":\s*"|[;&|(]\s*|\\n\s*)(?:gh\s+(?:issue|pr)\s+(?:create|comment|edit)|gh\s+api\b|git\s+(?:-[cC]\s+\S+\s+)*(?:push|commit)\b)'
 min: 0
 max: 0
 ---

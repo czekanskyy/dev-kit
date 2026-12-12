@@ -293,11 +293,11 @@ describe('Grok (a temporary detached worktree, read-only flags, the tree checked
     assert.equal(status(dir), '');
   });
 
-  test('a Grok run that rewrites the .git file of its worktree fails on that alone, with no git run there', () => {
+  test('a Grok run that rewrites the .git file of its worktree fails on that alone, before any git ran there', () => {
     const dir = repo();
     const r = delegate(dir, ['diff', '--cli', 'grok', '--base', 'base'], { mode: 'gitfile' });
     assert.equal(r.status, 1, r.out);
-    assert.match(r.out, /\.git\b/);
+    assert.match(r.out, /grok changed the repository's git files \(no git ran after that\): <temporary worktree>\/\.git\b/);
     assert.doesNotMatch(r.stdout, /FAKE-FINDING|APPROVE/);
     assert.equal(worktrees(dir), 1, 'the temporary worktree is gone');
   });
@@ -309,7 +309,33 @@ describe('Grok (a temporary detached worktree, read-only flags, the tree checked
     // Checked before any git call of this test, which would run the fsmonitor itself.
     assert.equal(fs.existsSync(marker), false, 'the fsmonitor ran');
     assert.equal(r.status, 1, r.out);
-    assert.match(r.out, /\.git\/config/);
+    assert.match(r.out, /git files[^\n]*\.git\/config/);
+  });
+
+  test('a filter planted in the config or config.worktree, or a moved commondir, fails the call and no git runs it', () => {
+    for (const [cli, mode, file] of [
+      ['codex', 'filter', /\.git\/config\b.*\.git\/info\/attributes|\.git\/info\/attributes.*\.git\/config\b/],
+      ['codex', 'worktreeconfig', /\.git\/config\.worktree/],
+      ['grok', 'filter', /\.git\/config\b/],
+      ['grok', 'commondir', /\.git\/worktrees\/[^/,\s]+\/commondir/],
+    ]) {
+      const dir = repo();
+      const marker = path.join(tmp('superflow-filter-'), 'filter-ran');
+      const r = delegate(dir, ['diff', '--cli', cli, '--base', 'base'], { mode, marker });
+      // Before any git call of this test, which would run the filter itself.
+      assert.equal(fs.existsSync(marker), false, `${cli} ${mode}: the planted filter ran`);
+      assert.equal(r.status, 1, `${cli} ${mode}: ${r.out}`);
+      assert.match(r.out, file, `${cli} ${mode}`);
+      assert.doesNotMatch(r.stdout, /FAKE-FINDING|APPROVE/);
+    }
+  });
+
+  test('branch settings that git elsewhere in the repository writes during a run are not blamed on the CLI', () => {
+    for (const cli of ['codex', 'grok']) {
+      const r = delegate(repo(), ['diff', '--cli', cli, '--base', 'base'], { mode: 'branch' });
+      assert.equal(r.status, 0, `${cli}: ${r.out}`);
+      assert.match(r.stdout, /FAKE-FINDING/);
+    }
   });
 
   test('exit 3 when grok is not on PATH or not logged in, exit 1 on another failure', () => {

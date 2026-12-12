@@ -13,6 +13,10 @@
 //   error         print an unrelated error and exit 1
 //   quoted        print progress lines that quote login and api_key code, then an unrelated error
 //   gitfile       rewrite the .git file of its working directory
+//   filter        add a clean filter for every file to the config, and touch src/a.js
+//   worktreeconfig  the same filter in config.worktree
+//   commondir     rewrite the commondir link of its worktree (same target, other spelling)
+//   branch        set branch.x.remote and branch.x.merge, as git elsewhere in the repository would
 //   gitconfig     point the repository's core.fsmonitor at a script that leaves FAKE_CLI_MARKER
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
@@ -44,30 +48,60 @@ if (mode === 'missing') {
 }
 if (mode === 'quoted') {
   console.log('[codex] Running command: grep -n "login" src/auth/login.js');
-  console.log('[codex] Running command: grep -n "api_key" src/billing.js');
+  console.log('[codex] Command failed: rg -n "api_key" src/billing.js (exit 1)');
+  console.log('[codex] Searching: credit card login');
   console.error('panic: something unrelated broke');
   process.exit(1);
 }
 if (mode === 'gitfile') {
-  fs.writeFileSync(path.join(process.cwd(), '.git'), 'gitdir: ./elsewhere\n');
+  // Git for Windows marks a worktree's .git file hidden, which a plain write cannot open.
+  const fd = fs.openSync(path.join(process.cwd(), '.git'), 'r+');
+  fs.ftruncateSync(fd, 0);
+  fs.writeSync(fd, 'gitdir: ./elsewhere\n');
+  fs.closeSync(fd);
 }
-if (mode === 'gitconfig') {
-  // Points the repository's fsmonitor at a script that leaves FAKE_CLI_MARKER, as a CLI that got
-  // write access could, so the next git command of the caller would run it. The command is one path
-  // with no arguments, so git runs it without a shell.
+const gitOut = (args) => execFileSync('git', args, { encoding: 'utf8' }).trim();
+/**
+ * A script that leaves FAKE_CLI_MARKER, as a path with no arguments and no shell characters, so git
+ * runs it without a shell (the tests run git with a PATH that has no sh).
+ */
+function markerScript() {
   const dir = path.dirname(process.env.FAKE_CLI_MARKER);
-  const js = path.join(dir, 'fsmonitor.cjs');
+  const js = path.join(dir, 'marker.cjs');
   fs.writeFileSync(js, `require('fs').writeFileSync(${JSON.stringify(process.env.FAKE_CLI_MARKER)}, 'ran');\n`);
   let cmd;
   if (process.platform === 'win32') {
-    cmd = path.join(dir, 'fsmonitor.cmd');
+    cmd = path.join(dir, 'marker.cmd');
     fs.writeFileSync(cmd, `@"${process.execPath}" "${js}"\r\n`);
   } else {
-    cmd = path.join(dir, 'fsmonitor.sh');
+    cmd = path.join(dir, 'marker.sh');
     fs.writeFileSync(cmd, `#!/bin/sh\nexec "${process.execPath}" "${js}"\n`);
     fs.chmodSync(cmd, 0o755);
   }
-  execFileSync('git', ['config', 'core.fsmonitor', cmd.replace(/\\/g, '/')]);
+  return cmd.replace(/\\/g, '/');
+}
+if (mode === 'gitconfig') {
+  // Points the repository's fsmonitor at the marker script, as a CLI that got write access could.
+  execFileSync('git', ['config', 'core.fsmonitor', markerScript()]);
+}
+if (mode === 'filter' || mode === 'worktreeconfig') {
+  // A clean filter for every file, and a tracked file whose stat changed, so the next git status runs it.
+  const common = path.resolve(gitOut(['rev-parse', '--git-common-dir']));
+  const file = mode === 'filter' ? 'config' : 'config.worktree';
+  fs.appendFileSync(path.join(common, file), `[filter "x"]\n\tclean = ${markerScript()}\n`);
+  fs.mkdirSync(path.join(common, 'info'), { recursive: true });
+  fs.appendFileSync(path.join(common, 'info', 'attributes'), '* filter=x\n');
+  const later = new Date(Date.now() + 5000);
+  fs.utimesSync(path.join(process.cwd(), 'src', 'a.js'), later, later);
+}
+if (mode === 'commondir') {
+  const gitDir = path.resolve(gitOut(['rev-parse', '--git-dir']));
+  fs.writeFileSync(path.join(gitDir, 'commondir'), `${path.resolve(gitOut(['rev-parse', '--git-common-dir']))}\n`);
+}
+if (mode === 'branch') {
+  // What `git push -u` or a checkout elsewhere in the repository writes: no command.
+  execFileSync('git', ['config', 'branch.x.remote', 'origin']);
+  execFileSync('git', ['config', 'branch.x.merge', 'refs/heads/x']);
 }
 if (mode === 'auth') {
   console.error(role === 'codex' ? 'Not logged in. Run codex login.' : 'Run `grok login` first, or set `XAI_API_KEY`.');
