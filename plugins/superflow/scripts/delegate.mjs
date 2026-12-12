@@ -121,6 +121,10 @@ function gitProgram() {
   }
   throw new DelegateError('git is not on PATH');
 }
+// Where names have no case (Windows, macOS), git takes .GIT for .git and W3 for w3.
+const FOLDS = process.platform === 'win32' || process.platform === 'darwin';
+const fold = (name) => (FOLDS ? name.toLowerCase() : name);
+
 const git = (cwd, args) => execFileSync(gitProgram(), [...SAFE, ...args], { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 256 * 1024 * 1024 });
 
 /** True when child is a path below parent (not parent itself, not on another drive). */
@@ -440,9 +444,13 @@ function moduleDirs(base, out = [], seen = new Set()) {
 function gitFilesChanged(before, after) {
   // A linked worktree another session adds or removes meanwhile (its folder under .git/worktrees there
   // on one side only) changes no file this checkout reads. Within one there on both sides, all counts.
+  // A record renamed in case only (w3 to W3) is the same record where names have no case.
+  const ids = (state) => new Set([...state.keys()].filter((k) => /^\.git\/worktrees\/[^/]+\/$/.test(k)).map(fold));
+  const was = ids(before);
+  const is = ids(after);
   const passing = (k) => {
     const id = /^\.git\/worktrees\/[^/]+\//.exec(k)?.[0];
-    return Boolean(id) && !(before.has(id) && after.has(id));
+    return Boolean(id) && !(was.has(fold(id)) && is.has(fold(id)));
   };
   return [...new Set([...before.keys(), ...after.keys()])].filter((k) => before.get(k) !== after.get(k) && !passing(k));
 }
@@ -548,8 +556,6 @@ export function treeState(root, skip = []) {
  * objects or logs. Left out: another checkout of this repository (its .git file points at a folder
  * of .git/worktrees; that file alone is recorded) and the skip folders.
  */
-const FOLDS = process.platform === 'win32' || process.platform === 'darwin';
-
 function walk(root, rel, entries, { common, skip, content, gitEntries }) {
   const dir = path.join(root, rel);
   const worktrees = path.join(common, 'worktrees');
@@ -578,8 +584,7 @@ function walk(root, rel, entries, { common, skip, content, gitEntries }) {
     const abs = path.join(root, r);
     try {
       const st = fs.lstatSync(abs, { bigint: true });
-      // git takes .GIT for .git where names have no case (Windows, macOS).
-      if (name === '.git' || (FOLDS && name.toLowerCase() === '.git')) nestedGit(root, `${rel}.git`, abs, st, entries, { common, gitEntries });
+      if (fold(name) === '.git') nestedGit(root, `${rel}.git`, abs, st, entries, { common, gitEntries });
       else if (st.isSymbolicLink()) entries.set(r, linkOf(abs) ?? 'link');
       else if (st.isDirectory()) walk(root, `${r}/`, entries, { common, skip, content, gitEntries });
       else if (content) entries.set(r, `file ${hashOf(abs)} ${(st.mode & 0o777n).toString(8)}`);
@@ -734,10 +739,11 @@ export function treeChanges(before, after) {
     if (side.get(k).startsWith('checkout ')) return true;
     if (removing(k, b.has(k), a.has(k))) return true;
     if (!/^(untracked|ignored) dir$/.test(side.get(k))) return false;
-    // A folder that went with what was in it: the files there were other checkouts' .git files or
-    // lay in a folder a record named (an rm -rf of the worktrees folder while a removal is under way).
+    // A folder that came or went with what was in it: the files there were other checkouts' .git
+    // files or lay in a folder a record named (an rm -rf of the worktrees folder while a removal is
+    // under way), or there were none (the worktrees folder git leaves once its last worktree goes).
     const below = [...side].filter(([x]) => x.startsWith(k) && !x.endsWith('/'));
-    return below.length > 0 && below.every(([x, v]) => v.startsWith('checkout ') || (side === b && gone(x)));
+    return below.every(([x, v]) => v.startsWith('checkout ') || (side === b && gone(x)));
   };
   const changed = [...new Set([...b.keys(), ...a.keys()])].filter((k) => b.get(k) !== a.get(k) && !passing(k));
   const bg = before.gitEntries;

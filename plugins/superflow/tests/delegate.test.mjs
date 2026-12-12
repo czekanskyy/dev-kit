@@ -697,6 +697,19 @@ describe('Grok (a temporary detached worktree, read-only flags, the tree checked
       const rest = delegate(dir, ['diff', '--base', 'base'], { mode: 'rmfile', env: { FAKE_CLI_FILE: '.claude/worktrees' } });
       assert.equal(rest.status, 0, `the rest of w1 going, ignore ${JSON.stringify(ignore)}: ${rest.out}`);
     }
+    // The worktrees folder git leaves empty once the first worktree came and went (or one whose
+    // checkout failed), and that folder going.
+    {
+      const dir = repo();
+      write(dir, '.gitignore', '/.claude/worktrees/\n');
+      git(dir, 'add', '.gitignore');
+      git(dir, 'commit', '-q', '-m', 'ignore');
+      const left = { '.claude/worktrees/w1/a': '', '.claude/worktrees/w1': null };
+      const came = delegate(dir, ['diff', '--base', 'base'], { mode: 'writefiles', env: { FAKE_CLI_TEXT: JSON.stringify(left) } });
+      assert.equal(came.status, 0, `an empty worktrees folder left: ${came.out}`);
+      const went = delegate(dir, ['diff', '--base', 'base'], { mode: 'rmfile', env: { FAKE_CLI_FILE: '.claude/worktrees' } });
+      assert.equal(went.status, 0, `an empty worktrees folder going: ${went.out}`);
+    }
     // A git folder put where another worktree's .git file was counts.
     {
       const dir = repo();
@@ -709,8 +722,15 @@ describe('Grok (a temporary detached worktree, read-only flags, the tree checked
       const r = delegate(dir, ['diff', '--base', 'base'], { mode: 'writefiles', env: { FAKE_CLI_TEXT: JSON.stringify(files) } });
       assert.equal(r.status, 1, r.out);
       assert.match(r.out, /\.claude\/worktrees\/w1\/\.git\/config/);
-      // Where names have no case, .GIT is a git folder too.
+      // Where names have no case, .GIT is a git folder too, and a record renamed in case is the same record.
       if (process.platform === 'win32' || process.platform === 'darwin') {
+        git(dir, 'worktree', 'add', '-q', '--detach', '.claude/worktrees/w3', 'HEAD');
+        const records = path.join(path.resolve(dir, git(dir, 'rev-parse', '--git-common-dir').trim()), 'worktrees');
+        const more = { [path.join(records, 'W3', 'config.worktree')]: '[core]\n\thooksPath = planted\n' };
+        const env = { FAKE_CLI_FILE: path.join(records, 'w3'), FAKE_CLI_TEXT: path.join(records, 'W3'), FAKE_CLI_MORE: JSON.stringify(more) };
+        const c = delegate(dir, ['diff', '--base', 'base'], { mode: 'rename', env });
+        assert.equal(c.status, 1, c.out);
+        assert.match(c.out, /worktrees\/W3\/config\.worktree/);
         git(dir, 'worktree', 'add', '-q', '--detach', '.claude/worktrees/w2', 'HEAD');
         const upper = {
           '.claude/worktrees/w2/.git': null,
