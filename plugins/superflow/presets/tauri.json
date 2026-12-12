@@ -64,7 +64,7 @@
         "src-tauri/Tauri.*.toml",
         "src-tauri/capabilities/**",
         "src-tauri/permissions/**",
-        "src-tauri/Info.plist",
+        "src-tauri/*.plist",
         "src-tauri/*.entitlements",
         "src-tauri/windows/**",
         "src-tauri/wix/**",
@@ -74,7 +74,8 @@
         "src-tauri/src/lib.rs",
         "src-tauri/src/main.rs",
         "src-tauri/src/commands.rs",
-        "src-tauri/src/commands/**"
+        "src-tauri/src/commands/**",
+        "**/migrations/**"
       ],
       "contentPatterns": ["\\bunsafe\\b", "std::process::Command", "#\\[tauri::command", "generate_handler!"],
       "alwaysT3": [
@@ -84,6 +85,7 @@
     },
     "guard": {
       "generated": ["src-tauri/gen/schemas/**"],
+      "immutableOnceMerged": ["**/migrations/**/*.sql"],
       "removableDirs": ["node_modules", ".next", "dist", "build", "coverage", ".turbo", "tmp", ".cache", "target"]
     },
     "worktree": { "root": ".claude/worktrees" }

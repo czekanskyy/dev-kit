@@ -611,15 +611,15 @@ describe('the presets (criterion 27, task 5.4)', () => {
   const RUST_RISK = ['Cargo.toml', 'crates/core/Cargo.toml', 'Cargo.lock', 'build.rs', 'crates/core/build.rs', 'rust-toolchain', 'rust-toolchain.toml', '.cargo/config.toml', 'crates/core/.cargo/config.toml', 'clippy.toml', '.clippy.toml', 'deny.toml'];
   const RISK_SWEEP = {
     'nextjs-payload': {
-      risk: [...COMMON_RISK, 'Dockerfile', 'docker/Dockerfile.prod', 'docker-compose.yml', 'compose.yaml', 'nixpacks.toml', 'package.json', 'pnpm-lock.yaml', 'pnpm-workspace.yaml', '.npmrc', '.nvmrc', '.node-version', 'tsconfig.json', 'eslint.config.mjs', '.eslintrc.json', 'vitest.config.ts', 'playwright.config.ts', 'next.config.mjs', 'middleware.ts', 'src/middleware.ts', 'proxy.ts', 'src/proxy.ts', 'instrumentation.ts', 'src/instrumentation-client.ts', 'src/app/api/health/route.ts', 'src/app/(frontend)/feed/route.ts', 'src/app/(payload)/admin/[[...segments]]/page.tsx', 'src/payload.config.ts', 'src/access/isAdmin.ts', 'src/collections/Users.ts', 'src/globals/Header.ts', 'src/fields/slug.ts', 'src/blocks/Hero.ts', 'src/hooks/revalidate.ts', 'src/endpoints/export.ts', 'src/migrations/20250101_120000.ts'],
+      risk: [...COMMON_RISK, 'Dockerfile', 'docker/Dockerfile.prod', 'docker-compose.yml', 'compose.yaml', 'nixpacks.toml', 'package.json', 'pnpm-lock.yaml', 'pnpm-workspace.yaml', '.npmrc', '.nvmrc', '.node-version', 'tsconfig.json', 'eslint.config.mjs', '.eslintrc.json', 'vitest.config.ts', 'playwright.config.ts', 'next.config.mjs', 'middleware.ts', 'src/middleware.ts', 'proxy.ts', 'src/proxy.ts', 'instrumentation.ts', 'src/instrumentation-client.ts', 'src/app/api/health/route.ts', 'src/app/api/_lib/auth.ts', 'src/app/(frontend)/feed/route.ts', 'src/app/(payload)/admin/[[...segments]]/page.tsx', 'src/payload.config.ts', 'src/access/isAdmin.ts', 'src/collections/Users.ts', 'src/globals/Header.ts', 'src/fields/slug.ts', 'src/blocks/Hero.ts', 'src/hooks/revalidate.ts', 'src/endpoints/export.ts', 'src/migrations/20250101_120000.ts'],
       plain: ['src/components/Button.tsx', 'src/app/(frontend)/page.tsx', 'README.md', 'tailwind.config.ts'],
     },
     rust: {
-      risk: [...COMMON_RISK, ...RUST_RISK, 'Dockerfile', 'docker-compose.yml', 'nixpacks.toml', 'migrations/20250101120000_init.sql', 'migrations/2025-01-01-120000_init/up.sql'],
+      risk: [...COMMON_RISK, ...RUST_RISK, 'Dockerfile', 'docker-compose.yml', 'nixpacks.toml', 'migrations/20250101120000_init.sql', 'migrations/2025-01-01-120000_init/up.sql', 'crates/db/migrations/20250101120000_init.sql'],
       plain: ['src/lib.rs', 'src/parse.rs', 'tests/parse.rs', 'README.md', 'rustfmt.toml'],
     },
     tauri: {
-      risk: [...COMMON_RISK, ...RUST_RISK.map((f) => (f.startsWith('crates/') ? f.replace('crates/core/', 'src-tauri/') : f)), 'src-tauri/Cargo.toml', 'src-tauri/Cargo.lock', 'src-tauri/build.rs', 'src-tauri/.cargo/config.toml', 'package.json', 'package-lock.json', '.npmrc', '.nvmrc', 'tsconfig.json', 'eslint.config.js', 'vitest.config.ts', 'vite.config.ts', 'src-tauri/tauri.conf.json', 'src-tauri/tauri.conf.json5', 'src-tauri/tauri.windows.conf.json', 'src-tauri/Tauri.toml', 'src-tauri/Tauri.macos.toml', 'src-tauri/capabilities/default.json', 'src-tauri/permissions/fs.toml', 'src-tauri/Info.plist', 'src-tauri/app.entitlements', 'src-tauri/windows/hooks.nsh', 'src-tauri/wix/main.wxs', 'src-tauri/nsis/installer.nsi', 'src-tauri/gen/android/app/src/main/AndroidManifest.xml', 'src-tauri/gen/apple/project.yml', 'src-tauri/src/lib.rs', 'src-tauri/src/main.rs', 'src-tauri/src/commands.rs', 'src-tauri/src/commands/files.rs'],
+      risk: [...COMMON_RISK, ...RUST_RISK.map((f) => (f.startsWith('crates/') ? f.replace('crates/core/', 'src-tauri/') : f)), 'src-tauri/Cargo.toml', 'src-tauri/Cargo.lock', 'src-tauri/build.rs', 'src-tauri/.cargo/config.toml', 'package.json', 'package-lock.json', '.npmrc', '.nvmrc', 'tsconfig.json', 'eslint.config.js', 'vitest.config.ts', 'vite.config.ts', 'src-tauri/tauri.conf.json', 'src-tauri/tauri.conf.json5', 'src-tauri/tauri.windows.conf.json', 'src-tauri/Tauri.toml', 'src-tauri/Tauri.macos.toml', 'src-tauri/capabilities/default.json', 'src-tauri/permissions/fs.toml', 'src-tauri/Info.plist', 'src-tauri/Entitlements.plist', 'src-tauri/app.entitlements', 'src-tauri/windows/hooks.nsh', 'src-tauri/wix/main.wxs', 'src-tauri/nsis/installer.nsi', 'src-tauri/gen/android/app/src/main/AndroidManifest.xml', 'src-tauri/gen/apple/project.yml', 'src-tauri/src/lib.rs', 'src-tauri/src/main.rs', 'src-tauri/src/commands.rs', 'src-tauri/src/commands/files.rs', 'src-tauri/migrations/0001_init.sql'],
       plain: ['src/App.tsx', 'src/main.ts', 'index.html', 'src-tauri/src/util/format.rs', 'src-tauri/icons/icon.png', 'README.md'],
     },
   };
@@ -637,8 +637,8 @@ describe('the presets (criterion 27, task 5.4)', () => {
     const globs = Object.fromEntries(PRESETS.map((n) => [n, presetPlan(n).config.riskPaths.globs]));
     const common = ['.claude/**', '.github/**', '.gitattributes', '.gitmodules', '.husky/**', '.env.example'];
     for (const n of PRESETS) for (const g of common) assert.ok(globs[n].includes(g), `${n}: ${g}`);
-    const rustBuild = globs.rust.filter((g) => /Cargo|build\.rs|rust-toolchain|\.cargo|clippy|deny\.toml/.test(g));
-    assert.ok(rustBuild.length >= 9, rustBuild.join(' '));
+    const rustBuild = globs.rust.filter((g) => /Cargo|build\.rs|rust-toolchain|\.cargo|clippy|deny\.toml|migrations/.test(g));
+    assert.ok(rustBuild.length >= 10, rustBuild.join(' '));
     for (const g of rustBuild) assert.ok(globs.tauri.includes(g), `tauri: ${g}`);
     const nodeTools = ['package.json', '.npmrc', '.nvmrc', '.node-version', 'tsconfig*.json', 'eslint.config.*', '.eslintrc*', 'vitest.config.*'];
     for (const n of ['nextjs-payload', 'tauri']) for (const g of nodeTools) assert.ok(globs[n].includes(g), `${n}: ${g}`);
@@ -649,8 +649,9 @@ describe('the presets (criterion 27, task 5.4)', () => {
   test('migrations stay immutable once merged and generated files are never hand-edited, in each preset that has them', () => {
     const root = project();
     const rust = presetPlan('rust').config;
-    for (const f of ['migrations/20250101120000_init.sql', 'migrations/2025-01-01-120000_init/up.sql']) assert.ok(anyGlob(rust.guard.immutableOnceMerged, f, { root }), f);
+    for (const f of ['migrations/20250101120000_init.sql', 'migrations/2025-01-01-120000_init/up.sql', 'crates/db/migrations/20250101120000_init.sql']) assert.ok(anyGlob(rust.guard.immutableOnceMerged, f, { root }), f);
     const tauri = presetPlan('tauri').config;
+    assert.ok(anyGlob(tauri.guard.immutableOnceMerged, 'src-tauri/migrations/0001_init.sql', { root }));
     assert.ok(anyGlob(tauri.guard.generated, 'src-tauri/gen/schemas/desktop-schema.json', { root }));
     assert.ok(!anyGlob(tauri.guard.generated, 'src-tauri/gen/android/app/build.gradle.kts', { root }), 'the mobile projects are edited by hand');
   });

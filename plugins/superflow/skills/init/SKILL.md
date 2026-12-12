@@ -24,7 +24,8 @@ pushes. Answer in English until the config names `languages.chat`.
   `MIGRATION.md` for removed keys, and stop; replacing that config is offered only when the user
   asks for it. A missing config is the case this skill is for.
 - The stack, from the files: `package.json` with `next` and `payload` (preset `nextjs-payload`),
-  `src-tauri/tauri.conf.json`, `tauri.conf.json5` or `Tauri.toml` (`tauri`), `Cargo.toml` (`rust`).
+  `src-tauri/tauri.conf.json`, `src-tauri/tauri.conf.json5` or `src-tauri/Tauri.toml` (`tauri`),
+  `Cargo.toml` (`rust`).
 - The presets there are: `<init> --list` (`nextjs-payload`, `rust`, `tauri`). A preset can also be
   a path to a preset JSON file.
 
@@ -89,11 +90,11 @@ lines; never edit the config to make it pass without telling the user.
   who either creates it (`git push <remote> <default branch>:refs/heads/dev`; this skill never
   pushes) or sets `branches.integration` and `branches.protected` to the branches the project has
   (a `master` project protects `master`).
-- `rust` and `tauri`: the gate runs Cargo with `--locked`, so `Cargo.lock` is committed and not
-  ignored. An older library crate lists it in `.gitignore`: tell the user to drop that line. There
-  is no `Cargo.lock`: tell the user to run `cargo generate-lockfile` once (with `--manifest-path
-  src-tauri/Cargo.toml` for `tauri`); an existing one is kept as it is. Either way it is committed
-  (step 6).
+- `rust` and `tauri`: the gate runs Cargo with `--locked`, so `Cargo.lock` (`src-tauri/Cargo.lock`
+  for `tauri`) is committed and not ignored. An older library crate lists it in `.gitignore`: tell
+  the user to drop that line. There is no `Cargo.lock`: tell the user to run `cargo
+  generate-lockfile` once (with `--manifest-path src-tauri/Cargo.toml` for `tauri`); an existing
+  one is kept as it is. Either way it is committed (step 6).
 - `tauri`: the gate runs `npm run lint` and `npm test`, which fail on a missing script (the
   create-tauri-app templates have neither). Read `package.json`; for each one missing, tell the user
   to add the script or to drop its gate step.

@@ -39,13 +39,13 @@
         "**/clippy.toml",
         "**/.clippy.toml",
         "**/deny.toml",
-        "migrations/**"
+        "**/migrations/**"
       ],
       "contentPatterns": ["\\bunsafe\\b", "std::process::Command"],
       "alwaysT3": ["new unsafe code", "a breaking change to the public API of a published crate"]
     },
     "guard": {
-      "immutableOnceMerged": ["migrations/**/*.sql"],
+      "immutableOnceMerged": ["**/migrations/**/*.sql"],
       "removableDirs": ["node_modules", ".next", "dist", "build", "coverage", ".turbo", "tmp", ".cache", "target"]
     },
     "worktree": { "root": ".claude/worktrees" }
