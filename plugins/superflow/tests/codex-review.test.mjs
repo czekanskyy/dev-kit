@@ -74,4 +74,10 @@ describe('codex-review.mjs and review.codex.enabled', () => {
     assert.ok(!r.argv.includes('--model'), 'no model from the checkout');
     assert.equal(r.argv[r.argv.indexOf('--effort') + 1], 'high');
   });
+
+  test('given --caller-config without --effort, the effort is high, never the checkout\'s', () => {
+    const r = codexReview(['--caller-config']);
+    assert.equal(r.status, 0, r.out);
+    assert.equal(r.argv[r.argv.indexOf('--effort') + 1], 'high', 'the checkout names low');
+  });
 });

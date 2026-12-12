@@ -9,8 +9,8 @@
 // config, and review.codex.enabled false makes it exit 3, as in 0.5.0. --caller-config says the
 // caller has read its own config (review step 4 runs this in a worktree of the head under review)
 // and decided that the pass applies: enabled is not read then, and the model comes from --model
-// alone (none: Codex's default), so a reviewed head's config can neither turn the pass off nor pick
-// its model.
+// alone (none: Codex's default) and the effort from --effort alone (none: high), so a reviewed head's
+// config can neither turn the pass off nor pick its model or effort.
 // Exit codes: 0 review printed, 3 Codex unavailable (caller continues single-family), 1 error.
 import { execFileSync, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
@@ -48,7 +48,7 @@ const choice = (tier === 'T3' ? codex.T3 : codex.T2risk) ?? {};
 const callerResolved = process.argv.includes('--caller-config');
 if (codex.enabled === false && !callerResolved) unavailable('disabled in workflow.json (review.codex.enabled)');
 const model = arg('model', callerResolved ? undefined : choice.model);
-const effort = arg('effort', choice.effort ?? 'high');
+const effort = arg('effort', callerResolved ? 'high' : choice.effort ?? 'high');
 const remote = config.branches?.remote ?? 'origin';
 const base = arg('base', `${remote}/${config.branches?.integration ?? 'main'}`);
 const spec = arg('spec', null);

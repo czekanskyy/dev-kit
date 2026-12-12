@@ -27,10 +27,11 @@ This skill reviews only. It never edits, commits or pushes code.
   first (git still lacks the SHA: the PR moved, start again); then `git worktree add --detach <path>
   <SHA>` under `worktree.root` (`.claude/worktrees` of the main checkout when it is unset, as a
   night run does), with `.agent-scope` there holding `review: <SHA>` (untracked; add `/.agent-scope`
-  to `git rev-parse --git-path info/exclude` when that file lacks it, so no pass counts it).
-  `<base>` is the SHA of `<remote>/<baseRefName>` for a PR, else of `<remote>/<integration>`, read
-  once with `git rev-parse` after `git fetch <remote> +<base branch>:refs/remotes/<remote>/<base
-  branch>` and used in every pass.
+  to `git rev-parse --git-path info/exclude` when that file lacks it, so no pass counts it). Run
+  each command there as `git -C <path>` or `(cd <path> && ...)`, never a bare `cd`: the session and
+  its guard stay in the checkout of step 0. `<base>` is the SHA of `<remote>/<baseRefName>` for a
+  PR, else of `<remote>/<integration>`, read once with `git rev-parse` after `git fetch <remote>
+  +<base branch>:refs/remotes/<remote>/<base branch>` and used in every pass.
 - The diff, of that SHA and never of the moving PR (`gh pr diff` can show a later push):
   `git diff <base>...<SHA>`.
 - Evidence: the PR body (for a branch, the description `build` hands over or the user points to,
@@ -120,12 +121,12 @@ the comment with this hidden line, on a line of its own:
 or failed, `no` when step 4 did not apply. A night run merges a task PR only when the latest such
 line for its current head says APPROVE, so a new commit needs a new review comment.
 
-Then, for a PR or a branch, and whenever a moved PR starts the review again, remove the worktree of
-step 1 from the main checkout (the first `worktree` line of `git worktree list --porcelain`) with
-`git worktree remove --force <path>` when `worktree.root` is set and `git -C <path> status
---porcelain --ignored` lists only `.agent-scope` (the guard then lets it go unattended); else, or
-when the removal is refused, leave it and name it in the report with that command, never asking: a
-night run defers a task whose step asks, and a leftover worktree changes no verdict.
+Then, for a PR or a branch, and whenever step 6 starts the review again, remove the worktree of step
+1 from the main checkout (the first `worktree` line of `git worktree list --porcelain`) with `git
+worktree remove --force <path>` when `worktree.root` is set and `git -C <path> status --porcelain
+--ignored` lists only `.agent-scope` (the guard then lets it go unattended); else, or when the
+removal is refused, leave it and name it in the report with that command, never asking: a night run
+defers a task whose step asks, and a leftover worktree changes no verdict.
 
 ## 7. Report
 

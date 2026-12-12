@@ -538,7 +538,9 @@ describe('night skills on one night branch (criteria 18, 19, 23)', () => {
     assert.match(collect, /with `\.agent-scope` there holding `review: <SHA>` \(untracked; add `\/\.agent-scope` to `git rev-parse --git-path info\/exclude` when that file lacks it, so no pass counts it\)/);
     assert.match(review, /run a focused security review of the risk-path hunks of the step 1 diff \(all of it when step 1 took `touchesRisk` as true\)/);
     assert.match(review, /For a branch without a PR, post nothing; the clean-up below still applies/);
-    assert.match(review, /Then, for a PR or a branch, and whenever a moved PR starts the review again, remove the worktree of step 1/);
+    assert.match(review, /Then, for a PR or a branch, and whenever step 6 starts the review again, remove the worktree of step 1/);
+    // Every command in the review worktree runs there without moving the session, so its guard keeps the trusted config.
+    assert.match(review, /Run each command there as `git -C <path>` or `\(cd <path> && \.\.\.\)`, never a bare `cd`: the session and its guard stay in the checkout of step 0\./);
     assert.match(review, /under `worktree\.root` \(`\.claude\/worktrees` of the main checkout when it is unset, as a night run does\)/);
     assert.match(review, /Whether this step applies is decided by the config of step 0 alone: given `--caller-config`, the script does not read `review\.codex\.enabled`, so neither the head under review nor a config missing from the worktree can turn it off/);
     // Run alone it keeps the 0.5.0 opt-out; given --caller-config by review step 4, the reviewed head cannot turn it off.
@@ -599,7 +601,7 @@ describe('night skills on one night branch (criteria 18, 19, 23)', () => {
     assert.match(report, /Advise queueing it again under a new id/);
     assert.match(report, /keep first each tip that holds commits, the local one as `<new name>` and the remote one, when it differs, as `<new name>-remote` \(`git branch`, then `git push <remote> <name>:<name>` for each\); a tip that cannot be read or kept stops the clean-up\. Only then delete the worktree \(what `git -C <worktree> status --porcelain --ignored` lists past `\.agent-scope`, root `\.env\*` and `guard\.removableDirs` goes to the user first; never `--force`\), then the local and the remote branch/);
     // The delete leases the tip kept above, so a push made after the backup is never deleted.
-    assert.match(report, /`git push --force-with-lease=<branch>:<tip read above> <remote> --delete <branch>` also closes its PR; a refused lease means a new push: start again/);
+    assert.match(report, /`git push --force-with-lease=<branch>:<remote tip read above> <remote> --delete <branch>` also closes its PR; none without a remote tip; a refused lease means a new push: fetch it, keep it as `<new name>-remote`, delete with a lease on it\)/);
     // The check comes before the set, so the reason can name the branch that holds the only copy.
     const defer = night.slice(night.indexOf('5. Defer.'));
     assert.ok(defer.indexOf('git merge-base --is-ancestor <its last commit> <branch>') < defer.indexOf('<q> set <id> deferred'), 'the ancestor check comes after the set');
