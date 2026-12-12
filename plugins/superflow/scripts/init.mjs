@@ -35,6 +35,15 @@ const SKILL_NAME = /^[a-z0-9][a-z0-9-]*$/;
 export const SLINT_RECOMMEND =
   'the official Slint plugin: /plugin marketplace add slint-ui/ai-plugins, then /plugin install slint@slint. It starts a local Node MCP server, uses a remote docs MCP server and expects slint-lsp; Slint\'s royalty-free licence asks for visible attribution and does not cover embedded devices.';
 
+/** A file's text, or '' when it cannot be read: a recommendation never stops init. */
+const readOrEmpty = (file) => {
+  try {
+    return fs.readFileSync(file, 'utf8');
+  } catch {
+    return '';
+  }
+};
+
 /** A `slint` dependency line or table in a Cargo.toml. */
 const SLINT_DEP = /^\s*(?:slint\s*=|\[(?:[\w.-]*\.)?dependencies\.slint\])/m;
 
@@ -54,7 +63,7 @@ export function usesSlint(root) {
     }
     for (const e of entries) {
       const p = path.join(dir, e.name);
-      if (e.isFile() && (e.name.endsWith('.slint') || (e.name === 'Cargo.toml' && SLINT_DEP.test(fs.readFileSync(p, 'utf8'))))) return true;
+      if (e.isFile() && (e.name.endsWith('.slint') || (e.name === 'Cargo.toml' && SLINT_DEP.test(readOrEmpty(p))))) return true;
     }
     if (depth >= 3) return false;
     return entries.some((e) => e.isDirectory() && !e.name.startsWith('.') && !skip.has(e.name) && walk(path.join(dir, e.name), depth + 1));

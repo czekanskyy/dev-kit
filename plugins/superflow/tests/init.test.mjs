@@ -10,7 +10,7 @@ import { describe, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { validateProject } from '../scripts/config.mjs';
 import { InitError, SLINT_RECOMMEND, applyInit, ignoreLines, planInit, presetNames, projectId, usesSlint } from '../scripts/init.mjs';
-import { readJson } from '../scripts/lib/config.mjs';
+import { anyGlob, readJson } from '../scripts/lib/config.mjs';
 import { denyList, denyPattern, unquote, yamlProblem } from './helpers.mjs';
 
 const TESTS = path.dirname(fileURLToPath(import.meta.url));
@@ -623,7 +623,21 @@ describe('the presets (criterion 27, task 5.4)', () => {
     const cmds = gateCommands(config);
     assert.ok(cmds.indexOf('npm run build') < cmds.findIndex((c) => c.startsWith('cargo clippy')));
     for (const c of cmds.filter((c) => c.startsWith('cargo '))) assert.match(c, /--manifest-path src-tauri\/Cargo\.toml/);
-    assert.equal(config.guard.packageManager, 'npm');
+  });
+
+  test('tauri fails on a missing frontend test or lint script, and treats capabilities and permissions as risk', () => {
+    const { config } = presetPlan('tauri');
+    for (const key of ['lint', 'test']) assert.doesNotMatch(config.commands[key], /--if-present/, key);
+    const root = project();
+    for (const f of ['src-tauri/capabilities/default.json', 'src-tauri/permissions/fs.toml', 'src-tauri/tauri.conf.json']) assert.ok(anyGlob(config.riskPaths.globs, f, { root }), f);
+    assert.ok(anyGlob(config.stopCheck.codeGlobs, 'src-tauri/src/lib.rs', { root }));
+    assert.ok(config.stopCheck.commands.every((c) => /--check/.test(c)));
+  });
+
+  test('rust checks formatting at stop without rewriting files', () => {
+    const { config } = presetPlan('rust');
+    assert.ok(config.stopCheck.commands.length && config.stopCheck.commands.every((c) => /^cargo fmt .*--check/.test(c)));
+    assert.ok(anyGlob(config.stopCheck.codeGlobs, 'crates/a/src/lib.rs', { root: project() }));
   });
 
   test('nextjs-payload deploys with Coolify, runs e2e from T2, and recommends the Payload plugin on its 3.x branch', () => {
@@ -631,6 +645,16 @@ describe('the presets (criterion 27, task 5.4)', () => {
     assert.ok(preset.skills.includes('deploy') && preset.skills.includes('release-stage'));
     const e2e = config.gate.steps.find((s) => typeof s === 'object' && s.run === 'e2e');
     assert.equal(e2e.minTier, 'T2');
+    assert.deepEqual(e2e.env, { CI: '1' }, 'Playwright never reuses a dev server another checkout started');
+    for (const name of ['typecheck', 'build', 'e2e']) {
+      assert.deepEqual(config.gate.steps.find((s) => typeof s === 'object' && s.run === name).locks, ['next-output'], name);
+    }
+    assert.match(config.commands.typecheck, /^pnpm exec next typegen && pnpm exec tsc --noEmit$/, 'route types exist in a fresh worktree');
+    const root = project();
+    for (const f of ['src/payload-types.ts', 'src/app/(payload)/admin/importMap.js']) assert.ok(anyGlob(config.guard.generated, f, { root }), f);
+    for (const f of ['src/migrations/20250101_120000.ts', 'src/migrations/20250101_120000_add_slug.json']) assert.ok(anyGlob(config.guard.immutableOnceMerged, f, { root }), f);
+    assert.ok(!anyGlob(config.guard.immutableOnceMerged, 'src/migrations/index.ts', { root }), 'the migration registry stays editable');
+    for (const f of ['src/fields/slug.ts', 'src/blocks/hero.ts', 'src/proxy.ts', 'next.config.mjs']) assert.ok(anyGlob(config.riskPaths.globs, f, { root }), f);
     assert.equal(p.recommend.length, 1);
     assert.match(p.recommend[0], /payloadcms\/payload#3\.x/);
     assert.match(p.recommend[0], /payload@payload-marketplace/);
@@ -642,6 +666,17 @@ describe('the presets (criterion 27, task 5.4)', () => {
     assert.throws(() => planInit({ root, preset: { ...base, skills: ['write-tests'], runners: ['jest'] } }), (e) => e instanceof InitError && /runner "jest" has no section/.test(e.message));
     assert.throws(() => planInit({ root, preset: { ...base, runners: ['../skills'] } }), (e) => e instanceof InitError && /lowercase/.test(e.message));
     assert.throws(() => planInit({ root, preset: { ...base, skills: ['write-tests'] } }), (e) => e instanceof InitError && /needs runner sections/.test(e.message));
+  });
+
+  test('init fills Markdown only: another file of a skill template is copied as it is', () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'superflow-templates-'));
+    for (const f of ['agents.md', 'claude.md']) fs.copyFileSync(path.join(TEMPLATES, f), path.join(dir, f));
+    write(dir, 'skills/notes/SKILL.md', '# {project} on {integration}\n');
+    write(dir, 'skills/notes/scripts/run.sh', 'echo {project} {integration}\n');
+    const preset = { name: 'x', config: { branches: { integration: 'dev', protected: ['main'] }, commands: { test: 'npm test' }, gate: { steps: ['test'] } }, skills: ['notes'] };
+    const files = Object.fromEntries(planInit({ root: project(), preset, templatesDir: dir }).files.map((f) => [f.path, f.content]));
+    assert.equal(files['.claude/skills/notes/SKILL.md'], '# demo-app on dev\n');
+    assert.equal(files['.claude/skills/notes/scripts/run.sh'], 'echo {project} {integration}\n');
   });
 
   test('the runner sections take the line endings of the skill they go into', () => {
@@ -665,6 +700,11 @@ describe('init recommends the official Slint plugin for a Slint project (criteri
       [{ 'src-tauri/Cargo.toml': '[dependencies.slint]\nversion = "1.9"\n' }, true],
       [{ 'Cargo.toml': '[dependencies]\nserde = "1"\n# slint later\n' }, false],
       [{ 'node_modules/x/ui.slint': '' }, false],
+      [{ 'target/x/ui.slint': '' }, false],
+      [{ 'dist/ui.slint': '' }, false],
+      [{ 'build/ui.slint': '' }, false],
+      [{ 'Cargo.toml': '[target.x86_64-pc-windows-msvc.dependencies.slint]\nversion = "1.9"\n' }, true],
+      [{ 'Cargo.toml': "[target.'cfg(unix)'.dependencies.slint]\nversion = \"1.9\"\n" }, false],
       [{ '.hidden/ui.slint': '' }, false],
       [{ 'a/b/c/d/ui.slint': '' }, false],
       [{ 'a/b/c/ui.slint': '' }, true],
@@ -674,6 +714,14 @@ describe('init recommends the official Slint plugin for a Slint project (criteri
       for (const [rel, text] of Object.entries(files)) write(root, rel, text);
       assert.equal(usesSlint(root), expected, JSON.stringify(Object.keys(files)));
     }
+  });
+
+  test('does not follow a link out of the project', () => {
+    const outside = project();
+    write(outside, 'ui/app.slint', '');
+    const root = project();
+    fs.symlinkSync(path.join(outside, 'ui'), path.join(root, 'ui'), 'junction');
+    assert.equal(usesSlint(root), false);
   });
 
   test('the dry run prints the Slint line with its warnings for a Slint project, and none otherwise', () => {

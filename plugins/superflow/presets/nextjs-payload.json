@@ -7,7 +7,7 @@
       "install": "pnpm install --frozen-lockfile",
       "lint": "pnpm lint",
       "lintFiles": "pnpm exec eslint {files}",
-      "typecheck": "pnpm exec tsc --noEmit",
+      "typecheck": "pnpm exec next typegen && pnpm exec tsc --noEmit",
       "test": "pnpm exec vitest run",
       "testFiles": "pnpm exec vitest run {files}",
       "build": "pnpm build",
@@ -25,7 +25,7 @@
         { "name": "lint", "run": "lint", "parallel": true },
         { "name": "test", "run": "test", "parallel": true },
         { "name": "build", "run": "build", "parallel": true, "locks": ["next-output"] },
-        { "name": "e2e", "run": "e2e", "minTier": "T2", "parallel": true, "locks": ["next-output"] }
+        { "name": "e2e", "run": "e2e", "minTier": "T2", "parallel": true, "locks": ["next-output"], "env": { "CI": "1" } }
       ],
       "maxParallel": 2
     },
@@ -35,7 +35,7 @@
     },
     "onEdit": [
       {
-        "match": ["src/collections/**", "src/globals/**", "src/payload.config.ts"],
+        "match": ["src/collections/**", "src/globals/**", "src/fields/**", "src/blocks/**", "src/payload.config.ts"],
         "remind": "Payload schema changed: run the generate command, then create a migration with pnpm payload migrate:create."
       }
     ],
@@ -44,16 +44,19 @@
         "src/access/**",
         "src/collections/**",
         "src/globals/**",
+        "src/fields/**",
+        "src/blocks/**",
         "src/migrations/**",
         "src/payload.config.ts",
         "src/middleware.ts",
+        "src/proxy.ts",
         "src/app/api/**",
         "**/route.ts",
         "package.json",
         "pnpm-lock.yaml",
         ".github/**",
         "Dockerfile",
-        "next.config.ts",
+        "next.config.*",
         ".env.example"
       ],
       "contentPatterns": ["process\\.env", "NEXT_PUBLIC_", "[\"']use server[\"']"],
@@ -61,6 +64,10 @@
         "destructive migration: dropping a field or collection, or changing a field type",
         "authentication or access control redesign"
       ]
+    },
+    "guard": {
+      "generated": ["src/payload-types.ts", "src/app/(payload)/admin/importMap.js"],
+      "immutableOnceMerged": ["src/migrations/20*.ts", "src/migrations/20*.json"]
     },
     "worktree": { "root": ".claude/worktrees" }
   },

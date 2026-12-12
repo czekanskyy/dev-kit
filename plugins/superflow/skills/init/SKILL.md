@@ -84,8 +84,15 @@ lines; never edit the config to make it pass without telling the user.
 - `.claude/skills/<name>/`: the project skills of the preset, with the project name and branches
   filled in, and `write-tests` holding a section for each test runner the preset names; adapt them
   to the project (the URLs, environments and smoke checks `deploy` lists).
+- The branches: every preset integrates into `dev` and protects `main`. `git ls-remote --heads
+  <remote> dev` finds none: offer to create `dev` from the default branch, or set
+  `branches.integration` (and `protected`) to the branches the project has.
 - `rust` and `tauri`: the gate runs Cargo with `--locked`, so `Cargo.lock` is committed; with none,
-  `cargo generate-lockfile` makes it once.
+  `cargo generate-lockfile` makes it once. `tauri`: the gate runs `npm run lint` and `npm test`, so
+  the frontend has both scripts.
+- `nextjs-payload`: the e2e step sets `CI=1`; Playwright's `webServer` takes
+  `reuseExistingServer: !process.env.CI`, so the gate never tests a dev server another checkout
+  started.
 - `.gitignore`: gate results, agent worktrees, and the night state and archives next to the queue.
   Proof evidence ignores itself (`prove` writes its own `.gitignore`).
 

@@ -5,8 +5,8 @@
     "branches": { "integration": "dev", "protected": ["main"], "remote": "origin" },
     "commands": {
       "install": "npm ci",
-      "lint": "npm run lint --if-present",
-      "test": "npm run test --if-present",
+      "lint": "npm run lint",
+      "test": "npm test",
       "build": "npm run build",
       "dev": "npm run tauri dev",
       "rustFormat": "cargo fmt --manifest-path src-tauri/Cargo.toml --all --check",
@@ -34,6 +34,7 @@
     "riskPaths": {
       "globs": [
         "src-tauri/capabilities/**",
+        "src-tauri/permissions/**",
         "src-tauri/tauri.conf.json",
         "src-tauri/tauri.*.conf.json",
         "src-tauri/Cargo.toml",
@@ -50,8 +51,7 @@
       ]
     },
     "guard": {
-      "removableDirs": ["node_modules", ".next", "dist", "build", "coverage", ".turbo", "tmp", ".cache", "target"],
-      "packageManager": "npm"
+      "removableDirs": ["node_modules", ".next", "dist", "build", "coverage", ".turbo", "tmp", ".cache", "target"]
     },
     "worktree": { "root": ".claude/worktrees" }
   },
