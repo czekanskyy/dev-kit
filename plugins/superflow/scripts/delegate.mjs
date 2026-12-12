@@ -310,7 +310,8 @@ function gitFiles(places) {
     // The repository's git folder, and each submodule's: under modules/ of the repository and of this
     // checkout's own git folder (where a linked worktree keeps its submodules), nested ones too. Not
     // the submodules of another worktree: git there reads them, not git here.
-    const dirs = new Set([common, ...moduleDirs(path.join(common, 'modules')), ...moduleDirs(path.join(gitDir, 'modules'))]);
+    const unlisted = (dir, code) => state.set(`${key(dir)}/*`, `unlisted ${code}`);
+    const dirs = new Set([common, ...moduleDirs(path.join(common, 'modules'), unlisted), ...moduleDirs(path.join(gitDir, 'modules'), unlisted)]);
     for (const dir of dirs) gitDirFiles(dir, key, state);
     // Every worktree's links and config.worktree (a worktree added or removed meanwhile: gitFilesChanged).
     let ids = [];
@@ -439,11 +440,13 @@ function configWithIncludes(file, key, state, seen = new Set()) {
 }
 
 /** The git folders of submodules below base (a folder with a HEAD file), nested ones too. */
-function moduleDirs(base, out = [], seen = new Set()) {
+function moduleDirs(base, unlisted = () => {}, out = [], seen = new Set()) {
   let names = [];
   try {
     names = fs.readdirSync(base, { withFileTypes: true });
-  } catch {
+  } catch (e) {
+    // missing, or a folder that cannot be listed (unlisted records it: not every submodule gone)
+    if (e.code !== 'ENOENT' && e.code !== 'ENOTDIR') unlisted(base, e.code);
     return out;
   }
   for (const d of names) {
@@ -455,8 +458,8 @@ function moduleDirs(base, out = [], seen = new Set()) {
     seen.add(real);
     if (fs.existsSync(path.join(dir, 'HEAD'))) {
       out.push(dir);
-      moduleDirs(path.join(dir, 'modules'), out, seen);
-    } else moduleDirs(dir, out, seen);
+      moduleDirs(path.join(dir, 'modules'), unlisted, out, seen);
+    } else moduleDirs(dir, unlisted, out, seen);
   }
   return out;
 }
@@ -718,7 +721,7 @@ function nestedGitDir(root, gitDir, entries) {
   const key = (abs) => (inside(root, abs) ? path.relative(root, abs) : abs).replace(/\\/g, '/');
   const state = new Map();
   gitDirFiles(gitDir, key, state);
-  for (const dir of moduleDirs(path.join(gitDir, 'modules'))) gitDirFiles(dir, key, state);
+  for (const dir of moduleDirs(path.join(gitDir, 'modules'), (d, code) => state.set(`${key(d)}/*`, `unlisted ${code}`))) gitDirFiles(dir, key, state);
   try {
     gitDirFiles(path.resolve(gitDir, fs.readFileSync(path.join(gitDir, 'commondir'), 'utf8').trim()), key, state);
   } catch {

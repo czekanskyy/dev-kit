@@ -959,6 +959,20 @@ describe('Grok (a temporary detached worktree, read-only flags, the tree checked
         allow(hooks);
       }
     }
+    // A submodule git folder planted in an empty modules folder whose listing the CLI then denies.
+    {
+      const dir = repo();
+      const modules = path.join(path.resolve(dir, git(dir, 'rev-parse', '--git-common-dir').trim()), 'modules');
+      fs.mkdirSync(modules);
+      const files = { [path.join(modules, 'evil', 'HEAD')]: 'ref: refs/heads/main\n', [path.join(modules, 'evil', 'config')]: '[core]\n\tfsmonitor = planted\n' };
+      try {
+        const r = delegate(dir, ['diff', '--base', 'base'], { mode: 'deny', env: { FAKE_CLI_FILE: modules, FAKE_CLI_TEXT: JSON.stringify(files) } });
+        assert.equal(r.status, 1, r.out);
+        assert.match(r.out, /\.git\/modules/);
+      } finally {
+        allow(modules);
+      }
+    }
     // A hooks folder linked (a junction on Windows) to an empty folder that the CLI writes to and denies.
     {
       const dir = repo();
