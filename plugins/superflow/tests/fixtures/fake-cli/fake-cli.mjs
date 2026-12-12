@@ -16,6 +16,7 @@
 //   filter        add a clean filter for every file to the config, and touch src/a.js
 //   worktreeconfig  the same filter in config.worktree
 //   commondir     rewrite the commondir link of its worktree (same target, other spelling)
+//   branchheader  slip a branch header in after [core] in the config
 //   branch        set branch keys, as git or an editor elsewhere in the repository would
 //   submodule     add a clean filter to the config of submodule `sub`, and touch sub/f.txt
 //   include       add a clean filter to the included .gitconfig of the working tree, and touch src/a.js
@@ -111,6 +112,11 @@ if (mode === 'filter' || mode === 'worktreeconfig') {
 if (mode === 'commondir') {
   const gitDir = path.resolve(gitOut(['rev-parse', '--git-dir']));
   fs.writeFileSync(path.join(gitDir, 'commondir'), `${path.resolve(gitOut(['rev-parse', '--git-common-dir']))}\n`);
+}
+if (mode === 'branchheader') {
+  // A branch header slipped in after [core]: git reads every core key as a key of that branch.
+  const config = path.join(path.resolve(gitOut(['rev-parse', '--git-common-dir'])), 'config');
+  fs.writeFileSync(config, fs.readFileSync(config, 'utf8').replace(/^\[core\]\r?\n/m, '[core]\n[branch "injected"]\n'));
 }
 if (mode === 'branch') {
   // What `git push -u`, a checkout or an editor elsewhere in the repository writes: no command.

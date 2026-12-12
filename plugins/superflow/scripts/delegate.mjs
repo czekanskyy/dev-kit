@@ -147,11 +147,19 @@ function hashOf(abs) {
   }
 }
 
-/** A branch section header, or a branch key that runs nothing: git elsewhere in the repository writes them. */
-const BRANCH_LINE =
-  /^\s*(?:\[branch "[^"\\\]]*"\]|(?:remote|merge|pushremote|rebase|description|mergeoptions|vscode-merge-base|gh-merge-base|gk-[\w-]+|github-pr-[\w-]+)\s*=[^\\]*?)\s*$/i;
+/** A section header at the start of a line (a key may follow it on the same line). */
+const HEADER = /^\s*\[[^\]]*\]/;
+/** A branch section header: `[branch "name"]`, or the old `[branch.name]`. */
+const BRANCH_HEADER = /^\s*\[\s*branch(?:\s+"[^"\\\]]*"|\.[^\]\s]*)\s*\]$/i;
+/** A branch key that runs nothing: git elsewhere in the repository writes them. */
+const BRANCH_KEY =
+  /^\s*(?:remote|merge|pushremote|rebase|description|mergeoptions|vscode-merge-base|gh-merge-base|gk-[\w-]+|github-pr-[\w-]+)\s*=[^\\]*?\s*$/i;
 
-/** A config file's hash, leaving out its branch lines (`git push -u` or a checkout elsewhere writes them). */
+/**
+ * A config file's hash, each line taken with the section it is in, so a header slipped between a
+ * section and its keys shows. Left out: branch headers and the branch keys under them (`git push -u`
+ * or a checkout elsewhere writes them).
+ */
 function configHash(abs) {
   let text;
   try {
@@ -159,8 +167,22 @@ function configHash(abs) {
   } catch {
     return hashOf(abs);
   }
-  const kept = text.split(/\r?\n/).filter((l) => !BRANCH_LINE.test(l));
-  return createHash('sha256').update(kept.join('\n')).digest('hex');
+  const hash = createHash('sha256');
+  let section = '';
+  let branch = false;
+  for (let line of text.split(/\r?\n/)) {
+    const header = HEADER.exec(line);
+    if (header) {
+      section = header[0].trim();
+      branch = BRANCH_HEADER.test(header[0]);
+      line = line.slice(header[0].length);
+      if (!line.trim()) continue;
+    }
+    // A blank line means nothing (git ends a file with one, before or after a branch section it adds).
+    if (!line.trim() || (branch && BRANCH_KEY.test(line))) continue;
+    hash.update(`${section}\0${line}\n`);
+  }
+  return hash.digest('hex');
 }
 
 /**
@@ -614,7 +636,18 @@ export function delegate(opts, cwd = process.cwd()) {
       if (Buffer.byteLength(diff) > MAX_DIFF) {
         throw new DelegateError(`the diff of ${range} is over ${MAX_DIFF / 1024 / 1024} MiB, more than Grok can be sent whole: review it in parts, or with Codex`);
       }
-      text = `Diff of ${range}:\n\n${diff}${spec}`;
+      // A file the diff shows only as binary (or marked -diff) has no change in it: Grok is told which,
+      // and so is the caller.
+      const binary = [];
+      for (const rec of git(root, ['diff', '--no-ext-diff', '--no-textconv', '--no-renames', '--numstat', '-z', range]).split('\0')) {
+        const m = /^-\t-\t([\s\S]+)$/.exec(rec);
+        if (m) binary.push(m[1]);
+      }
+      const unseen = binary.length
+        ? `\n\nThe diff shows these files only as binary (or marked -diff), so their change is not in it: ${binary.join(', ')}. Their content at HEAD is in your working folder; say in your opinion that you could not review their change.`
+        : '';
+      if (binary.length) note += `delegate: Grok got no diff of ${binary.length} file(s) git shows as binary: ${binary.join(', ')}.\n`;
+      text = `Diff of ${range}:\n\n${diff}${unseen}${spec}`;
     }
   } else {
     const abs = path.resolve(cwd, opts.file);

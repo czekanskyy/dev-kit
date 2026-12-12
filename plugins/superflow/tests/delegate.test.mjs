@@ -610,6 +610,26 @@ describe('Grok (a temporary detached worktree, read-only flags, the tree checked
     }
   });
 
+  test('a branch header slipped in between a section and its keys fails the call', () => {
+    for (const cli of ['codex', 'grok']) {
+      const r = delegate(repo(), ['diff', '--cli', cli, '--base', 'base'], { mode: 'branchheader' });
+      assert.equal(r.status, 1, `${cli}: ${r.out}`);
+      assert.match(r.out, /config/);
+    }
+  });
+
+  test('Grok is told which files the diff shows only as binary, and so is the caller', () => {
+    const dir = repo();
+    write(dir, '.gitattributes', '*.dat -diff\n');
+    write(dir, 'data/x.dat', 'text marked as binary\n');
+    git(dir, 'add', '.');
+    git(dir, 'commit', '-q', '-m', 'data');
+    const r = delegate(dir, ['diff', '--cli', 'grok', '--base', 'base']);
+    assert.equal(r.status, 0, r.out);
+    assert.match(only(r).request ?? '', /only as binary[^\n]*data\/x\.dat/);
+    assert.match(r.out, /Grok got no diff of 1 file\(s\) git shows as binary: data\/x\.dat/);
+  });
+
   test('Grok found through a relative or (on Windows) quoted PATH entry still runs from its worktree', () => {
     const dir = repo();
     const bin = grokBin();
