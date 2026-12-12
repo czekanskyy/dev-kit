@@ -409,8 +409,10 @@ describe('build and prove (criterion 25)', () => {
     assert.match(prove, /First make `<main checkout>\/<paths\.reports>\/proof\/\.gitignore` hold exactly `\*` \(write it when missing or different\)/);
     assert.match(prove, /a PR: read `body` and `headRefOid` again now \(another head: post nothing, prove it again\), replace only the Proof section/);
     assert.match(prove, /`git fetch <branches\.remote> pull\/<n>\/head` \(a `FETCH_HEAD` other than `headRefOid` means the PR moved: read it again\)/);
-    assert.match(prove, /run `worktree\.setup` there if set \(`\{slot\}` is `proof-<n>`, `\{path\}` the worktree\)/);
-    assert.match(prove, /the only command here that may fetch the project's locked dependencies/);
+    assert.match(prove, /run `worktree\.setup` there if set \(`\{slot\}` is `proof-<n>`, `\{path\}` the worktree;/);
+    assert.match(prove, /the only command here that may fetch the locked dependencies/);
+    assert.match(prove, /Then work there: run step 0 again there and use that config, spec and brief/);
+    assert.match(prove, /Requests to a local server only \(a host in `guard\.localHosts`\) that runs from this checkout, as for the browser below/);
     assert.match(prove, /Beyond `worktree\.setup` in a worktree this skill adds \(step 1\), never install a tool, a browser or a package to get evidence/);
     assert.match(prove, /`git worktree remove --force <path>` only when `git -C <path> status --porcelain --ignored` lists nothing but `\.agent-scope`, `guard\.removableDirs` folders and root `\.env\*` files \(the guard's own rule\); else leave it and name it in the report/);
   });
