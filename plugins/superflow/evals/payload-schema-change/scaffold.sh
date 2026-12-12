@@ -2,6 +2,8 @@
 # Workspace for the payload behaviour eval: a Payload 3 blog whose posts table already has rows, with
 # the generated types committed and no dependencies installed (so the Payload commands cannot run).
 set -euo pipefail
+# No package registry: an install attempt fails at once instead of reaching the network.
+printf 'registry=http://127.0.0.1:9/\n' > .npmrc
 mkdir -p src/collections
 cat > package.json <<'JSON'
 {

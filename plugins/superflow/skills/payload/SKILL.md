@@ -3,7 +3,6 @@ name: payload
 description: Guides Payload CMS schema work (collections, fields, access, hooks, migrations, generated types, scripts) next to the official Payload skill. Use when editing a Payload config or collection.
 paths:
   - "payload.config.*"
-  - "src/payload.config.*"
   - "src/collections/**"
   - "src/globals/**"
   - "src/blocks/**"
@@ -31,7 +30,9 @@ installed; say so and take the major version from `package.json`).
   since its default branch is Payload 4 content:
   `/plugin marketplace add payloadcms/payload#3.x`, then `/plugin install payload@payload-marketplace`
   (in `.claude/settings.json`: `"source": { "source": "github", "repo": "payloadcms/payload",
-  "ref": "3.x" }` under `extraKnownMarketplaces["payload-marketplace"]`). Until it is installed, use
+  "ref": "3.x" }` under `extraKnownMarketplaces["payload-marketplace"]`, and
+  `"enabledPlugins": { "payload@payload-marketplace": true }` so each teammate gets it). Until it
+  is installed, use
   https://payloadcms.com/docs. Never install it from here: the user reads its skill and hooks first.
 
 ## 2. A schema change, in this order
@@ -42,9 +43,12 @@ installed; say so and take the major version from `package.json`).
    (`payload-types.ts`, the import map, a migration's `.json` snapshot): the next generation
    overwrites it, and a hand edit hides a schema that drifted. Cannot run them here (no
    dependencies, no database): leave the generated files as they are and say both commands are owed.
-3. Create the migration: `payload migrate:create <name>`. Read it before committing. An unexpected
-   `DROP` or rename means the local database drifted from the migrations: fix the database (replay
-   the migrations on a fresh one), never the migration.
+3. Create the migration: `payload migrate:create <name>`, which compares the config with the last
+   migration's snapshot. Read it before committing. An unexpected `DROP` or rename means the
+   config differs from that snapshot in a way you did not intend: a rename read as a drop and an
+   add, or a migration that exists only on another branch. Fix the config, or edit the generated
+   `.ts` migration (never its `.json` snapshot), and mark a data-losing step destructive. Drift
+   from dev mode's schema push shows up at `payload migrate`, and only on a local database.
 4. Prove the migrations replay on an empty database (`payload migrate:fresh`) only against a local
    throwaway database whose URL you read first; never a shared, staging or production one.
 5. A drop, rename, type change or new required field on a table with rows is expand and contract:

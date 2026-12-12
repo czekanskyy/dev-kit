@@ -8,9 +8,6 @@ paths:
   - "pages/**"
   - "src/pages/**"
   - "proxy.*"
-  - "src/proxy.*"
-  - "middleware.*"
-  - "src/middleware.*"
 ---
 
 # Next.js in this project
@@ -29,7 +26,8 @@ come first where they say more.
   in the config): follow it. Never edit between the markers, since `next dev` rewrites them; the
   block is committed like any doc.
 - No block: the docs ship in `node_modules/next/dist/docs/` (16.2 on), with an `llms.txt` index.
-  Grep it for each API before using it, and read the page.
+  Grep it for each API before using it, and read the page; no `llms.txt` there, grep the `.md`
+  files. Older than 16.2, or no such folder: https://nextjs.org/docs for that major version.
 - Never write an API from memory of another version: 16 renamed `middleware` to `proxy`, made
   Cache Components a top-level `cacheComponents` flag (no more `experimental.ppr` or `dynamicIO`)
   and changed `revalidateTag`. A codemod the docs name (`npx @next/codemod@<installed version> ...`)

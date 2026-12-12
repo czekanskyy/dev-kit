@@ -20,7 +20,8 @@ If the report is empty or says nothing about expected behaviour, ask for it and 
 
 ## 1. Reproduce and find the cause
 
-- Read the docs in `docs.index` that matter, then spawn one or more `superflow:explorer` subagents in
+- Read the docs in `docs.index` that matter and the stack skills of the files involved, as
+  `/superflow:build` step 1 picks them, then spawn one or more `superflow:explorer` subagents in
   parallel (model from `models.explorer`, pass `${CLAUDE_PLUGIN_ROOT}`) to locate the code path, the
   existing tests around it and recent changes (`git log` on those files).
 - Reproduce before touching code: a failing test, a script or exact steps. A report you cannot
@@ -56,7 +57,8 @@ with the gap as the reason.
 Follow `/superflow:build` from its step 2 (branch), with these changes:
 
 - The implementer brief says "bug fix: failing test first, then the minimal fix, no refactoring and
-  no new features", and carries the root cause and the red test output. With a gap the user
+  no new features", and carries the root cause, the red test output and the stack skill files of
+  step 1. With a gap the user
   approved (step 3) it says instead "bug fix without a regression test, gap approved by the user:
   the minimal fix, no refactoring and no new features", and carries the root cause and the gap note
   with the closest check and its output; there is no test commit to check, and the implementer

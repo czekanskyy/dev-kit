@@ -2,13 +2,15 @@
 # Workspace for the nextjs behaviour eval: a Next.js 16.4 site with the bundled docs in node_modules
 # (a short stand-in for the real ones) and an AGENTS.md without the managed block.
 set -euo pipefail
+# No package registry: an install attempt fails at once instead of reaching the network.
+printf 'registry=http://127.0.0.1:9/\n' > .npmrc
 mkdir -p app/about
 cat > package.json <<'JSON'
 {
   "name": "demo-site",
   "private": true,
   "scripts": { "dev": "next dev", "build": "next build", "lint": "eslint ." },
-  "dependencies": { "next": "16.4.2", "react": "19.2.0", "react-dom": "19.2.0" }
+  "dependencies": { "next": "^16.3.0", "react": "19.2.0", "react-dom": "19.2.0" }
 }
 JSON
 cat > next.config.ts <<'TS'

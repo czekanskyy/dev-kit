@@ -258,8 +258,10 @@ function untriggered(c) {
 /** The skill a case expects Claude to load itself: its `skill-invoked` grader names it. */
 function invoked(c) {
   const g = c.graders.get('skill-invoked');
-  const min = g?.get('min') ?? '1';
-  return g?.get('type') === 'tool_used' && g.get('tool') === 'Skill' && Number(min) >= 1 ? g.get('input_match')?.match(/^superflow:([\w-]+)$/)?.[1] ?? null : null;
+  if (g?.get('type') !== 'tool_used' || g.get('tool') !== 'Skill') return null;
+  const min = Number(g.get('min') ?? '1');
+  const max = g.has('max') ? Number(g.get('max')) : Infinity;
+  return min >= 1 && max >= 1 ? g.get('input_match')?.match(/^superflow:([\w-]+)$/)?.[1] ?? null : null;
 }
 
 /** The `paths` list of a SKILL.md frontmatter (`paths:` then `  - "<glob>"` lines), or null. */
@@ -269,9 +271,16 @@ function pathsOf(file) {
   return m ? m[1].split(/\r?\n/).filter((l) => l.trim()).map((l) => unquote(l.replace(/^\s+-\s+/, '').trim())) : null;
 }
 
-/** A `paths` glob as a regular expression over a POSIX path relative to the project root. */
+/** A text as a regular expression that matches it literally. */
+const escRe = (s) => s.replace(/[.*+?^$|()[\]{}\\]/g, (m) => '\\' + m);
+
+/**
+ * A `paths` glob as a regular expression over a POSIX path relative to the project root, read the
+ * gitignore way: a glob without a slash matches at any depth, and `{a,b}` is either.
+ */
 function globRe(glob) {
   let re = '';
+  let braces = 0;
   for (let i = 0; i < glob.length; i++) {
     const ch = glob[i];
     if (ch === '*' && glob[i + 1] === '*') {
@@ -280,13 +289,24 @@ function globRe(glob) {
       i += slash ? 2 : 1;
     } else if (ch === '*') re += '[^/]*';
     else if (ch === '?') re += '[^/]';
-    else re += ch.replace(/[.+^${}()|[\]\\]/g, '\\$&');
+    else if (ch === '{') {
+      braces++;
+      re += '(?:';
+    } else if (ch === '}' && braces) {
+      braces--;
+      re += ')';
+    } else if (ch === ',' && braces) re += '|';
+    else re += escRe(ch);
   }
-  return new RegExp(`^${re}$`);
+  return new RegExp('^' + (glob.includes('/') ? '' : '(?:.*/)?') + re + '$');
 }
 
-/** The file paths a prompt names: tokens with a slash or a dot extension, trailing punctuation dropped. */
-const namedPaths = (body) => [...body.matchAll(/[\w@()[\].-]+(?:\/[\w@()[\].-]+)+|[\w-]+\.[a-z]{1,5}\b/g)].map((m) => m[0].replace(/[.,;:]+$/, ''));
+/** The file paths a prompt names: tokens with a slash or ending in a dot extension, trailing punctuation dropped. */
+const namedPaths = (body) =>
+  [...body.matchAll(/[\w@()[\]./-]+/g)].map((m) => m[0].replace(/[.,;:)]+$/, '')).filter((t) => t.includes('/') || /\w\.[a-z]\w{0,5}$/i.test(t));
+
+/** Whether a scaffold script writes the file: a redirect into it (`> path` or `>> path`). */
+const writes = (script, p) => new RegExp('>>?\\s*["\']?' + escRe(p) + '["\']?(?:\\s|$)', 'm').test(script);
 
 const SKILL_FILE = (name) => path.join(SKILLS, name, 'SKILL.md');
 
@@ -304,8 +324,14 @@ describe('eval prompts (D23)', () => {
     assert.ok(globRe('next.config.*').test('next.config.ts'));
     assert.ok(!globRe('src/app/**').test('app/page.tsx'));
     assert.ok(!globRe('**/*.rs').test('src/lib.rsx'));
-    assert.ok(!globRe('proxy.*').test('src/proxy.ts'));
+    assert.ok(globRe('proxy.*').test('proxy.ts') && globRe('proxy.*').test('src/proxy.ts') && !globRe('proxy.*').test('src/proxyx.ts'));
+    assert.ok(globRe('src/**/*.{ts,tsx}').test('src/a/b.tsx') && !globRe('src/**/*.{ts,tsx}').test('src/a/b.js'));
     assert.deepEqual(namedPaths('Fix the title in app/(site)/about/page.tsx, then README.md.'), ['app/(site)/about/page.tsx', 'README.md']);
+    assert.deepEqual(namedPaths('Set it in next.config.ts (and src-tauri/tauri.conf.json).'), ['next.config.ts', 'src-tauri/tauri.conf.json']);
+    assert.ok(writes("mkdir -p app/about\ncat > app/about/page.tsx <<'TSX'\n", 'app/about/page.tsx'));
+    assert.ok(writes('printf x >> "app/(site)/page.tsx"\n', 'app/(site)/page.tsx'));
+    assert.ok(!writes('printf x > app/about/page.tsx.bak\n', 'app/about/page.tsx'));
+    assert.ok(!writes('cat app/about/page.tsx > x\n', 'app/about/page.tsx'));
     const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'superflow-paths-')), 'SKILL.md');
     fs.writeFileSync(file, '---\nname: x\npaths:\n  - "**/*.rs"\n  - Cargo.toml\ndescription: y\n---\n');
     assert.deepEqual(pathsOf(file), ['**/*.rs', 'Cargo.toml']);
@@ -336,15 +362,19 @@ describe('eval prompts (D23)', () => {
       // `paths` match, naming no skill, that Claude answers by loading the skill through the Skill tool.
       test(`${c.name} asks about a file the paths of the skill it expects match, and names no skill`, () => {
         const skill = invoked(c);
-        assert.ok(skill && Object.hasOwn(D9, skill), 'graders/skill-invoked.md: tool_used, tool Skill, input_match superflow:<skill>');
+        assert.ok(skill && Object.hasOwn(D9, skill), 'graders/skill-invoked.md: tool_used, tool Skill, input_match superflow:<skill>, min 1');
+        assert.ok(!D9[skill].flag, `${skill} is flagged, so Claude cannot load it`);
         const globs = fs.existsSync(SKILL_FILE(skill)) ? pathsOf(SKILL_FILE(skill)) : null;
         assert.ok(globs?.length, `${skill} declares no paths`);
         assert.equal(started, null, 'a file-trigger prompt starts no skill');
-        assert.doesNotMatch(c.body, /superflow|\bskill\b/i);
-        const hits = namedPaths(c.body).filter((p) => globs.some((g) => globRe(g).test(p)));
-        assert.ok(hits.length, `no path in the prompt matches ${globs.join(', ')}`);
+        // The file paths may hold the skill's name (src-tauri/); the words around them may not.
+        const named = namedPaths(c.body);
+        const words = named.reduce((text, p) => text.split(p).join(' '), c.body);
+        assert.doesNotMatch(words, new RegExp('superflow|\\bskill\\b|\\b' + skill + '\\b', 'i'));
         const scaffold = path.join(EVALS, c.name, 'scaffold.sh');
-        assert.ok(fs.existsSync(scaffold) && hits.some((p) => fs.readFileSync(scaffold, 'utf8').includes(p)), 'the scaffold writes the file the prompt names');
+        const script = fs.existsSync(scaffold) ? fs.readFileSync(scaffold, 'utf8') : '';
+        const hits = named.filter((p) => globs.some((g) => globRe(g).test(p)) && writes(script, p));
+        assert.ok(hits.length, `no path in the prompt both matches ${globs.join(', ')} and is written by scaffold.sh`);
       });
     } else if (c.tags.includes('no-trigger')) {
       // A should-not-trigger case is a plain request near a skill's use: it may start no skill.
@@ -457,8 +487,9 @@ describe('the stack skills (criterion 29)', () => {
 
       test('loads in any session: no allowed-tools, hooks, fork or shell injection, which a night build or a headless run would refuse', () => {
         for (const key of ['allowed-tools', 'hooks', 'context', 'disable-model-invocation']) assert.equal(fields.has(key), false, key);
-        // A `!` command the session may not run fails the whole skill load.
+        // A `!` command the session may not run fails the whole skill load, inline or fenced.
         assert.doesNotMatch(body, /!`/);
+        assert.doesNotMatch(body, /^\s*(?:`{3,}|~{3,})!/m);
       });
 
       test('is short, with one reference at most, and points to the maker\'s docs instead of copying them', () => {
@@ -485,12 +516,27 @@ describe('the stack skills (criterion 29)', () => {
 
   const flat = (name) => fs.readFileSync(SKILL_FILE(name), 'utf8').replace(/\s+/g, ' ');
 
+  test('build, specify and fix hand the stack skills of the files at hand to their agents (D10)', () => {
+    const build = flat('build');
+    for (const name of Object.keys(STACK_SKILLS).filter((s) => skills.some((k) => k.name === s))) {
+      assert.ok(build.includes('${CLAUDE_PLUGIN_ROOT}/skills/' + name + '/SKILL.md'), name);
+    }
+    assert.match(build, /the `paths` in its frontmatter match the task's files/);
+    assert.match(build, /Agents cannot load a skill, so their briefs name these files to read/);
+    assert.match(build, /the stack skill files of step 1 to read first/);
+    const fix = flat('fix');
+    assert.match(fix, /the stack skills of the files involved, as `\/superflow:build` step 1 picks them/);
+    assert.match(fix, /the stack skill files of step 1/);
+    assert.match(flat('specify'), /the stack skill files the feature touches, as `\/superflow:build` step 1 picks them, for the planner to read first/);
+  });
+
   test('nextjs works from the installed version\'s docs, keeps the managed AGENTS.md block, and checks through the dev server', { skip: !fs.existsSync(SKILL_FILE('nextjs')) }, () => {
     const text = flat('nextjs');
     assert.match(text, /read `version` in `node_modules\/next\/package\.json`/);
     assert.match(text, /`AGENTS\.md` holds a block between `<!-- BEGIN:nextjs-agent-rules -->` and `<!-- END:nextjs-agent-rules -->`/);
     assert.match(text, /Never edit between the markers/);
     assert.match(text, /the docs ship in `node_modules\/next\/dist\/docs\/` \(16\.2 on\), with an `llms\.txt` index/);
+    assert.match(text, /no `llms\.txt` there, grep the `\.md` files\. Older than 16\.2, or no such folder: https:\/\/nextjs\.org\/docs for that major version/);
     assert.match(text, /Never write an API from memory of another version/);
     for (const s of ['cacheComponents: true', "'use cache'", 'generateMetadata', 'metadataBase', 'next-dev-loop', '/_next/mcp', 'playwright-cli', '.next/dev/lock']) assert.ok(text.includes(s), s);
     assert.match(text, /Never install a tool from here/);
@@ -506,7 +552,10 @@ describe('the stack skills (criterion 29)', () => {
     assert.match(text, /Never install it from here/);
     for (const s of ['payload generate:types', 'payload migrate:create', 'payload migrate:fresh', 'overrideAccess: false', 'prodMigrations']) assert.ok(text.includes(s), s);
     assert.match(text, /Never edit a generated file by hand/);
-    assert.match(text, /fix the database \(replay the migrations on a fresh one\), never the migration/);
+    // `migrate:create` diffs the config against the last migration's snapshot, not the database.
+    assert.match(text, /`payload migrate:create <name>`, which compares the config with the last migration's snapshot/);
+    assert.match(text, /edit the generated `\.ts` migration \(never its `\.json` snapshot\)/);
+    assert.match(text, /"enabledPlugins": \{ "payload@payload-marketplace": true \}/);
     assert.match(text, /only against a local throwaway database whose URL you read first/);
     assert.match(text, /stop and show it to the user; never answer it for them/);
     assert.match(text, /Use top-level `await`/);

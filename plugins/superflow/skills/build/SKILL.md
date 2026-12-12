@@ -24,6 +24,10 @@ their environment and need it to run `config.mjs` and `risk.mjs`.
   its tier, files and tests. If the spec has an open `Needs decision` row that this task depends on,
   stop and ask the user (one `AskUserQuestion` round).
 - No tier given: classify with the `/superflow:triage` rules. T0 belongs in `/superflow:tweak`.
+- Stack skills: read the stack skill of each stack the task touches (the `paths` in its frontmatter
+  match the task's files) and follow it in every step: `${CLAUDE_PLUGIN_ROOT}/skills/nextjs/SKILL.md`
+  for Next.js and `${CLAUDE_PLUGIN_ROOT}/skills/payload/SKILL.md` for Payload. Agents cannot load a
+  skill, so their briefs name these files to read.
 - Models: implementer from `models.implementer` (T1, T2) or `models.implementerT3` (T3); reviewer
   from `models.reviewerT1` (T1) or `models.reviewer` (T2, T3). Pass `model` (alias) and `effort` on
   each Agent call when they differ from the agent's default.
@@ -58,8 +62,8 @@ their environment and need it to run `config.mjs` and `risk.mjs`.
 
 Spawn `superflow:implementer` with a brief containing: the plugin root, spec path and task id (or the
 full brief), tier, expected files, acceptance criteria, branch and base, stage, commit summary hint,
-and the test rule from step 1 in words: "test first", "tests with the code" or "visual: e2e or
-snapshots". For a bug it says "bug fix: failing test first, then the minimal fix, no refactoring and
+the stack skill files of step 1 to read first, and the test rule from step 1 in words: "test first",
+"tests with the code" or "visual: e2e or snapshots". For a bug it says "bug fix: failing test first, then the minimal fix, no refactoring and
 no new features", as `/superflow:fix` does.
 
 On return:
