@@ -30,7 +30,7 @@
 //   writefiles    write each file of the JSON object FAKE_CLI_TEXT
 //   swapplant     swap the folder FAKE_CLI_FILE for a link to a copy and add FAKE_CLI_TEXT to its config
 //   relink        point the link FAKE_CLI_FILE at an identical copy of what it reaches
-//   rmfile        delete FAKE_CLI_FILE
+//   rmfile        delete FAKE_CLI_FILE (a folder with all in it)
 //   gitin         run git with the JSON arguments FAKE_CLI_TEXT in the folder FAKE_CLI_FILE
 //   writefile     write FAKE_CLI_TEXT to FAKE_CLI_FILE in its working directory
 //   swapdir       replace src/ with a link to an identical copy in <marker dir>/kept-src
@@ -212,8 +212,8 @@ if (mode === 'relink') {
   fs.symlinkSync(copy, link, folder ? 'junction' : 'file');
 }
 if (mode === 'rmfile') {
-  // FAKE_CLI_FILE deleted, as git deletes a worktree's .git file first when it removes the worktree.
-  fs.rmSync(path.resolve(process.cwd(), process.env.FAKE_CLI_FILE));
+  // FAKE_CLI_FILE deleted (a folder with all in it), as git removes a worktree: its .git file first.
+  fs.rmSync(path.resolve(process.cwd(), process.env.FAKE_CLI_FILE), { recursive: true, force: true });
 }
 if (mode === 'gitin') {
   // git elsewhere in the repository meanwhile: the arguments FAKE_CLI_TEXT (JSON) in the folder FAKE_CLI_FILE.

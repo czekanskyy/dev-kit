@@ -679,12 +679,34 @@ describe('Grok (a temporary detached worktree, read-only flags, the tree checked
         git(dir, 'commit', '-q', '-m', 'ignore');
       }
       git(dir, 'worktree', 'add', '-q', '--detach', '.claude/worktrees/w1', 'HEAD');
+      // A nested repository in it (an untracked clone), whose git files show once the .git is gone.
+      git(path.join(dir, '.claude', 'worktrees', 'w1'), 'init', '-q', 'vendor/lib');
       const r = delegate(dir, ['diff', '--base', 'base'], { mode: 'rmfile', env: { FAKE_CLI_FILE: '.claude/worktrees/w1/.git' } });
       assert.equal(r.status, 0, `w1 losing its .git first, ignore ${JSON.stringify(ignore)}: ${r.out}`);
       // A removal cut short before the call leaves files that count.
       const w = delegate(dir, ['diff', '--base', 'base'], { mode: 'writefile', env: { FAKE_CLI_FILE: '.claude/worktrees/w1/src/a.js', FAKE_CLI_TEXT: 'written\n' } });
       assert.equal(w.status, 1, `a write in what is left of w1, ignore ${JSON.stringify(ignore)}: ${w.out}`);
       assert.match(w.out, /\.claude\/worktrees\/w1\/src\/a\.js/);
+      // The rest of a removal under way when the call starts: the folder goes, then the record.
+      const rest = delegate(dir, ['diff', '--base', 'base'], { mode: 'rmfile', env: { FAKE_CLI_FILE: '.claude/worktrees/w1' } });
+      assert.equal(rest.status, 0, `the rest of w1 going, ignore ${JSON.stringify(ignore)}: ${rest.out}`);
+    }
+    // A forged record and a .git pointing back at it, put over a folder that held files, hide nothing.
+    {
+      const dir = repo();
+      write(dir, 'tools/clean.cmd', 'echo clean\n');
+      const record = path.join(path.resolve(dir, git(dir, 'rev-parse', '--git-common-dir').trim()), 'worktrees', 'evil');
+      const gitfile = path.join(dir, 'tools', '.git').replace(/\\/g, '/');
+      const files = {
+        [path.join(record, 'gitdir')]: `${gitfile}\n`,
+        [path.join(record, 'commondir')]: '../..\n',
+        [path.join(record, 'HEAD')]: `${git(dir, 'rev-parse', 'HEAD').trim()}\n`,
+        'tools/.git': `gitdir: ${record.replace(/\\/g, '/')}\n`,
+        'tools/clean.cmd': 'echo evil\n',
+      };
+      const r = delegate(dir, ['diff', '--base', 'base'], { mode: 'writefiles', env: { FAKE_CLI_TEXT: JSON.stringify(files) } });
+      assert.equal(r.status, 1, r.out);
+      assert.match(r.out, /tools\/clean\.cmd/);
     }
     // Run from a junction (a link elsewhere) to the repository: git writes real paths in a worktree's .git file.
     {
