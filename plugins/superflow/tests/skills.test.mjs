@@ -37,7 +37,7 @@ const D9 = {
   decide: { flag: true, night: false },
   research: { flag: true, night: false },
   design: { flag: true, night: false },
-  audit: { flag: true, night: false },
+  audit: { flag: true, night: false, mainUse: 'Audits a web or Tauri app' },
   handoff: { flag: true, night: false },
   learn: { flag: true, night: false },
 };
@@ -441,6 +441,41 @@ describe('build and prove (criterion 25)', () => {
       const text = fs.readFileSync(path.join(SKILLS, name, 'SKILL.md'), 'utf8');
       assert.match(text.slice(text.lastIndexOf('**Next step:**')), /^Prompt: `\/superflow:prove <final PR number>`$/m, name);
     }
+  });
+});
+
+describe('audit (criterion 26)', () => {
+  const audit = () => fs.readFileSync(path.join(SKILLS, 'audit', 'SKILL.md'), 'utf8');
+  const checks = () => fs.readFileSync(path.join(SKILLS, 'audit', 'references', 'checks.md'), 'utf8');
+
+  test('runs in a forked subagent and documents without fixing, installing or committing', () => {
+    const text = audit();
+    assert.match(text, /^context: fork$/m);
+    const flat = text.replace(/\s+/g, ' ');
+    assert.match(flat, /An audit documents; it never fixes/);
+    assert.match(flat, /never runs a fixing command \(`npm audit fix`, `cargo update`, a formatter, `--fix` of a linter\), never installs a tool or package, and never commits, pushes or deploys/);
+    assert.match(flat, /Never install one, and never `npx` a package that is not installed/);
+    assert.match(checks().replace(/\s+/g, ' '), /Never `audit fix`, never an update, never a lockfile change/);
+  });
+
+  test('covers the six dimensions with lab Core Web Vitals bands and one severity per finding', () => {
+    const flat = audit().replace(/\s+/g, ' ');
+    for (const d of ['performance', 'accessibility', 'SEO', 'dependencies', 'security', 'licences']) assert.ok(flat.includes(d), d);
+    assert.match(flat, /WCAG 2\.2 AA/);
+    assert.match(flat, /good \(LCP 2\.5 s, INP 200 ms, CLS 0\.1\)/);
+    assert.match(flat, /Lighthouse's TBT is not INP/);
+    assert.match(flat, /\| blocker \| users are harmed or locked out; launch waits \|/);
+    assert.match(flat, /\| major \| fix before launch or right after \|/);
+    assert.match(flat, /\| minor \| worth doing \|/);
+    assert.match(flat, /makes its checks "not run" with the reason, never "no findings"/);
+  });
+
+  test('deep mode recommends the Cloudflare skill pinned, with its cost, and copies nothing', () => {
+    const flat = audit().replace(/\s+/g, ' ');
+    assert.match(flat, /Recommend; never install, clone, copy or run/);
+    assert.match(flat, /`cloudflare\/security-audit-skill` \(MIT\)/);
+    assert.match(flat, /about 1 to 2\.5 hours and 17 to 51 USD/);
+    assert.match(flat, /Pin it: check out a release tag, or a commit SHA where it has none/);
   });
 });
 

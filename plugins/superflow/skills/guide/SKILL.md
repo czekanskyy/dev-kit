@@ -73,6 +73,7 @@ When the question is which skill fits, pick from the whole set:
 | `/superflow:align` | docs and agent setup out of step with the code (starts only when you type it) |
 | `/superflow:upgrade` | the periodic dependency review (starts only when you type it) |
 | `/superflow:queue` | planning a night run (starts only when you type it) |
+| `/superflow:audit` | an app audit (lab Web Vitals, WCAG 2.2 AA, SEO, dependencies, security, licences) as a report; never fixes (starts only when you type it) |
 | `/superflow:night` | the night run itself, typed by you |
 | `/superflow:report` | the report that ends a night run, or the morning digest |
 | `/superflow:guide` | this guide: where the work stands and what to run next |
