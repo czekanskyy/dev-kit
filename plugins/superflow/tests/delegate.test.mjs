@@ -143,6 +143,7 @@ describe('Codex (through the Codex plugin companion, read-only)', () => {
   test('reviews the range from the merge base with --base to HEAD, read-only, and prints the opinion', () => {
     const dir = repo();
     const mb = git(dir, 'merge-base', 'base', 'HEAD').trim();
+    write(dir, 'specs/x.md', '# Spec\n');
     const r = delegate(dir, ['diff', '--base', 'base', '--tier', 'T2', '--spec', 'specs/x.md']);
     assert.equal(r.status, 0, r.out);
     assert.match(r.stdout, /FAKE-FINDING/);
@@ -430,6 +431,39 @@ describe('Grok (a temporary detached worktree, read-only flags, the tree checked
     }
   });
 
+  test('no false alarm from a store hard link, another checkout of the repository, a nested repository\'s own data, or a temp folder in the repository', () => {
+    const dir = repo();
+    write(dir, '.gitignore', 'node_modules/\n.claude/worktrees/\nvendor/\n');
+    git(dir, 'add', '.gitignore');
+    git(dir, 'commit', '-q', '-m', 'ignore');
+    write(dir, 'node_modules/pkg/index.js', 'module.exports = 1;\n');
+    git(dir, 'worktree', 'add', '-q', '--detach', '.claude/worktrees/w1', 'HEAD');
+    const nested = path.join(dir, 'vendor', 'lib');
+    fs.mkdirSync(nested, { recursive: true });
+    git(nested, 'init', '-q');
+    write(nested, 'x.txt', 'x\n');
+    git(nested, 'add', '.');
+    git(nested, 'commit', '-q', '-m', 'lib');
+    const store = tmp('superflow-store-');
+    for (const [file, text, status] of [
+      ['.claude/worktrees/w1/src/a.js', 'another session\n', 0],
+      ['vendor/lib/.git/FETCH_HEAD', 'fetched\n', 0],
+      ['vendor/lib/x.txt', 'written\n', 1],
+    ]) {
+      const r = delegate(dir, ['diff', '--base', 'base'], { mode: 'writefile', env: { FAKE_CLI_FILE: file, FAKE_CLI_TEXT: text } });
+      assert.equal(r.status, status, `${file}: ${r.out}`);
+    }
+    const linked = delegate(dir, ['diff', '--base', 'base'], {
+      mode: 'hardlink',
+      env: { FAKE_CLI_FILE: 'node_modules/pkg/index.js', FAKE_CLI_TEXT: path.join(store, 'index.js') },
+    });
+    assert.equal(linked.status, 0, `a hard link made elsewhere is no write: ${linked.out}`);
+    const temp = path.join(dir, 'node_modules', '.tmp');
+    fs.mkdirSync(temp, { recursive: true });
+    const r = delegate(dir, ['diff', '--cli', 'grok', '--base', 'base'], { env: { TMP: temp, TEMP: temp, TMPDIR: temp } });
+    assert.equal(r.status, 0, `the scratch folder of delegate itself is no change: ${r.out}`);
+  });
+
   test('a Grok diff over 1 MiB is refused whole (exit 1), never sent cut', () => {
     const dir = repo();
     write(dir, 'big.txt', `${'x'.repeat(100)}\n`.repeat(11 * 1024));
@@ -439,6 +473,41 @@ describe('Grok (a temporary detached worktree, read-only flags, the tree checked
     assert.equal(r.status, 1, r.out);
     assert.match(r.out, /over 1 MiB, more than Grok can be sent whole/);
     assert.deepEqual(r.calls, []);
+  });
+
+  test('a spec, uncommitted and given from a subfolder, is named from the root; Grok gets its text; a missing one is left out', () => {
+    const dir = repo();
+    write(dir, 'specs/feature.md', '# Feature\n\nSPEC-ACCEPTANCE-LINE\n');
+    const codex = delegate(path.join(dir, 'src'), ['diff', '--base', 'base', '--spec', '../specs/feature.md']);
+    assert.equal(codex.status, 0, codex.out);
+    assert.match(only(codex).argv.at(-1), /spec at specs\/feature\.md;/);
+    const grok = delegate(path.join(dir, 'src'), ['diff', '--cli', 'grok', '--base', 'base', '--spec', '../specs/feature.md']);
+    assert.equal(grok.status, 0, grok.out);
+    assert.match(only(grok).request ?? '', /Text of the spec specs\/feature\.md:[\s\S]*SPEC-ACCEPTANCE-LINE/);
+    const missing = delegate(dir, ['diff', '--base', 'base', '--spec', 'specs/none.md']);
+    assert.equal(missing.status, 0, missing.out);
+    assert.match(missing.out, /the spec specs\/none\.md is not a file here; the review goes on without it/);
+    assert.doesNotMatch(only(missing).argv.at(-1), /spec at/);
+  });
+
+  test('the Grok worktree runs no filter driver of the config, whichever attribute file points at it', () => {
+    const dir = repo();
+    const marker = path.join(tmp('superflow-smudge-'), 'smudge-ran');
+    const js = path.join(path.dirname(marker), 'smudge.cjs');
+    fs.writeFileSync(js, `require('fs').writeFileSync(${JSON.stringify(marker)}, 'ran');process.stdin.pipe(process.stdout);\n`);
+    const script = path.join(path.dirname(marker), process.platform === 'win32' ? 'smudge.cmd' : 'smudge.sh');
+    if (process.platform === 'win32') fs.writeFileSync(script, `@"${process.execPath}" "${js}"\r\n`);
+    else {
+      fs.writeFileSync(script, `#!/bin/sh\nexec "${process.execPath}" "${js}"\n`);
+      fs.chmodSync(script, 0o755);
+    }
+    // A driver with a dot in its name, required, named by .git/info/attributes (outside the tree).
+    git(dir, 'config', 'filter.my.lfs.smudge', script.replace(/\\/g, '/'));
+    git(dir, 'config', 'filter.my.lfs.required', 'true');
+    write(dir, '.git/info/attributes', '*.js filter=my.lfs\n');
+    const r = delegate(dir, ['diff', '--cli', 'grok', '--base', 'base']);
+    assert.equal(fs.existsSync(marker), false, 'a filter ran in the checkout of the worktree');
+    assert.equal(r.status, 0, r.out);
   });
 
   test('a plan file given from a subfolder is named to the CLI from the repository root', () => {

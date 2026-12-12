@@ -14,15 +14,17 @@
 // can neither turn the pass off nor pick its model or effort.
 // Grok runs `grok -p` with only `--tools read_file,grep,list_dir`, deny rules for MCP tools, shell,
 // edits and fetches, `--sandbox read-only` and `--permission-mode dontAsk` in a temporary detached
-// worktree at HEAD (checked out with no attribute of the tree, so no filter runs), with the request
-// (the diff, or the plan or decision file) in a temporary file, so a write lands outside this checkout.
-// Before and after the call: the git files (the repository's config, config.worktree, hooks and info,
-// the worktree links, every global, system and included config) are read from disk before any git
-// runs; then the working trees, from git's lists (index, untracked, ignored) and each file's content
-// on disk (inside an ignored folder, an untracked repository or a submodule, each file's size and
-// times), links as links, with no status or diff, so no driver of a config runs. git is found on PATH once, before
-// the CLI, and every call has fsmonitor, hooks and replace refs off. A CLI that changed one fails the
-// call, the files are named and the opinion dropped. Once Grok ran, its worktree goes without git.
+// worktree at HEAD (checked out with every filter driver of the config emptied, so no filter runs),
+// with the request (the diff and the spec, or the plan or decision file) in a temporary file, so a
+// write lands outside this checkout.
+// Before and after the call: the git files (the repository's config, config.worktree, hooks and
+// info, the worktree links, every global, system and included config) are read from disk before any
+// git runs; then the working trees, from git's lists (index, untracked, ignored) and each file's
+// content on disk (inside an ignored folder, an untracked repository or a submodule, each file's
+// size, modification time and id), links as links, with no status or diff, so no driver of a config
+// runs. git is found on PATH once, before the CLI, and every call has fsmonitor, hooks and replace
+// refs off. A CLI that changed one fails the call, the files are named and the opinion dropped.
+// Once Grok ran, its worktree goes without git.
 // Exit codes: 0 opinion printed, 3 the CLI is unavailable (a `<CLI>_UNAVAILABLE: <why>` line; the
 // caller goes on single-family), 1 bad usage, an error, or a changed tree.
 import { execFileSync, spawnSync } from 'node:child_process';
@@ -114,8 +116,7 @@ function gitProgram() {
   }
   throw new DelegateError('git is not on PATH');
 }
-const git = (cwd, args, env = process.env) =>
-  execFileSync(gitProgram(), [...SAFE, ...args], { cwd, env, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 256 * 1024 * 1024 });
+const git = (cwd, args) => execFileSync(gitProgram(), [...SAFE, ...args], { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 256 * 1024 * 1024 });
 
 /** True when child is a path below parent (not parent itself, not on another drive). */
 function inside(parent, child) {
@@ -246,18 +247,21 @@ const GIT_FILES = "the repository's git files (no git ran after that)";
  * driver of any config runs (its program could be a file the CLI rewrote): each index entry (mode,
  * object, stage) with the content of its file read from disk, each untracked file and each ignored
  * path with its content hash, and HEAD. A listed path, or a folder above one, that is a link (a
- * junction on Windows) is recorded as the link, so a folder swapped for a link to a copy shows. Each
- * file inside a listed folder (an ignored folder, an untracked repository, a submodule) is recorded
- * by its size and times, not its content: such a folder can be large. Run it after a CLI only once
- * gitFiles is unchanged.
+ * junction on Windows) is recorded as the link, so a folder swapped for a link to a copy shows.
+ * Each file inside a listed folder (an ignored folder, an untracked repository, a submodule) is
+ * recorded by its size, modification time and id, not its content: such a folder can be large. Run
+ * it after a CLI only once gitFiles is unchanged.
  */
-export function treeState(root) {
+export function treeState(root, skip = []) {
   let head = '';
   try {
     head = git(root, ['rev-parse', '--verify', '-q', 'HEAD']).trim();
   } catch {
     // no commit yet
   }
+  const worktrees = path.join(path.resolve(root, git(root, ['rev-parse', '--git-common-dir']).trim()), 'worktrees');
+  // Left out: this script's own scratch folder (when the temp folder lies in the repository).
+  const skipped = (rel) => skip.some((s) => s === path.join(root, rel) || inside(s, path.join(root, rel)));
   const entries = new Map();
   const folders = new Set();
   const content = (rel) => {
@@ -268,7 +272,7 @@ export function treeState(root) {
     const hash = hashOf(abs);
     return hash.length === 64 ? `${hash} ${modeOf(abs)}` : hash;
   };
-  const list = (args) => git(root, ['ls-files', '-z', ...args]).split('\0').filter(Boolean);
+  const list = (args) => git(root, ['ls-files', '-z', ...args]).split('\0').filter((rel) => rel && !skipped(rel));
   for (const e of list(['-s'])) {
     const tab = e.indexOf('\t');
     const rel = e.slice(tab + 1);
@@ -280,26 +284,41 @@ export function treeState(root) {
     const link = linkOf(path.join(root, dir));
     if (link) entries.set(`${dir}/`, link);
   }
-  for (const [rel, value] of [...entries]) if (value.endsWith(' dir')) walk(root, rel.endsWith('/') ? rel : `${rel}/`, entries);
+  for (const [rel, value] of [...entries]) if (value.endsWith(' dir')) walk(root, rel.endsWith('/') ? rel : `${rel}/`, entries, { worktrees, skip });
   return { head, entries };
 }
 
-/** Records each file below the folder rel (ending in /) by its size and times, a link as a link, following none. */
-function walk(root, rel, entries) {
+/**
+ * Records each file below the folder rel (ending in /) by its size, modification time, file id and
+ * permission bits (not the change time: a package store that hard-links the same file changes it), a
+ * link as a link, following none. Left out: `.git` entries (a nested repository's own data), another
+ * checkout of this repository (its .git file points into .git/worktrees), and the skip folders.
+ */
+function walk(root, rel, entries, { worktrees, skip }) {
+  const dir = path.join(root, rel);
+  if (skip.some((s) => s === dir.replace(/[\\/]$/, '') || inside(s, dir))) return;
+  const gitfile = path.join(dir, '.git');
+  try {
+    const target = /^gitdir:\s*(.+?)\s*$/m.exec(fs.readFileSync(gitfile, 'utf8'))?.[1];
+    if (target && inside(worktrees, path.resolve(dir, target))) return;
+  } catch {
+    // no .git file here
+  }
   let names;
   try {
-    names = fs.readdirSync(path.join(root, rel));
+    names = fs.readdirSync(dir);
   } catch {
     return;
   }
   for (const name of names) {
+    if (name === '.git') continue;
     const r = `${rel}${name}`;
     const abs = path.join(root, r);
     try {
       const st = fs.lstatSync(abs, { bigint: true });
       if (st.isSymbolicLink()) entries.set(r, linkOf(abs) ?? 'link');
-      else if (st.isDirectory()) walk(root, `${r}/`, entries);
-      else entries.set(r, `file ${st.size} ${st.mtimeNs} ${st.ctimeNs} ${(st.mode & 0o777n).toString(8)}`);
+      else if (st.isDirectory()) walk(root, `${r}/`, entries, { worktrees, skip });
+      else entries.set(r, `file ${st.size} ${st.mtimeNs} ${st.ino} ${(st.mode & 0o777n).toString(8)}`);
     } catch {
       entries.set(r, 'missing');
     }
@@ -372,7 +391,7 @@ function request(opts, { range, file }) {
     return [
       `You are a code reviewer. ${REVIEW_ONLY}`,
       `Review the changes in git range ${range} of the repository in the current directory${file ? ' (the diff is below)' : ' (read them raw, with git diff --no-ext-diff --no-textconv, git show --no-textconv and git log -p --no-textconv)'}.`,
-      opts.spec ? `The change implements the spec at ${opts.spec}; check the diff against it.` : '',
+      opts.spec ? `The change implements the spec at ${opts.spec}${file ? ' (its text follows the diff below)' : ''}; check the diff against it.` : '',
       opts.tier === 'T3'
         ? 'Adversarial review: challenge the approach, design choices, failure modes and assumptions, not only line-level defects.'
         : 'Review for correctness, security and data safety, concentrating on the risk paths.',
@@ -444,6 +463,18 @@ function runCodex(opts, root, config, range) {
   return { code: 0, out };
 }
 
+/** `-c` settings that empty every filter driver the config names, so a checkout runs none of them. */
+function noFilters(root) {
+  let names = [];
+  try {
+    names = git(root, ['config', '--name-only', '--get-regexp', '^filter\\.']).split('\n').filter(Boolean);
+  } catch {
+    // no filter driver (git config exits 1)
+  }
+  const drivers = new Set(names.map((n) => n.slice('filter.'.length, n.lastIndexOf('.'))));
+  return [...drivers].flatMap((d) => ['-c', `filter.${d}.smudge=`, '-c', `filter.${d}.process=`, '-c', `filter.${d}.required=false`]);
+}
+
 /** Runs bin with args in cwd; a .cmd or .bat on Windows goes through cmd.exe with each argument quoted. */
 function spawnCli(bin, args, cwd) {
   const base = { cwd, encoding: 'utf8', maxBuffer: 32 * 1024 * 1024, timeout: TIMEOUT };
@@ -468,11 +499,10 @@ function runGrok(opts, root, range, text) {
   try {
     fs.writeFileSync(file, `${request(opts, { range, file: true })}\n\n${text}`);
     const rootPaths = gitPaths(root);
-    const rootBefore = treeState(root);
-    // Attributes from the empty tree (git 2.42 and later; older git ignores it): no attribute of the
-    // tree points a file at a filter, so the checkout runs no smudge or process filter.
-    const empty = execFileSync(gitProgram(), [...SAFE, 'hash-object', '-t', 'tree', '--stdin'], { cwd: root, input: '', encoding: 'utf8' }).trim();
-    git(root, ['worktree', 'add', '--detach', '-q', tree, 'HEAD'], { ...process.env, GIT_ATTR_SOURCE: empty });
+    const rootBefore = treeState(root, [scratch]);
+    // Every filter driver of the config emptied for the checkout, whichever attribute file (the tree's,
+    // info/attributes, the global one) points a file at it: the checkout runs no smudge or process filter.
+    git(root, [...noFilters(root), 'worktree', 'add', '--detach', '-q', tree, 'HEAD']);
     added = true;
     places = [rootPaths, gitPaths(tree, '<temporary worktree>')];
     records = fs.realpathSync(path.join(places[1].common, 'worktrees'));
@@ -491,7 +521,7 @@ function runGrok(opts, root, range, text) {
     // A changed git file could make the next git run a command of Grok's: run no git then.
     const files = gitFilesChanged(filesBefore, gitFiles(places));
     if (files.length) return changedTree('grok', files, GIT_FILES);
-    const inRoot = treeChanges(rootBefore, treeState(root));
+    const inRoot = treeChanges(rootBefore, treeState(root, [scratch]));
     if (inRoot.length) return changedTree('grok', inRoot, 'the working tree');
     const inTree = treeChanges(treeBefore, treeState(tree));
     if (inTree.length) return changedTree('grok', inTree, 'its temporary worktree (removed with it)');
@@ -543,6 +573,20 @@ export function delegate(opts, cwd = process.cwd()) {
   const root = config.repoRoot;
   let range = null;
   let text = '';
+  let spec = '';
+  let note = '';
+  if (opts.spec) {
+    // Named from the root the CLI runs in; Grok's worktree has committed files alone, so it gets the text.
+    // A spec that is not here (a brief kept in another checkout) is left out, and the review goes on.
+    const abs = path.resolve(cwd, opts.spec);
+    if (!fs.statSync(abs, { throwIfNoEntry: false })?.isFile()) {
+      note = `delegate: the spec ${opts.spec} is not a file here; the review goes on without it.\n`;
+      opts = { ...opts, spec: undefined };
+    } else {
+      opts = { ...opts, spec: (inside(root, abs) ? path.relative(root, abs) : abs).replace(/\\/g, '/') };
+      if (opts.cli === 'grok') spec = `\n\nText of the spec ${opts.spec}:\n\n${fs.readFileSync(abs, 'utf8')}`;
+    }
+  }
   if (opts.mode === 'diff') {
     const remote = config.branches?.remote ?? 'origin';
     const base = opts.base ?? `${remote}/${config.branches?.integration ?? 'main'}`;
@@ -559,7 +603,7 @@ export function delegate(opts, cwd = process.cwd()) {
       if (Buffer.byteLength(diff) > MAX_DIFF) {
         throw new DelegateError(`the diff of ${range} is over ${MAX_DIFF / 1024 / 1024} MiB, more than Grok can be sent whole: review it in parts, or with Codex`);
       }
-      text = `Diff of ${range}:\n\n${diff}`;
+      text = `Diff of ${range}:\n\n${diff}${spec}`;
     }
   } else {
     const abs = path.resolve(cwd, opts.file);
@@ -568,7 +612,8 @@ export function delegate(opts, cwd = process.cwd()) {
     opts = { ...opts, file: (inside(root, abs) ? path.relative(root, abs) : abs).replace(/\\/g, '/') };
     if (opts.cli === 'grok') text = `Text of ${opts.file}:\n\n${fs.readFileSync(abs, 'utf8')}`;
   }
-  return opts.cli === 'codex' ? runCodex(opts, root, config, range) : runGrok(opts, root, range, text);
+  const r = opts.cli === 'codex' ? runCodex(opts, root, config, range) : runGrok(opts, root, range, text);
+  return note ? { ...r, err: `${note}${r.err ?? ''}` } : r;
 }
 
 function main(argv = process.argv.slice(2)) {
