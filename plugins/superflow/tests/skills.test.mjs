@@ -515,6 +515,8 @@ describe('launch and design (criterion 28, D27)', () => {
     assert.match(launch, /Then the tip of the target branch \(`night\.target`, else `branches\.integration`\): `git rev-parse <remote>\/<target>`/);
     assert.match(launch, /No audit report, or its head is not that tip \(something landed after the audit, or it audited another branch, whose code is not the code going live\): stop the checks and ask the user to run `\/superflow:audit` first\. This skill never runs it\./);
     assert.doesNotMatch(launch, /--merges/);
+    // The repository items are read at the audited tip, never from a working tree on another branch.
+    assert.match(launch, /From here on, read the project's files at that tip \(`git show <tip>:<path>`, `git ls-tree -r --name-only <tip>`, `git grep -n <pattern> <tip>`\), never from the working tree/);
     assert.match(read('audit'), /the report names both, and `\/superflow:launch` checks that this head is the tip of the target branch\./);
     assert.match(read('audit'), /Prompt: `\/superflow:launch`/);
   });

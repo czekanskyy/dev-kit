@@ -36,6 +36,10 @@ commit.
   `/superflow:audit` first. This skill never runs it.
 - Otherwise: carry its blockers and majors over. An open blocker makes the verdict "not ready".
 
+From here on, read the project's files at that tip (`git show <tip>:<path>`,
+`git ls-tree -r --name-only <tip>`, `git grep -n <pattern> <tip>`), never from the working tree: it
+can be another branch or hold uncommitted changes, and the audit covers the tip alone.
+
 ## 2. What is being launched
 
 Web (a production URL, or the deploy config: `vercel.json`, a Dockerfile, a Coolify or Fly config),
