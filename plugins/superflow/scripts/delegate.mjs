@@ -27,7 +27,9 @@
 // folder, each file's size, modification time and id), links as links, and HEAD with its branch,
 // with no status or diff, so no driver of a config runs. git is found on PATH once, before the CLI,
 // and every call has fsmonitor, hooks and replace refs off. A CLI that changed one fails the call,
-// the files are named and the opinion dropped. Once Grok ran, its worktree goes without git.
+// the files are named and the opinion dropped. A linked worktree that came or went meanwhile is not
+// blamed (another session's looks the same) but named in a note. Once Grok ran, its worktree goes
+// without git.
 // Exit codes: 0 opinion printed, 3 the CLI is unavailable (a `<CLI>_UNAVAILABLE: <why>` line; the
 // caller goes on single-family), 1 bad usage, an error, or a changed tree.
 import { execFileSync, spawnSync } from 'node:child_process';
@@ -436,6 +438,9 @@ export function treeState(root, skip = []) {
   // Left out: this script's own scratch folder (when the temp folder lies in the repository).
   const skipped = (rel) => skip.some((s) => s === path.join(root, rel) || inside(s, path.join(root, rel)));
   const entries = new Map();
+  // A nested repository's git files, apart: one may also be a file of the tree (a tracked config a
+  // nested config includes), whose own entry must stay.
+  const gitEntries = new Map();
   const folders = new Set();
   const content = (rel) => {
     for (let dir = path.posix.dirname(rel.replace(/\/$/, '')); dir !== '.'; dir = path.posix.dirname(dir)) folders.add(dir);
@@ -462,16 +467,16 @@ export function treeState(root, skip = []) {
     if (entries.has(`${dir}/`) || skipped(dir)) continue;
     const abs = path.join(root, dir, '.git');
     const st = fs.lstatSync(abs, { bigint: true, throwIfNoEntry: false });
-    if (st) nestedGit(root, `${dir}/.git`, abs, st, entries, common);
+    if (st) nestedGit(root, `${dir}/.git`, abs, st, entries, { common, gitEntries });
   }
   for (const [rel, value] of [...entries]) {
     if (!value.endsWith(' dir')) continue;
     // A submodule or an untracked repository holds source: its files by content. An ignored folder can
     // be large (node_modules): its files by size, modification time and id.
     const content = !value.startsWith('ignored ');
-    walk(root, rel.endsWith('/') ? rel : `${rel}/`, entries, { common, skip, content });
+    walk(root, rel.endsWith('/') ? rel : `${rel}/`, entries, { common, skip, content, gitEntries });
   }
-  return { head, branch, entries };
+  return { head, branch, entries, gitEntries };
 }
 
 /**
@@ -482,7 +487,7 @@ export function treeState(root, skip = []) {
  * objects or logs. Left out: another checkout of this repository (its .git file points at a folder
  * of .git/worktrees; that file alone is recorded) and the skip folders.
  */
-function walk(root, rel, entries, { common, skip, content }) {
+function walk(root, rel, entries, { common, skip, content, gitEntries }) {
   const dir = path.join(root, rel);
   const worktrees = path.join(common, 'worktrees');
   if (skip.some((s) => s === dir.replace(/[\\/]$/, '') || inside(s, dir))) return;
@@ -510,9 +515,9 @@ function walk(root, rel, entries, { common, skip, content }) {
     const abs = path.join(root, r);
     try {
       const st = fs.lstatSync(abs, { bigint: true });
-      if (name === '.git') nestedGit(root, r, abs, st, entries, common);
+      if (name === '.git') nestedGit(root, r, abs, st, entries, { common, gitEntries });
       else if (st.isSymbolicLink()) entries.set(r, linkOf(abs) ?? 'link');
-      else if (st.isDirectory()) walk(root, `${r}/`, entries, { common, skip, content });
+      else if (st.isDirectory()) walk(root, `${r}/`, entries, { common, skip, content, gitEntries });
       else if (content) entries.set(r, `file ${hashOf(abs)} ${(st.mode & 0o777n).toString(8)}`);
       else entries.set(r, `file ${st.size} ${st.mtimeNs} ${st.ino} ${(st.mode & 0o777n).toString(8)}`);
     } catch {
@@ -528,27 +533,33 @@ function walk(root, rel, entries, { common, skip, content }) {
  * folder: only the files git takes a command from, by content; its refs, index, objects and logs
  * change under a fetch or a status and are left out.
  */
-function nestedGit(root, r, abs, st, entries, common) {
+function nestedGit(root, r, abs, st, entries, { common, gitEntries }) {
   let gitDir = null;
+  // The git folder a .git file names, from the folder the .git sits in (as git reads it).
+  const named = () => {
+    try {
+      const target = /^gitdir:\s*(.+?)\s*$/m.exec(fs.readFileSync(abs, 'utf8'))?.[1];
+      return target ? path.resolve(path.dirname(abs), target) : null;
+    } catch {
+      return null; // unreadable: its entry says so
+    }
+  };
   if (st.isSymbolicLink()) {
-    entries.set(r, linkOf(abs) ?? 'link');
-    if (fs.statSync(abs, { throwIfNoEntry: false })?.isDirectory()) gitDir = fs.realpathSync(abs);
+    const reached = fs.statSync(abs, { throwIfNoEntry: false });
+    entries.set(r, reached?.isFile() ? `${linkOf(abs) ?? 'link'} ${hashOf(abs)} ${fileMode(abs)}` : (linkOf(abs) ?? 'link'));
+    if (reached?.isDirectory()) gitDir = fs.realpathSync(abs);
+    else if (reached?.isFile()) gitDir = named();
   } else if (st.isDirectory()) gitDir = abs;
   else {
     entries.set(r, `file ${hashOf(abs)} ${(st.mode & 0o777n).toString(8)}`);
-    try {
-      const target = /^gitdir:\s*(.+?)\s*$/m.exec(fs.readFileSync(abs, 'utf8'))?.[1];
-      gitDir = target && path.resolve(path.dirname(abs), target);
-    } catch {
-      // unreadable: its entry says so
-    }
+    gitDir = named();
   }
   // Left to gitFiles: this repository's git folder, its submodules' under modules/, and the worktree
   // records (another checkout's submodules are not watched). Any other git folder is read here, one
   // inside .git made with --separate-git-dir too.
   const covered =
     path.relative(common, gitDir || common) === '' || inside(path.join(common, 'modules'), gitDir) || inside(path.join(common, 'worktrees'), gitDir);
-  if (gitDir && !covered) nestedGitDir(root, gitDir, entries);
+  if (gitDir && !covered) nestedGitDir(root, gitDir, gitEntries);
 }
 
 /** True when the worktree record gitDir names gitfile as its checkout's .git file (a real worktree, not a planted .git file). */
@@ -615,9 +626,26 @@ export function treeChanges(before, after) {
     return side.get(k).startsWith('checkout ') || (k.endsWith('/') && Boolean(side.get(`${k}.git`)?.startsWith('checkout ')));
   };
   const changed = [...new Set([...b.keys(), ...a.keys()])].filter((k) => b.get(k) !== a.get(k) && !passing(k));
+  const bg = before.gitEntries;
+  const ag = after.gitEntries;
+  for (const k of new Set([...bg.keys(), ...ag.keys()])) if (bg.get(k) !== ag.get(k) && !changed.includes(k)) changed.push(k);
   if (before.head !== after.head) changed.push(`HEAD (${before.head.slice(0, 12) || 'none'} to ${after.head.slice(0, 12) || 'none'})`);
   if (before.branch !== after.branch) changed.push(`HEAD's branch (${before.branch || 'detached'} to ${after.branch || 'detached'})`);
   return changed;
+}
+
+/**
+ * A note naming the other checkouts that came or went between two treeState results: another
+ * session's worktree looks the same as one the CLI made, so neither is blamed, and what is in it is
+ * not checked. Empty when none did.
+ */
+export function checkoutsNote(cli, before, after) {
+  const b = before.entries;
+  const a = after.entries;
+  const moved = [...new Set([...b.keys(), ...a.keys()])]
+    .filter((k) => !(b.has(k) && a.has(k)) && (b.get(k) ?? a.get(k)).startsWith('checkout '))
+    .map((k) => `${k.replace(/\.git$/, '')} (${b.has(k) ? 'removed' : 'added'})`);
+  return moved.length ? `delegate: a worktree came or went during the ${cli} call, not checked: ${moved.join(', ')}.\n` : '';
 }
 
 /** The Codex plugin's companion script, from ~/.claude/plugins/installed_plugins.json, or null. */
@@ -726,15 +754,18 @@ function runCodex(opts, root, config, range) {
   const run = spawnSync(process.execPath, args, { cwd: root, encoding: 'utf8', maxBuffer: 32 * 1024 * 1024, timeout: TIMEOUT });
   const files = gitFilesChanged(filesBefore, gitFiles(places));
   if (files.length) return changedTree('codex', files, GIT_FILES);
-  const changed = treeChanges(before, treeState(root));
+  const after = treeState(root);
+  const changed = treeChanges(before, after);
   if (changed.length) return changedTree('codex', changed, 'the working tree');
-  if (timedOut(run)) return late('codex');
+  const note = checkoutsNote('codex', before, after);
+  const noted = (r) => (note ? { ...r, err: `${note}${r.err ?? ''}` } : r);
+  if (timedOut(run)) return noted(late('codex'));
   const out = `${run.stdout ?? ''}${run.stderr ?? ''}`;
   if (run.status !== 0) {
-    if (UNAVAILABLE.test(tail(out)) || run.error?.code === 'ENOENT') return unavailable('codex', tail(out).slice(0, 300));
-    return { code: 1, out };
+    if (UNAVAILABLE.test(tail(out)) || run.error?.code === 'ENOENT') return noted(unavailable('codex', tail(out).slice(0, 300)));
+    return noted({ code: 1, out });
   }
-  return { code: 0, out };
+  return noted({ code: 0, out });
 }
 
 /** `-c` settings that empty every filter driver the config names, so a checkout runs none of them. */
@@ -795,17 +826,20 @@ function runGrok(opts, root, range, text) {
     // A changed git file could make the next git run a command of Grok's: run no git then.
     const files = gitFilesChanged(filesBefore, gitFiles(places));
     if (files.length) return changedTree('grok', files, GIT_FILES);
-    const inRoot = treeChanges(rootBefore, treeState(root, [scratch]));
+    const rootAfter = treeState(root, [scratch]);
+    const inRoot = treeChanges(rootBefore, rootAfter);
     if (inRoot.length) return changedTree('grok', inRoot, 'the working tree');
     const inTree = treeChanges(treeBefore, treeState(tree));
     if (inTree.length) return changedTree('grok', inTree, 'its temporary worktree (removed with it)');
-    if (timedOut(run)) return late('grok');
+    const note = checkoutsNote('grok', rootBefore, rootAfter);
+    const noted = (r) => (note ? { ...r, err: `${note}${r.err ?? ''}` } : r);
+    if (timedOut(run)) return noted(late('grok'));
     const out = `${run.stdout ?? ''}${run.stderr ?? ''}`;
     if (run.status !== 0) {
-      if (UNAVAILABLE.test(tail(out)) || run.error?.code === 'ENOENT') return unavailable('grok', tail(out).slice(0, 300));
-      return { code: 1, out };
+      if (UNAVAILABLE.test(tail(out)) || run.error?.code === 'ENOENT') return noted(unavailable('grok', tail(out).slice(0, 300)));
+      return noted({ code: 1, out });
     }
-    return { code: 0, out };
+    return noted({ code: 0, out });
   } finally {
     if (added && !ran) {
       try {

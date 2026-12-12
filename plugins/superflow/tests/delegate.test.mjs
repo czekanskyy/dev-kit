@@ -656,7 +656,45 @@ describe('Grok (a temporary detached worktree, read-only flags, the tree checked
       ]) {
         const r = delegate(dir, ['diff', '--base', 'base'], { mode: 'gitin', env: { FAKE_CLI_FILE: '.', FAKE_CLI_TEXT: JSON.stringify(args) } });
         assert.equal(r.status, 0, `git ${args.join(' ')}, ignore ${JSON.stringify(ignore)}: ${r.out}`);
+        // Named in a note, since what is in it is not checked.
+        assert.match(r.out, /a worktree came or went during the codex call, not checked: \.claude\/worktrees\/w2\/ \((added|removed)\)/);
       }
+    }
+  });
+
+  test('a tracked file a nested repository\'s config includes keeps its own entry, and a nested .git linked to a .git file is followed', () => {
+    const dir = repo();
+    write(dir, 'shared.gitconfig', '[user]\n\tname = s\n');
+    git(dir, 'add', 'shared.gitconfig');
+    git(dir, 'commit', '-q', '-m', 'shared');
+    const nested = path.join(dir, 'vendor', 'lib');
+    fs.mkdirSync(nested, { recursive: true });
+    git(nested, 'init', '-q');
+    git(nested, 'config', 'include.path', '../../../shared.gitconfig');
+    const outside = initRepo('superflow-gitfilelink-');
+    const gitfile = path.join(tmp('superflow-gitfile-'), 'gitfile');
+    fs.writeFileSync(gitfile, `gitdir: ${path.join(outside, '.git').replace(/\\/g, '/')}\n`);
+    let linked = true;
+    try {
+      fs.mkdirSync(path.join(dir, 'vendor', 'k'));
+      fs.symlinkSync(gitfile, path.join(dir, 'vendor', 'k', '.git'), 'file');
+    } catch {
+      linked = false; // file links need developer mode or admin rights on Windows
+    }
+    assert.equal(delegate(dir, ['diff', '--base', 'base']).status, 0);
+    // A branch setting, which a config's hash leaves out, written to the tracked file.
+    const r = delegate(dir, ['diff', '--base', 'base'], {
+      mode: 'writefile',
+      env: { FAKE_CLI_FILE: 'shared.gitconfig', FAKE_CLI_TEXT: '[user]\n\tname = s\n[branch "x"]\n\tremote = evil\n' },
+    });
+    assert.equal(r.status, 1, r.out);
+    assert.match(r.out, /shared\.gitconfig/);
+    if (linked) {
+      const w = delegate(dir, ['diff', '--base', 'base'], {
+        mode: 'writefile',
+        env: { FAKE_CLI_FILE: path.join(outside, '.git', 'config'), FAKE_CLI_TEXT: '[core]\n\tfsmonitor = planted\n' },
+      });
+      assert.equal(w.status, 1, w.out);
     }
   });
 
