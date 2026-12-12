@@ -548,6 +548,8 @@ export function treeState(root, skip = []) {
  * objects or logs. Left out: another checkout of this repository (its .git file points at a folder
  * of .git/worktrees; that file alone is recorded) and the skip folders.
  */
+const FOLDS = process.platform === 'win32' || process.platform === 'darwin';
+
 function walk(root, rel, entries, { common, skip, content, gitEntries }) {
   const dir = path.join(root, rel);
   const worktrees = path.join(common, 'worktrees');
@@ -576,7 +578,8 @@ function walk(root, rel, entries, { common, skip, content, gitEntries }) {
     const abs = path.join(root, r);
     try {
       const st = fs.lstatSync(abs, { bigint: true });
-      if (name === '.git') nestedGit(root, r, abs, st, entries, { common, gitEntries });
+      // git takes .GIT for .git where names have no case (Windows, macOS).
+      if (name === '.git' || (FOLDS && name.toLowerCase() === '.git')) nestedGit(root, `${rel}.git`, abs, st, entries, { common, gitEntries });
       else if (st.isSymbolicLink()) entries.set(r, linkOf(abs) ?? 'link');
       else if (st.isDirectory()) walk(root, `${r}/`, entries, { common, skip, content, gitEntries });
       else if (content) entries.set(r, `file ${hashOf(abs)} ${(st.mode & 0o777n).toString(8)}`);
@@ -630,7 +633,9 @@ function nestedGit(root, r, abs, st, entries, { common, gitEntries }) {
     path.relative(common, gitDir || common) === '' ||
     inside(path.join(common, 'modules'), gitDir) ||
     Boolean(record && fs.existsSync(path.join(record, 'commondir')));
-  if (gitDir && !covered) nestedGitDir(root, gitDir, gitEntries);
+  // A git folder that is not there gives git nothing to run (a worktree's .git file left when another
+  // session's removal of its folder failed names a record git already deleted).
+  if (gitDir && !covered && fs.existsSync(gitDir)) nestedGitDir(root, gitDir, gitEntries);
 }
 
 /** The real path of p (links and junctions resolved), or p when it is missing. */
@@ -703,28 +708,36 @@ export function treeChanges(before, after) {
   // .git files alone (the worktree's own folder, or the worktrees folder the first one made). The
   // folders listed below it are judged each on its own.
   // Also a worktree's removal by another session, which deletes its folder (often its .git file
-  // first) and then its record: what shows after the call in a folder whose .git was another
-  // checkout's before it and is gone after, and what went from a folder a record named before the
+  // first) and then its record, the record even when deleting the folder fails: what shows after the
+  // call in a folder whose .git was another checkout's before it and after it is gone, or is the same
+  // file with no record naming its folder, and what went from a folder a record named before the
   // call. Anything written there counts, and so does what came into a folder over which a .git
   // appeared (git adds a worktree only in an empty folder), a git folder put in its place included.
+  const left = (git) => {
+    const was = b.get(git);
+    if (!was?.startsWith('checkout ')) return false;
+    const now = a.get(git);
+    if (now === undefined) return true;
+    return now.startsWith(`file ${was.slice('checkout '.length)} `) && !(after.recorded ?? []).includes(git.slice(0, -'.git'.length));
+  };
+  const gone = (k) => (before.recorded ?? []).some((g) => k.startsWith(g));
   const removing = (k, bk, ak) => {
-    if (bk || !ak) {
-      return Boolean(bk) && !ak && (before.recorded ?? []).some((g) => k.startsWith(g));
-    }
+    if (bk || !ak) return Boolean(bk) && !ak && gone(k);
     for (let i = k.endsWith('/') ? k.length - 1 : k.lastIndexOf('/'); i > 0; i = k.lastIndexOf('/', i - 1)) {
-      const git = `${k.slice(0, i + 1)}.git`;
-      if (b.get(git)?.startsWith('checkout ') && !a.has(git)) return true;
+      if (left(`${k.slice(0, i + 1)}.git`)) return true;
     }
     return false;
   };
   const passing = (k) => {
-    if (b.has(k) && a.has(k)) return false;
+    if (b.has(k) && a.has(k)) return /(^|\/)\.git$/.test(k) && left(k);
     const side = b.has(k) ? b : a;
     if (side.get(k).startsWith('checkout ')) return true;
     if (removing(k, b.has(k), a.has(k))) return true;
     if (!/^(untracked|ignored) dir$/.test(side.get(k))) return false;
+    // A folder that went with what was in it: the files there were other checkouts' .git files or
+    // lay in a folder a record named (an rm -rf of the worktrees folder while a removal is under way).
     const below = [...side].filter(([x]) => x.startsWith(k) && !x.endsWith('/'));
-    return below.length > 0 && below.every(([, v]) => v.startsWith('checkout '));
+    return below.length > 0 && below.every(([x, v]) => v.startsWith('checkout ') || (side === b && gone(x)));
   };
   const changed = [...new Set([...b.keys(), ...a.keys()])].filter((k) => b.get(k) !== a.get(k) && !passing(k));
   const bg = before.gitEntries;
@@ -748,8 +761,8 @@ export function checkoutsNote(cli, before, after) {
   const b = before.entries;
   const a = after.entries;
   const moved = [...new Set([...b.keys(), ...a.keys()])]
-    .filter((k) => !(b.has(k) && a.has(k)) && (b.get(k) ?? a.get(k)).startsWith('checkout '))
-    .map((k) => `${k.replace(/\.git$/, '')} (${b.has(k) ? 'removed' : 'added'})`);
+    .filter((k) => Boolean(b.get(k)?.startsWith('checkout ')) !== Boolean(a.get(k)?.startsWith('checkout ')))
+    .map((k) => `${k.replace(/\.git$/, '')} (${b.get(k)?.startsWith('checkout ') ? 'removed' : 'added'})`);
   return moved.length ? `delegate: a worktree came or went during the ${cli} call, not checked: ${moved.join(', ')}.\n` : '';
 }
 

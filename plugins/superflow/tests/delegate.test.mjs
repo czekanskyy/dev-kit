@@ -669,6 +669,12 @@ describe('Grok (a temporary detached worktree, read-only flags, the tree checked
         // Named in a note, since what is in it is not checked.
         assert.match(r.out, /a worktree came or went during the codex call, not checked: \.claude\/worktrees\/w2\/ \((added|removed)\)/);
       }
+      // A removal that fails on a locked file: git drops the record and leaves the .git file and the rest.
+      git(dir, 'worktree', 'add', '-q', '--detach', '.claude/worktrees/w3', 'HEAD');
+      const record = path.join(path.resolve(dir, git(dir, 'rev-parse', '--git-common-dir').trim()), 'worktrees', 'w3');
+      const failed = delegate(dir, ['diff', '--base', 'base'], { mode: 'writefiles', env: { FAKE_CLI_TEXT: JSON.stringify({ [record]: null }) } });
+      assert.equal(failed.status, 0, `w3's removal failing, ignore ${JSON.stringify(ignore)}: ${failed.out}`);
+      assert.match(failed.out, /not checked: \.claude\/worktrees\/w3\/ \(removed\)/);
     }
     // Seen halfway through its removal: git deletes the .git file first and the record last.
     for (const ignore of ['', '/.claude/worktrees/\n']) {
@@ -687,8 +693,8 @@ describe('Grok (a temporary detached worktree, read-only flags, the tree checked
       const w = delegate(dir, ['diff', '--base', 'base'], { mode: 'writefile', env: { FAKE_CLI_FILE: '.claude/worktrees/w1/src/a.js', FAKE_CLI_TEXT: 'written\n' } });
       assert.equal(w.status, 1, `a write in what is left of w1, ignore ${JSON.stringify(ignore)}: ${w.out}`);
       assert.match(w.out, /\.claude\/worktrees\/w1\/src\/a\.js/);
-      // The rest of a removal under way when the call starts: the folder goes, then the record.
-      const rest = delegate(dir, ['diff', '--base', 'base'], { mode: 'rmfile', env: { FAKE_CLI_FILE: '.claude/worktrees/w1' } });
+      // The rest of a removal under way when the call starts, with the worktrees folder (an rm -rf).
+      const rest = delegate(dir, ['diff', '--base', 'base'], { mode: 'rmfile', env: { FAKE_CLI_FILE: '.claude/worktrees' } });
       assert.equal(rest.status, 0, `the rest of w1 going, ignore ${JSON.stringify(ignore)}: ${rest.out}`);
     }
     // A git folder put where another worktree's .git file was counts.
@@ -703,6 +709,21 @@ describe('Grok (a temporary detached worktree, read-only flags, the tree checked
       const r = delegate(dir, ['diff', '--base', 'base'], { mode: 'writefiles', env: { FAKE_CLI_TEXT: JSON.stringify(files) } });
       assert.equal(r.status, 1, r.out);
       assert.match(r.out, /\.claude\/worktrees\/w1\/\.git\/config/);
+      // Where names have no case, .GIT is a git folder too.
+      if (process.platform === 'win32' || process.platform === 'darwin') {
+        git(dir, 'worktree', 'add', '-q', '--detach', '.claude/worktrees/w2', 'HEAD');
+        const upper = {
+          '.claude/worktrees/w2/.git': null,
+          '.claude/worktrees/w2/.GIT/HEAD': 'ref: refs/heads/x\n',
+          '.claude/worktrees/w2/.GIT/config': '[core]\n\tfsmonitor = planted\n',
+          // With these git takes it for a repository, and lists w2 as one folder.
+          '.claude/worktrees/w2/.GIT/objects/pack/.keep': '',
+          '.claude/worktrees/w2/.GIT/refs/heads/.keep': '',
+        };
+        const u = delegate(dir, ['diff', '--base', 'base'], { mode: 'writefiles', env: { FAKE_CLI_TEXT: JSON.stringify(upper) } });
+        assert.equal(u.status, 1, u.out);
+        assert.match(u.out, /\.claude\/worktrees\/w2\/\.git/i);
+      }
     }
     // A forged record and a .git pointing back at it, put over a folder that held files, hide nothing.
     {
@@ -809,6 +830,15 @@ describe('Grok (a temporary detached worktree, read-only flags, the tree checked
     });
     assert.equal(alias.status, 1, alias.out);
     assert.ok(alias.out.includes('.git/config'), alias.out);
+  });
+
+  test('the tree state names the folder of every worktree record in the tree, its .git there or not', async () => {
+    const { treeState } = await import(pathToFileURL(SCRIPT).href);
+    const dir = repo();
+    git(dir, 'worktree', 'add', '-q', '--detach', '.claude/worktrees/w1', 'HEAD');
+    git(dir, 'worktree', 'add', '-q', '--detach', '.claude/worktrees/w2', 'HEAD');
+    fs.rmSync(path.join(dir, '.claude', 'worktrees', 'w2', '.git'));
+    assert.deepEqual(treeState(dir).recorded.sort(), ['.claude/worktrees/w1/', '.claude/worktrees/w2/']);
   });
 
   test('a branch\'s mergeoptions, which can name a merge program, fails the call', () => {
