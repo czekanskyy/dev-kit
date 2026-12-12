@@ -61,6 +61,21 @@ export function emitPreToolUse(decision, reason, input = null, opts = {}) {
   );
 }
 
+/**
+ * D12: an internal error of a guard denies for a night session; in the day it allows (null), as in
+ * 0.5. When the session cannot be told, the day rule applies.
+ */
+export function nightErrorVerdict(input, err, { now } = {}) {
+  try {
+    if (input && isNightSession(input, now === undefined ? {} : { now })) {
+      return { decision: 'deny', reason: `Night mode: the safety hook failed (${err?.message ?? err}), so the call is refused. Note it in the run report.` };
+    }
+  } catch {
+    // The session cannot be told: no refusal, as in the day.
+  }
+  return null;
+}
+
 /** Picks the strongest verdict: deny > ask > none. Reasons of that class are joined. */
 export function combineVerdicts(verdicts) {
   for (const decision of ['deny', 'ask']) {

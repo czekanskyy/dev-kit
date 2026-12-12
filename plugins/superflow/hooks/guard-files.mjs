@@ -15,8 +15,8 @@ import {
   relativeTo,
   toAbsolute,
 } from '../scripts/lib/config.mjs';
-import { combineVerdicts, emitPreToolUse, isMain, readHookInput } from '../scripts/lib/hook.mjs';
-import { isNightSession, markerPath, samePath } from '../scripts/lib/night.mjs';
+import { combineVerdicts, emitPreToolUse, isMain, nightErrorVerdict, readHookInput } from '../scripts/lib/hook.mjs';
+import { isNightSession, nightFiles, samePath } from '../scripts/lib/night.mjs';
 
 const READ_TOOLS = new Set(['Read', 'Grep', 'Glob']);
 const EDIT_TOOLS = new Set(['Edit', 'Write', 'MultiEdit', 'NotebookEdit']);
@@ -108,20 +108,23 @@ export function namesOwnAgentScope(arg, cwd, scopeRoot) {
 export const SCOPE_DENY_REASON =
   'Night mode: .agent-scope ties this worktree to the night run and is not edited, deleted or overwritten by a run. Leave it as it is and note the task in the run report.';
 
-/** Night mode: a night session may not write the queue or the marker. Returns a deny verdict or null. */
+/** Which night file abs is ('the night marker', 'the night queue', 'the night state'), or null. */
+export function nightFileKind(abs, files) {
+  if (files.marker && samePath(abs, files.marker)) return 'the night marker';
+  if (files.queues.some((q) => samePath(abs, q))) return 'the night queue';
+  if (files.states.some((s) => samePath(abs, s))) return 'the night state';
+  return null;
+}
+
+/** Night mode: a night session may not write the queue, the night state or the marker. Returns a deny verdict or null. */
 function nightWriteDeny(input, abs, target, { config, root, now }) {
   const nightOpts = now === undefined ? {} : { now };
-  const marker = markerPath(input.cwd || process.cwd());
-  const queueRel = config.paths?.queue || 'queue/night.md';
-  const roots = new Set([root]);
-  if (marker) roots.add(normalizePath(path.dirname(path.dirname(path.dirname(marker)))));
-  const isMarker = Boolean(marker) && samePath(abs, marker);
-  const isQueue = [...roots].some((r) => samePath(abs, toAbsolute(queueRel, r)));
-  if (!isMarker && !isQueue) return null;
+  const kind = nightFileKind(abs, nightFiles(input.cwd || process.cwd(), { ...config, repoRoot: root }));
+  if (!kind) return null;
   if (!isNightSession(input, nightOpts)) return null;
   return {
     decision: 'deny',
-    reason: `Night mode: "${target}" is ${isMarker ? 'the night marker' : 'the night queue'}, which a run never writes. Defer the task and note it in the run report.`,
+    reason: `Night mode: "${target}" is ${kind}, which a run never writes by hand (queue.mjs and night-branch.mjs write it). Defer the task and note it in the run report.`,
   };
 }
 
@@ -234,16 +237,26 @@ export function evaluateFileTool(input, opts = {}) {
   return combineVerdicts(out);
 }
 
+/**
+ * The verdict of the hook for one input. An internal error denies for a night session (D12) and
+ * allows in the day, as in 0.5. deps: { evaluate, now } for tests.
+ */
+export function fileHookVerdict(input, deps = {}) {
+  const evaluate = deps.evaluate ?? evaluateFileTool;
+  try {
+    return evaluate(input, deps.now === undefined ? {} : { now: deps.now });
+  } catch (err) {
+    return nightErrorVerdict(input, err, { now: deps.now });
+  }
+}
+
 if (isMain(import.meta.url)) {
   try {
     const input = readHookInput();
-    const v = evaluateFileTool(input);
+    const v = fileHookVerdict(input);
     if (v) emitPreToolUse(v.decision, v.reason, input);
   } catch {
-    // Never block on an internal error.
+    // Unreadable input or a failing write: there is no session to refuse for.
   }
   process.exit(0);
 }
-
-/** Task 3.4 stub. */
-export function fileHookVerdict() {}

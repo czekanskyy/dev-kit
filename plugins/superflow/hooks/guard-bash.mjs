@@ -18,9 +18,9 @@ import {
   relativeTo,
   toAbsolute,
 } from '../scripts/lib/config.mjs';
-import { combineVerdicts, emitPreToolUse, isMain, readHookInput } from '../scripts/lib/hook.mjs';
-import { SCOPE_DENY_REASON, namesOwnAgentScope, protectedScopeRoot } from './guard-files.mjs';
-import { MarkerLockError, markerPath, readMarker, registerSession } from '../scripts/lib/night.mjs';
+import { combineVerdicts, emitPreToolUse, isMain, nightErrorVerdict, readHookInput } from '../scripts/lib/hook.mjs';
+import { SCOPE_DENY_REASON, namesOwnAgentScope, nightFileKind, protectedScopeRoot } from './guard-files.mjs';
+import { MarkerLockError, isNightSession, markerPath, nightFiles, readMarker, registerSession } from '../scripts/lib/night.mjs';
 import { baseName, parseCommandLine, parseOpts } from '../scripts/lib/shell.mjs';
 import { analyzeRisk } from '../scripts/risk.mjs';
 
@@ -93,6 +93,8 @@ export function makeContext(opts = {}) {
     scopeProtected: opts.scopeProtected || null,
     pluginRoot: opts.pluginRoot ?? (opts.env ?? process.env).CLAUDE_PLUGIN_ROOT ?? null,
     branchOverride: opts.branch,
+    // Night rules (criterion 22): { session, branch, target } of a live marker, or null.
+    night: opts.night ? { ...opts.night, files: opts.night.files ?? nightFiles(cwd, config) } : null,
     /** Runs an external command inside the shared time budget. Throws BudgetExhausted when it is spent. */
     call(file, args, callOpts = {}) {
       const remaining = deadline - Date.now();
@@ -115,6 +117,29 @@ export function makeContext(opts = {}) {
     },
   };
   return ctx;
+}
+
+/** True when b names the live night branch. */
+function isNightBranch(ctx, b) {
+  return Boolean(ctx.night?.branch) && b != null && shortRef(b) === ctx.night.branch;
+}
+
+const nightSession = (ctx) => ctx.night?.session === true;
+const NIGHT_BRANCH_WAY = 'the night branch changes only through node night-branch.mjs (merge and finish)';
+
+const escapeRe = (s) => String(s).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+/** True when b fits branches.work or branches.hotfix: {stage} is stage.branchPrefix (any one path segment when unset), {slug} anything. */
+function isWorkBranch(b, config) {
+  const stage = config.stage?.branchPrefix;
+  const fits = (pattern) =>
+    new RegExp(
+      `^${String(pattern)
+        .split(/(\{stage\}|\{slug\})/)
+        .map((p) => (p === '{stage}' ? (stage ? escapeRe(stage) : '[^/]+') : p === '{slug}' ? '.+' : escapeRe(p)))
+        .join('')}$`,
+    ).test(b);
+  return [config.branches?.work || '{stage}/{slug}', config.branches?.hotfix || 'hotfix/{slug}'].some(fits);
 }
 
 function branchesOf(config) {
@@ -178,11 +203,17 @@ function linkedWorktreeBranch(dir) {
 // ---------------------------------------------------------------------------
 // Text checks
 
-/** Returns a description of the first forbidden marker in text, or null. */
-export function forbiddenText(text, config) {
+/**
+ * Authorship markers: what gives a PR comment or review tool attribution. Tool names alone (a review
+ * that names its second family, the hidden review line's `codex=yes`) record who reviewed.
+ */
+export const AUTHORSHIP_PATTERNS = ATTRIBUTION_PATTERNS.slice(0, 5);
+
+/** Returns a description of the first forbidden marker in text, or null. authorshipOnly: only AUTHORSHIP_PATTERNS. */
+export function forbiddenText(text, config, { authorshipOnly = false } = {}) {
   const s = String(text ?? '');
   if (!s) return null;
-  for (const re of ATTRIBUTION_PATTERNS) {
+  for (const re of authorshipOnly ? AUTHORSHIP_PATTERNS : ATTRIBUTION_PATTERNS) {
     const m = re.exec(s);
     if (m) return `tool attribution "${m[0]}"`;
   }
@@ -224,13 +255,13 @@ function readMessageFile(file, cwd, cmd, cmds) {
   }
 }
 
-function checkMessage(texts, what, config, out) {
+function checkMessage(texts, what, config, out, opts = {}) {
   for (const t of texts) {
     if (t && t.error) {
       out.push({ decision: 'ask', reason: `${what}: ${t.error}, so its text could not be checked for tool attribution.` });
       continue;
     }
-    const hit = forbiddenText(typeof t === 'string' ? t : t?.text, config);
+    const hit = forbiddenText(typeof t === 'string' ? t : t?.text, config, opts);
     if (hit) {
       out.push({
         decision: 'deny',
@@ -305,7 +336,7 @@ function evalGit(cmd, ctx, state, out) {
   let worktreeKnown = false;
   if (sub === 'commit' && !known && !otherDir && !state.branchUnknown) {
     const b = linkedWorktreeBranch(gitCwd);
-    if (b !== null && !br.protected.has(b) && b !== br.integration && !/^etap\//.test(b)) {
+    if (b !== null && !br.protected.has(b) && b !== br.integration && isWorkBranch(b, config) && !isNightBranch(ctx, b)) {
       worktreeKnown = true;
       current = b;
     }
@@ -366,13 +397,17 @@ function evalGit(cmd, ctx, state, out) {
     case 'revert':
     case 'am':
       if (onProtected && !abortLike) deny(protMsg(sub));
+      if (sub === 'merge' && !abortLike) nightMerge(ctx, current, 'merge', deny, isInteg);
       if (sub === 'merge') {
         const o = parseOpts(args, { short: 'mFsX', long: ['message', 'file', 'strategy', 'strategy-option', 'into-name'] });
         checkMessage([...(o.values.m ?? []), ...(o.values.message ?? [])], 'Merge message', config, out);
       }
       break;
     case 'pull': {
-      if (!onProtected || abortLike) break;
+      // Night (criterion 22): the live night branch, and at night the target and the integration
+      // branch, take only a fast-forward pull, like a protected branch.
+      const where = onProtected ? 'protected branch' : nightPullPlace(ctx, current, isInteg);
+      if (!where || abortLike) break;
       const o = parseOpts(args, { short: 'sXoj', long: ['strategy', 'strategy-option', 'depth', 'deepen', 'shallow-since', 'shallow-exclude', 'upload-pack', 'jobs', 'recurse-submodules'] });
       // The last of --ff-only / --ff / --no-ff wins in git; any rebase option overrides fast-forward-only.
       let ffMode = null;
@@ -383,9 +418,9 @@ function evalGit(cmd, ctx, state, out) {
         else if (a === '--ff' || a === '--no-ff') ffMode = a;
         else if (/^--(no-)?rebase(=.*)?$/.test(a) || (/^-[a-zA-Z]+$/.test(a) && a.includes('r'))) rebase = true;
       }
-      if (o.pos.length >= 2) deny(`git pull with an explicit refspec on protected branch "${current}" refused. Use git pull --ff-only, or work on a task branch.`);
-      else if (rebase) deny(`git pull with a rebase option on protected branch "${current}" refused. Use plain git pull --ff-only.`);
-      else if (ffMode !== 'only') deny(`git pull on protected branch "${current}" refused unless --ff-only is the effective fast-forward option: it could create a local merge commit. Use git pull --ff-only.`);
+      if (o.pos.length >= 2) deny(`git pull with an explicit refspec on ${where} "${current}" refused. Use git pull --ff-only, or work on a task branch.`);
+      else if (rebase) deny(`git pull with a rebase option on ${where} "${current}" refused. Use plain git pull --ff-only.`);
+      else if (ffMode !== 'only') deny(`git pull on ${where} "${current}" refused unless --ff-only is the effective fast-forward option: it could create a local merge commit. Use git pull --ff-only.`);
       break;
     }
     case 'rebase': {
@@ -413,12 +448,14 @@ function evalGit(cmd, ctx, state, out) {
         const targets = del ? o.pos : o.pos.slice(0, 1);
         for (const t of targets) {
           if (isProt(t) || isInteg(t)) deny(`git branch ${del ? 'delete' : 'force'} of "${t}" refused: it is a protected or integration branch.`);
+          if (nightSession(ctx) && isNightBranch(ctx, t)) deny(`git branch ${del ? 'delete' : 'force'} of the live night branch "${t}" refused: ${NIGHT_BRANCH_WAY}.`);
         }
       }
       if (move) {
         const names = o.pos.length >= 2 ? o.pos.slice(0, 2) : [current, ...o.pos];
         for (const t of names) {
           if (isProt(t) || isInteg(t)) deny(`git branch rename/copy involving "${t}" refused: it is a protected or integration branch.`);
+          if (nightSession(ctx) && isNightBranch(ctx, t)) deny(`git branch rename/copy involving the live night branch "${t}" refused: ${NIGHT_BRANCH_WAY}.`);
         }
       }
       break;
@@ -428,6 +465,7 @@ function evalGit(cmd, ctx, state, out) {
       const o = parseOpts(args, { short: 'm', long: ['create-reflog'] });
       for (const r of o.pos) {
         if (/^refs\/heads\//.test(r) && (isProt(r) || isInteg(r))) deny(`git update-ref on "${r}" refused: it is a protected or integration branch.`);
+        if (/^refs\/heads\//.test(r) && nightSession(ctx) && isNightBranch(ctx, r)) deny(`git update-ref on the live night branch "${r}" refused: ${NIGHT_BRANCH_WAY}.`);
       }
       break;
     }
@@ -584,6 +622,22 @@ function resetMovesRef(args, cwd) {
   return !fs.existsSync(toAbsolute(pos[0], cwd));
 }
 
+/** Night rule for git merge: never into the live night branch; at night never into the target or the integration branch. */
+function nightMerge(ctx, current, op, deny, isInteg) {
+  if (isNightBranch(ctx, current)) deny(`git ${op} into the live night branch "${current}" refused: ${NIGHT_BRANCH_WAY}.`);
+  else if (nightSession(ctx) && current != null && (current === ctx.night.target || isInteg(current))) {
+    deny(`git ${op} into "${current}" refused in a night run: the target and the integration branch never change at night.`);
+  }
+}
+
+/** Where a pull takes only a fast-forward because of the night (a label for the message), or null. */
+function nightPullPlace(ctx, current, isInteg) {
+  if (isNightBranch(ctx, current)) return 'the live night branch';
+  if (nightSession(ctx) && current != null && current === ctx.night.target) return 'the night target';
+  if (nightSession(ctx) && isInteg(current)) return 'the integration branch in a night run';
+  return null;
+}
+
 function evalPush(args, ctx, current, known, gitCwd, out) {
   const br = branchesOf(ctx.config);
   const o = parseOpts(args, { short: 'o', long: ['repo', 'receive-pack', 'exec', 'push-option'] });
@@ -591,7 +645,7 @@ function evalPush(args, ctx, current, known, gitCwd, out) {
   const ask = (reason) => out.push({ decision: 'ask', reason });
   const force = o.flags.has('f') || o.flags.has('force') || o.flags.has('force-with-lease');
   const del = o.flags.has('d') || o.flags.has('delete');
-  const guarded = br.protected.size > 0 || br.integration !== null;
+  const guarded = br.protected.size > 0 || br.integration !== null || Boolean(ctx.night?.branch);
   const isProt = (b) => b != null && br.protected.has(shortRef(b));
   const isInteg = (b) => b != null && br.integration != null && shortRef(b) === br.integration;
 
@@ -613,6 +667,10 @@ function evalPush(args, ctx, current, known, gitCwd, out) {
     }
     if (isInteg(current)) {
       deny(`git push refused: the current branch "${current}" is the integration branch, which only changes through gh pr merge after the gate. Push a task branch instead.`);
+      return;
+    }
+    if (isNightBranch(ctx, current)) {
+      deny(`git push refused: the current branch "${current}" is the live night branch; ${NIGHT_BRANCH_WAY}.`);
       return;
     }
     if (!guarded) return;
@@ -643,6 +701,10 @@ function evalPush(args, ctx, current, known, gitCwd, out) {
   for (const t of targets) {
     if (t.dst.includes('*')) {
       if (guarded) deny(`git push with a wildcard refspec ("${t.dst}") refused: it can reach protected branches. Push your task branch by name.`);
+    } else if (isNightBranch(ctx, t.dst)) {
+      deny(`git push to the live night branch "${t.dst}" refused: ${NIGHT_BRANCH_WAY}.`);
+    } else if (nightSession(ctx) && ctx.night.target && t.dst === ctx.night.target) {
+      deny(`git push to the night target "${t.dst}" refused: a night run never changes the target; a human merges its final pull request.`);
     } else if (isProt(t.dst)) {
       deny(`git push to protected branch "${t.dst}" refused. Push your task branch and open a pull request instead.`);
     } else if (isInteg(t.dst)) {
@@ -717,7 +779,18 @@ function evalGh(cmd, ctx, state, out) {
     return;
   }
   if (group === 'pr' && sub === 'merge') {
+    if (nightSession(ctx)) {
+      deny('gh pr merge refused in a night run: task pull requests are merged only by node night-branch.mjs merge <pr>, which checks the four conditions.');
+      return;
+    }
     evalPrMerge(rest, ctx, state, cmd, out, globalRepo);
+    return;
+  }
+  if (group === 'pr' && (sub === 'comment' || sub === 'review')) {
+    const o = parseOpts(rest, { short: 'bFR', long: ['body', 'body-file', 'repo'] });
+    const texts = [...(o.values.b ?? []), ...(o.values.body ?? [])];
+    for (const f of [...(o.values.F ?? []), ...(o.values['body-file'] ?? [])]) texts.push(readMessageFile(f, state.cwd, cmd, state.cmds));
+    checkMessage(texts, sub === 'comment' ? 'Pull request comment' : 'Pull request review', config, out, { authorshipOnly: true });
     return;
   }
   if (group === 'api') {
@@ -785,6 +858,7 @@ function evalPrMerge(args, ctx, state, cmd, out, globalRepo) {
     return deny(`gh pr merge refused: the pull request could not be looked up (${err.message}), so its base and head are unknown. Check gh auth and the PR number, then retry.`);
   }
   const base = pr.baseRefName;
+  if (isNightBranch(ctx, base)) return deny(`gh pr merge refused: the pull request targets the live night branch "${base}"; ${NIGHT_BRANCH_WAY}.`);
   if (br.protected.has(base)) return deny(`gh pr merge refused: the pull request targets protected branch "${base}". Merging there is for a human.`);
   const sha = pr.headRefOid;
   const short = String(sha).slice(0, 12);
@@ -1447,6 +1521,40 @@ function evalAgentScope(cmd, ctx, state, out) {
   if (INTERPRETERS.has(b) && cmd.argv.some((a) => /\.agent-scope/i.test(a))) deny();
 }
 
+/** Night session: `node night-lock.mjs release` is refused; finish releases the marker. */
+function evalNightNode(cmd, out) {
+  const si = nodeScriptIndex(cmd.argv);
+  if (si !== -1 && baseName(cmd.argv[si]) === 'night-lock.mjs' && cmd.argv[si + 1] === 'release') {
+    out.push({ decision: 'deny', reason: 'node night-lock.mjs release refused in a night run: night-branch.mjs finish releases the marker at the end of the run.' });
+  }
+}
+
+const NIGHT_WRITE_REDIRECTS = new Set(['>', '>>', '>|', '&>', '&>>', '<>']);
+const NIGHT_FILE_WRITERS = new Set(['tee', 'cp', 'mv', 'rm', 'truncate', 'ln', 'install', 'chmod', 'touch', 'unlink', 'shred', 'set-content', 'sc', 'out-file', 'add-content', 'ac', 'clear-content', 'clc', 'copy-item', 'copy', 'cpi', 'move-item', 'move', 'mi', 'remove-item', 'ri', 'rename-item', 'ren', 'rni', 'new-item', 'ni', 'del', 'erase']);
+
+/** Paths a command writes: write redirects, file writers' path arguments, sed/perl -i, dd of=. */
+function writtenPaths(cmd) {
+  const out = (cmd.redirects ?? []).filter((r) => NIGHT_WRITE_REDIRECTS.has(r.op)).map((r) => r.target);
+  if (!cmd.argv.length) return out;
+  const b = baseName(cmd.argv[0]);
+  if (NIGHT_FILE_WRITERS.has(b)) out.push(...pathArgs(cmd.argv));
+  else if ((b === 'sed' || b === 'perl') && cmd.argv.some((a) => /^-[a-zA-Z]*i/.test(a) || a.startsWith('--in-place'))) out.push(...pathArgs(cmd.argv));
+  else if (b === 'dd') out.push(...cmd.argv.filter((a) => a.startsWith('of=')).map((a) => a.slice(3)));
+  return out;
+}
+
+/** Night session: shell writes to the queue, the night state or the marker are refused (criterion 22). */
+function evalNightFiles(cmd, ctx, state, out) {
+  for (const p of writtenPaths(cmd)) {
+    if (!p || String(p).includes('$')) continue;
+    const kind = nightFileKind(toAbsolute(expandHome(String(p)), state.cwd), ctx.night.files);
+    if (kind) {
+      out.push({ decision: 'deny', reason: `Night mode: "${p}" is ${kind}, which a run writes only through queue.mjs and night-branch.mjs. Defer the task and note it in the run report.` });
+      return;
+    }
+  }
+}
+
 function evalCustom(cmd, ctx, out) {
   for (const [list, decision] of [
     [ctx.config.guard?.denyCommands, 'deny'],
@@ -1485,6 +1593,7 @@ export function evaluateBash(command, ctxOpts = {}) {
       if (!cmd.argv.length) {
         evalData(cmd, ctx, state, out, cmds);
         if (ctx.scopeProtected) evalAgentScope(cmd, ctx, state, out);
+        if (nightSession(ctx)) evalNightFiles(cmd, ctx, state, out);
         continue;
       }
       const b = baseName(cmd.argv[0]);
@@ -1505,6 +1614,10 @@ export function evaluateBash(command, ctxOpts = {}) {
       evalPackages(cmd, state, out);
       evalClaudeConfig(cmd, ctx, state, out);
       if (ctx.scopeProtected) evalAgentScope(cmd, ctx, state, out);
+      if (nightSession(ctx)) {
+        if (b === 'node') evalNightNode(cmd, out);
+        evalNightFiles(cmd, ctx, state, out);
+      }
       evalCustom(cmd, ctx, out);
     } catch (err) {
       if (err instanceof BudgetExhausted) {
@@ -1524,12 +1637,26 @@ export function runHook(input, opts = {}) {
   const command = String(input.tool_input?.command ?? '');
   if (!command.trim()) return null;
   const dialect = input.tool_name === 'PowerShell' ? 'powershell' : 'bash';
+  const night = opts.night !== undefined ? opts.night : nightContextOf(input, opts);
   try {
-    return evaluateBash(command, { cwd: input.cwd || process.cwd(), dialect, scopeProtected: protectedScopeRoot(input), ...opts });
+    return evaluateBash(command, { cwd: input.cwd || process.cwd(), dialect, scopeProtected: protectedScopeRoot(input), ...opts, night });
   } catch (err) {
+    if (night?.session) return { decision: 'deny', reason: `Night mode: the safety hook could not analyse this command (${err?.message ?? err}), so it is refused.` };
     if (RISKY_UNPARSED.test(command)) {
       return { decision: 'ask', reason: `The safety hook could not analyse this command (${err?.message ?? err}). It looks like a push, merge or delete, so confirm it by hand.` };
     }
+    return null;
+  }
+}
+
+/** { session, branch, target } of a live marker for this hook input, or null (no marker, or it cannot be read). */
+function nightContextOf(input, opts) {
+  try {
+    const nightOpts = opts.now === undefined ? {} : { now: opts.now };
+    const marker = readMarker(markerPath(input.cwd || process.cwd()), nightOpts);
+    if (!marker) return null;
+    return { session: isNightSession(input, nightOpts), branch: marker.branch ?? null, target: marker.target ?? null };
+  } catch {
     return null;
   }
 }
@@ -1580,24 +1707,33 @@ export function registerClaim(input, opts = {}) {
   }
 }
 
+/**
+ * The verdict of the hook for one input: registers a claim, then runs the rules. An internal error
+ * denies for a night session (D12) and allows in the day, as in 0.5. deps: { register, run, now } for tests.
+ */
+export function hookVerdict(input, deps = {}) {
+  const register = deps.register ?? registerClaim;
+  const run = deps.run ?? runHook;
+  try {
+    try {
+      register(input);
+    } catch (err) {
+      if (err instanceof MarkerLockError) return { decision: 'deny', reason: 'Night mode: the session could not be registered (marker lock busy); the claim is refused. Retry.' };
+      throw err;
+    }
+    return run(input);
+  } catch (err) {
+    return nightErrorVerdict(input, err, { now: deps.now });
+  }
+}
+
 if (isMain(import.meta.url)) {
   try {
     const input = readHookInput();
-    let v;
-    try {
-      registerClaim(input);
-      v = runHook(input);
-    } catch (err) {
-      if (!(err instanceof MarkerLockError)) throw err;
-      v = { decision: 'deny', reason: 'Night mode: the session could not be registered (marker lock busy); the claim is refused. Retry.' };
-    }
+    const v = hookVerdict(input);
     if (v) emitPreToolUse(v.decision, v.reason, input);
   } catch {
-    // Never block on an internal error.
+    // Unreadable input or a failing write: there is no session to refuse for.
   }
   process.exit(0);
 }
-
-
-/** Task 3.4 stub. */
-export function hookVerdict() {}

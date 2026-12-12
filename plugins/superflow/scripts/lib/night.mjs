@@ -312,5 +312,21 @@ export function samePath(a, b) {
   return false;
 }
 
-/** Task 3.4 stub. */
-export function nightFiles() {}
+/** The night state next to the queue (queue.mjs STATE_FILE) and the lock queue.mjs takes for it. */
+export const NIGHT_STATE_FILES = ['night-state.json', 'night-state.lock'];
+
+/**
+ * Files a night run never writes by hand (criterion 22): the queue (`paths.queue`, in this checkout
+ * and in the main checkout), the night state and its lock next to each, and the marker.
+ */
+export function nightFiles(cwd, config = {}) {
+  const queueRel = config.paths?.queue || 'queue/night.md';
+  const roots = new Set();
+  const here = config.repoRoot ?? findRepoRoot(path.resolve(cwd || process.cwd()));
+  if (here) roots.add(path.resolve(here));
+  const main = mainCheckout(cwd);
+  if (main) roots.add(path.resolve(main));
+  const queues = [...roots].map((r) => path.resolve(r, queueRel));
+  const states = queues.flatMap((q) => NIGHT_STATE_FILES.map((n) => path.join(path.dirname(q), n)));
+  return { queues, states, marker: markerPath(cwd) };
+}

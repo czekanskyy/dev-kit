@@ -11,7 +11,8 @@
             "args": [
               "${CLAUDE_PLUGIN_ROOT}/hooks/guard-bash.mjs"
             ],
-            "timeout": 120
+            "timeout": 120,
+            "onFailure": "block"
           }
         ]
       },
@@ -24,7 +25,8 @@
             "args": [
               "${CLAUDE_PLUGIN_ROOT}/hooks/guard-bash.mjs"
             ],
-            "timeout": 120
+            "timeout": 120,
+            "onFailure": "block"
           }
         ]
       },
@@ -37,7 +39,8 @@
             "args": [
               "${CLAUDE_PLUGIN_ROOT}/hooks/guard-files.mjs"
             ],
-            "timeout": 30
+            "timeout": 30,
+            "onFailure": "block"
           }
         ]
       }
