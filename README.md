@@ -24,6 +24,9 @@ flow.
 /plugin install superflow@superflow
 ```
 
+Upgrading a project from 0.5: [MIGRATION.md](MIGRATION.md) lists the renamed skills, keys and
+settings and the steps to take by hand. Changes per release are in [CHANGELOG.md](CHANGELOG.md).
+
 ## Project setup
 
 1. **Run `/superflow:init`** in the project. It picks a preset from the stack (`nextjs-payload`,
@@ -142,4 +145,5 @@ plan allows it, and review what you approve.
 
 ## License
 
-[MIT](LICENSE)
+[MIT](LICENSE). The ideas Superflow adapts and the tools it recommends, with their links,
+licences and pins, are in [NOTICE.md](NOTICE.md).

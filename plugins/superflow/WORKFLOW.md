@@ -60,10 +60,9 @@ it with `node "<plugin root>/scripts/config.mjs" --validate`.
 
 ```mermaid
 flowchart TD
-  setup["init: config, plugin pin, project skills"] --> triage
+  init["init: config, plugin pin, project skills"] --> triage
   subgraph shape [Shape a vague idea]
-    grill --> research
-    grill --> decide
+    grill
     research --> decide
   end
   grill --> triage
@@ -83,15 +82,21 @@ flowchart TD
     review --> delegate
     review --> merged["merged into the integration branch"]
   end
-  stack["stack skills: nextjs, payload, rust, tauri"] -.->|read by| build
+  subgraph stack [Stack skills]
+    nextjs
+    payload
+    rust
+    tauri
+  end
+  stack -.->|read by| build
   stack -.->|read by| fix
   stack -.->|read by| specify
   subgraph overnight [Night]
     queue --> night
-    night --> nighttasks["each task: triage, then tweak, build or fix, then review"]
-    nighttasks --> finalpr["one final PR into the target"]
+    night --> finalpr["one final PR into the target"]
     night --> report
   end
+  night -.->|each task| triage
   finalpr --> merged
   subgraph ship [Release]
     merged --> audit
@@ -120,7 +125,8 @@ flowchart TD
    stack skills `nextjs`, `payload`, `rust` and `tauri` hold the stack's traps; `build`, `fix` and
    `specify` name them when the files match.
 6. **Or overnight.** `/superflow:queue` plans the tasks, `/superflow:night` works them on one night
-   branch and opens one pull request into the target, and `/superflow:report` writes the report.
+   branch (each task through `triage`, then `tweak`, `build` or `fix`, then `review`) and opens one
+   pull request into the target, and `/superflow:report` writes the report.
 7. **Release.** `/superflow:audit` reports on the app, `/superflow:launch` walks the go-live list
    with that report, and the project skills `release`, `deploy` and `release-stage` ship it.
 8. **Any time.** `/superflow:guide` says where the work stands and what to run next,
@@ -405,7 +411,8 @@ It needs the `night` config key, with these keys:
   what a run must not touch; without it `night` stops before it arms;
 - `maxRunHours`: the longest run a night may arm, default 12.
 
-`night.merge` and the queue's `merge:` lines are gone: `MIGRATION.md` says what to delete.
+`night.merge` and the queue's `merge:` lines are gone:
+[MIGRATION.md](../../MIGRATION.md#removed-keys-and-queue-fields) says what to delete.
 
 1. **Plan (evening).** `/superflow:queue <requests>` triages each request, asks every open
    question in one round and writes the queue file (`paths.queue`). T2 and T3 items are queued only

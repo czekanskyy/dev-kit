@@ -1,0 +1,157 @@
+# Migrating from dev-kit 0.5 to Superflow 1.0
+
+Superflow 1.0 is dev-kit 0.5.0 under a new name, with a test rule per tier, a night run on its own
+branch that ends in one pull request, and new skills before and after build. This guide lists
+everything a project on dev-kit 0.5 changes by hand. Your project config stays at
+`.claude/workflow.json`, and the commit status context stays `local-gate`.
+
+**If your docs have a budget** (a line, word or token limit on `AGENTS.md`, `CLAUDE.md` or another
+file, checked by a script or by review): the renamed commands, skills and keys below change the
+length of every line that names them. Run your docs check after you rename them, and trim where it
+fails.
+
+Do the steps in this order: settings first (so the new plugin loads), then the config, the queue
+and the triggers, then your docs.
+
+## Marketplace and settings keys
+
+Claude Code moves a renamed plugin only inside one marketplace, and the marketplace was renamed
+too, so `dev-kit@dev-kit` does not become `superflow@superflow` by itself. In every settings file
+that names it (`.claude/settings.json`, `.claude/settings.local.json`, your user settings; managed
+settings are your administrator's):
+
+1. Replace the marketplace key `extraKnownMarketplaces["dev-kit"]` with
+   `extraKnownMarketplaces["superflow"]`, and its source with the new repository:
+
+   ```json
+   "extraKnownMarketplaces": {
+     "superflow": {
+       "source": { "source": "github", "repo": "czekanskyy/superflow", "ref": "v1.0.0" }
+     }
+   }
+   ```
+
+2. Replace the plugin key `enabledPlugins["dev-kit@dev-kit"]` with
+   `enabledPlugins["superflow@superflow"]`, and a `pluginConfigs["dev-kit@dev-kit"]` entry, if you
+   have one, with `pluginConfigs["superflow@superflow"]`.
+3. Remove the old plugin and marketplace once:
+
+   ```text
+   claude plugin uninstall dev-kit@dev-kit
+   claude plugin marketplace remove dev-kit
+   ```
+
+4. Each teammate installs the new plugin once:
+
+   ```text
+   claude plugin install superflow@superflow --scope project
+   ```
+
+`/superflow:init` is for a project without a config. A dev-kit project already has one, so make
+these changes by hand.
+
+## Renamed skills
+
+Every 0.5 skill has a new name under the new prefix. Agents keep their names
+(`dev-kit:reviewer` is now `superflow:reviewer`).
+
+| 0.5 | 1.0 |
+|---|---|
+| `/dev-kit:triage-task` | `/superflow:triage` |
+| `/dev-kit:quick-fix` | `/superflow:tweak` |
+| `/dev-kit:fix-bug` | `/superflow:fix` |
+| `/dev-kit:plan-feature` | `/superflow:specify` |
+| `/dev-kit:build-task` | `/superflow:build` |
+| `/dev-kit:review-changes` | `/superflow:review` |
+| `/dev-kit:audit-docs` | `/superflow:align` |
+| `/dev-kit:update-deps` | `/superflow:upgrade` |
+| `/dev-kit:workflow-help` | `/superflow:guide` |
+| `/dev-kit:plan-night` | `/superflow:queue` |
+| `/dev-kit:night-run` | `/superflow:night` |
+| `/dev-kit:run-report` | `/superflow:report` |
+
+Search your docs, scripts and saved prompts for `dev-kit:` and replace each name. New in 1.0, with
+no 0.5 name: `init`, `grill`, `research`, `decide`, `design`, `prove`, `delegate`, `audit`,
+`launch`, `handoff`, `learn`, and the stack skills `nextjs`, `payload`, `rust` and `tauri`.
+
+`scripts/codex-review.mjs` is gone: the Codex pass of `review` runs through
+`delegate.mjs diff --cli codex`. Call that instead if a script of yours ran the old one.
+
+## Removed keys and queue fields
+
+A removed key makes every skill stop at its first step: `config.mjs` exits 1 with a message that
+names the key and this section, with or without `--validate`. A queue that still holds a removed
+line fails `queue.mjs validate` the same way. Delete them:
+
+- `night.merge` in `.claude/workflow.json`. A night run no longer merges into your integration
+  branch: it merges each finished task into its own night branch and opens one pull request into
+  `night.target`, which you read and merge. There is no merge policy left to set.
+- The `merge:` line of a task in the queue file (`paths.queue`). Each task merges into the night
+  branch once its gate is green and its review approves, and you review the one final pull request,
+  so there is no per-task consent. A `base:` line is now checked against `night.target`.
+
+## Environment variables
+
+| 0.5 | 1.0 |
+|---|---|
+| `DEV_KIT_DEBUG` | `SUPERFLOW_DEBUG` |
+| `DEVKIT_NIGHT_LOCK_STALE_MS` | `SUPERFLOW_NIGHT_LOCK_STALE_MS` |
+| `DEVKIT_NIGHT_LOCK_WAIT_MS` | `SUPERFLOW_NIGHT_LOCK_WAIT_MS` |
+
+An old name that is still set is ignored, with one warning on stderr that names the new one.
+
+## Trigger prompts
+
+A desktop trigger that stored the 0.5 slash command of the night run stops working: the skill has
+a new name, and a scheduled fire runs only skills Claude may invoke itself. Store the prompt in
+plain words instead. To arm a run: `Run the superflow night skill with --until 06:00` (or `--for
+8`). For the hourly trigger that continues a `--resumable` run: `Run the superflow night skill`.
+
+## The night model
+
+A 1.0 night run works on its own branch:
+
+- It cuts a night branch (`night.branch`, default `night/{date}`) from `night.target` (default
+  `branches.integration`), runs each task in its own worktree on a task branch from the night head,
+  merges each finished task into the night branch, and ends with one pull request from the night
+  branch into `night.target`. Nothing reaches the target until you merge that pull request.
+- New config keys, all optional: `night.branch`, `night.target`, `night.finalPr` (`ready` or
+  `draft`) and `night.tiers` (default all four). `night.rules` and `night.maxRunHours` are as in
+  0.5.
+- The queue rules are as in 0.5, plus: a task outside `night.tiers` and a `base:` other than the
+  target are refused.
+- The marker moved from `<git-common-dir>/dev-kit/night.json` to
+  `<git-common-dir>/superflow/night.json`. While a 0.5 run in the old folder has not expired,
+  Superflow refuses to arm a run and names that run's end time: let the 0.5 run end first.
+- With `gate.exclusive` on, the gate takes the old machine-wide lock `dev-kit-gate.lock` first, then
+  `superflow-gate.lock`, so a 0.5 gate and a 1.0 gate never run at the same time.
+- `report` writes the report; `night-branch.mjs finish` opens the final pull request and releases
+  the marker.
+
+`WORKFLOW.md` (Night mode) has the whole flow.
+
+## Ignore lines
+
+The night state and its archives stay next to the queue file. Add these lines to `.gitignore` (the
+paths of the default `paths.queue`, `queue/night.md`; with another queue folder, use that folder):
+
+```text
+/.claude/state/
+/.claude/worktrees/
+/queue/night-state*.json
+/queue/night-state.lock
+```
+
+With `worktree.root` set to a folder inside the repository, ignore that folder too.
+`/superflow:init` adds the lines for your own paths.
+
+## Other changes to check
+
+- The `$schema` of `.claude/workflow.json` becomes
+  `https://raw.githubusercontent.com/czekanskyy/superflow/main/plugins/superflow/schema/workflow.schema.json`.
+  Then run `node "<plugin root>/scripts/config.mjs" --validate`.
+- Claude Code 2.1.329 or later is required.
+- The three PreToolUse guard hooks now block when they fail (`onFailure: "block"`), so a guard that
+  crashes in a day session blocks the tool call instead of letting it through. If that stops your
+  work, switch the plugin off for yourself with
+  `claude plugin disable superflow@superflow --scope local`, and report the crash.
