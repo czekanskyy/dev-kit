@@ -18,6 +18,116 @@ value from your project's `.claude/workflow.json`.
 - **Ask early, then deliver.** All blocking questions come in one round at the start. During the work
   the agent asks only at critical decisions, with a push notification.
 
+## Setting up a project
+
+`/superflow:init` sets Superflow up from a preset. It reads the stack from the files, runs a dry run
+that lists every file with its action (`create`, `same`, `conflict`, `merge`, `append`, `link`),
+asks once which existing files to replace, and never overwrites one you did not pick. It writes:
+
+- `.claude/workflow.json` from the preset, validated against the schema;
+- the plugin pin in `.claude/settings.json` (the marketplace and `superflow@superflow` at this
+  version's tag), added next to the keys already there;
+- an `AGENTS.md` and a `CLAUDE.md` skeleton: the map, budgets, the protocol and four working
+  principles;
+- the preset's project skills under `.claude/skills/`, filled in with the project name and branches;
+- the `.gitignore` lines for local state (gate results, agent worktrees, the night state and its
+  archives next to the queue).
+
+The presets, and the project skills and test runner sections each one gets:
+
+| Preset | Stack | Project skills | Runner sections in `write-tests` |
+|---|---|---|---|
+| `nextjs-payload` | Next.js with Payload CMS 3 on pnpm, deployed with Coolify | `deploy`, `release-stage`, `write-tests` | `vitest`, `playwright` |
+| `rust` | a Cargo crate or workspace with a committed `Cargo.lock` | `release-stage`, `write-tests` | `cargo` |
+| `tauri` | a Tauri 2 desktop app: a web frontend on npm and a Rust core in `src-tauri/` | `release`, `release-stage`, `write-tests` | `vitest`, `cargo` |
+
+The project skill templates:
+- `deploy`: deploys to Coolify through its API, bound to the commit the gate tested, checks status,
+  health and a smoke test, and rolls back on failure.
+- `release`: releases a Tauri app: version bump, notes, a tag that starts the release workflow
+  (`tauri-action` pinned by commit SHA), a draft GitHub release per OS that you publish.
+- `release-stage`: opens the pull request that releases a finished stage from the integration
+  branch to the protected branch, after checking its preconditions. It never merges.
+- `write-tests`: writes and fixes tests the way the project's runners expect, one section per
+  runner (`vitest`, `playwright`, `node-test`, `cargo`; a preset of your own picks from these).
+
+They live in your project, not in the plugin: they know your environments, so you adapt them after
+`init`, and they start as `/deploy`, `/release`, `/release-stage` and `/write-tests`. For a stack
+without a preset, start from [the example config](../../examples/workflow.example.json) and check
+it with `node "<plugin root>/scripts/config.mjs" --validate`.
+
+## From idea to release
+
+```mermaid
+flowchart TD
+  setup["init: config, plugin pin, project skills"] --> triage
+  subgraph shape [Shape a vague idea]
+    grill --> research
+    grill --> decide
+    research --> decide
+  end
+  grill --> triage
+  decide --> triage
+  triage -->|T0| tweak
+  triage -->|T1| build
+  triage -->|bug| fix
+  triage -->|T2 or T3| specify
+  specify --> design
+  specify --> build
+  design --> build
+  subgraph deliver [Build and review]
+    build --> prove
+    build --> review
+    fix --> review
+    tweak --> merged
+    review --> delegate
+    review --> merged["merged into the integration branch"]
+  end
+  stack["stack skills: nextjs, payload, rust, tauri"] -.->|read by| build
+  stack -.->|read by| fix
+  stack -.->|read by| specify
+  subgraph overnight [Night]
+    queue --> night
+    night --> nighttasks["each task: triage, then tweak, build or fix, then review"]
+    nighttasks --> finalpr["one final PR into the target"]
+    night --> report
+  end
+  finalpr --> merged
+  subgraph ship [Release]
+    merged --> audit
+    audit --> launch
+    launch --> projectskills["project skills: release, deploy, release-stage"]
+  end
+  subgraph anytime [Any time]
+    guide
+    align
+    upgrade
+    handoff
+    learn
+  end
+```
+
+1. **Set up once.** `/superflow:init` (see Setting up a project).
+2. **Shape the idea**, when it is still vague: `/superflow:grill` asks one question at a time until
+   the brief is clear, `/superflow:research` answers one open question in a sourced note, and
+   `/superflow:decide` records the choice as an ADR.
+3. **Size it.** `/superflow:triage` gives the tier, the risk paths and the route.
+4. **Specify** T2 and T3 work: `/superflow:specify` writes the spec and stops for your acceptance;
+   `/superflow:design` adds screens, states and tokens to it when it has a UI.
+5. **Build.** `/superflow:tweak` for T0, `/superflow:build` for T1 and each spec task,
+   `/superflow:fix` for a bug. `build` runs `/superflow:prove` for T2 and T3 and
+   `/superflow:review`, which asks `/superflow:delegate` for a second opinion on risky work. The
+   stack skills `nextjs`, `payload`, `rust` and `tauri` hold the stack's traps; `build`, `fix` and
+   `specify` name them when the files match.
+6. **Or overnight.** `/superflow:queue` plans the tasks, `/superflow:night` works them on one night
+   branch and opens one pull request into the target, and `/superflow:report` writes the report.
+7. **Release.** `/superflow:audit` reports on the app, `/superflow:launch` walks the go-live list
+   with that report, and the project skills `release`, `deploy` and `release-stage` ship it.
+8. **Any time.** `/superflow:guide` says where the work stands and what to run next,
+   `/superflow:align` brings docs in step with the code, `/superflow:upgrade` plans dependency
+   updates, `/superflow:handoff` leaves a note for the next session, and `/superflow:learn` turns a
+   lesson into drafted changes.
+
 ## Tiers
 
 | Tier | Typical work | Plan | Tests | Review | Merge into `<integration>` |
@@ -240,28 +350,42 @@ Messages carry only a title and a link.
 
 ## Skill catalog
 
-| Skill | Example |
-|---|---|
-| `/superflow:triage` | `/superflow:triage The contact form accepts an empty phone number` |
-| `/superflow:tweak` | `/superflow:tweak Footer: change "Contact us" to "Get in touch"` |
-| `/superflow:build` | `/superflow:build specs/newsletter-signup.md task 2` |
-| `/superflow:review` | `/superflow:review 142` |
-| `/superflow:align` | `/superflow:align docs/` |
-| `/superflow:specify` | `/superflow:specify Newsletter signup with double opt-in` |
-| `/superflow:fix` | `/superflow:fix Saving a draft loses the selected category` |
-| `/superflow:upgrade` | `/superflow:upgrade` |
-| `/superflow:guide` | `/superflow:guide` |
-| `/superflow:queue` | `/superflow:queue Fix the footer link; build task 2 of specs/newsletter-signup.md` |
-| `/superflow:night` | `/superflow:night --until 06:00` |
-| `/superflow:report` | `/superflow:report --digest` |
+"You" in the Starts column means the skill starts only when you type it
+(`disable-model-invocation`): it writes something of its own and no other skill calls it. Claude may
+start the others when a request fits, and a trigger starts `night` from a prompt in plain words.
 
-`specify`, `align`, `upgrade` and `queue` start only when you type them
-(`disable-model-invocation`): they write specs, fixes, reports or the queue, and nothing else calls
-them. Claude may start the others when a request fits, and a trigger starts `night` from a prompt
-in plain words.
+| Skill | Starts | Example |
+|---|---|---|
+| `/superflow:init` | you | `/superflow:init nextjs-payload` |
+| `/superflow:grill` | you | `/superflow:grill A members area for the client's customers` |
+| `/superflow:research` | you | `/superflow:research Which search engine fits a Payload site with 50k pages?` |
+| `/superflow:decide` | you | `/superflow:decide Postgres full-text search instead of a search service` |
+| `/superflow:triage` | you or Claude | `/superflow:triage The contact form accepts an empty phone number` |
+| `/superflow:specify` | you | `/superflow:specify Newsletter signup with double opt-in` |
+| `/superflow:design` | you | `/superflow:design specs/newsletter-signup.md` |
+| `/superflow:tweak` | you or Claude | `/superflow:tweak Footer: change "Contact us" to "Get in touch"` |
+| `/superflow:build` | you or Claude | `/superflow:build specs/newsletter-signup.md task 2` |
+| `/superflow:fix` | you or Claude | `/superflow:fix Saving a draft loses the selected category` |
+| `/superflow:prove` | you or Claude | `/superflow:prove specs/newsletter-signup.md task 2` |
+| `/superflow:review` | you or Claude | `/superflow:review 142` |
+| `/superflow:delegate` | you or Claude | `/superflow:delegate plan --cli grok --file specs/newsletter-signup.md` |
+| `/superflow:nextjs` | you or Claude | Claude loads it when it works on Next.js files |
+| `/superflow:payload` | you or Claude | Claude loads it when it works on a Payload config or collection |
+| `/superflow:rust` | you or Claude | Claude loads it when it works on `.rs` files or `Cargo.toml` |
+| `/superflow:tauri` | you or Claude | Claude loads it when it works on `src-tauri/` files or `tauri.conf.json` |
+| `/superflow:queue` | you | `/superflow:queue Fix the footer link; build task 2 of specs/newsletter-signup.md` |
+| `/superflow:night` | you or Claude | `/superflow:night --until 06:00` |
+| `/superflow:report` | you or Claude | `/superflow:report --digest` |
+| `/superflow:audit` | you | `/superflow:audit --deep http://localhost:3000` |
+| `/superflow:launch` | you or Claude | `/superflow:launch https://example.com` |
+| `/superflow:guide` | you or Claude | `/superflow:guide` |
+| `/superflow:align` | you | `/superflow:align docs/` |
+| `/superflow:upgrade` | you | `/superflow:upgrade` |
+| `/superflow:handoff` | you | `/superflow:handoff Finish task 3 of the newsletter spec` |
+| `/superflow:learn` | you | `/superflow:learn The night run deferred every task because the rules doc was missing` |
 
-A release skill is project specific (it knows your stages and environments), so it lives in the
-project, not in the kit.
+The release skills are project skills that `init` writes from templates (see Setting up a project),
+because they know your stages and environments.
 
 ## Night mode
 
@@ -270,16 +394,18 @@ deferred with a reason and the run moves on. It builds on one night branch and e
 request into the target, which you read and merge in the morning. Nothing is ever merged into the
 target, the integration branch or a protected branch by a run.
 
-It needs the `night` config key and a rules doc at `night.rules` listing what must be true before a
-run and what a run must not touch:
+It needs the `night` config key, with these keys:
 - `branch`: the night branch pattern, default `night/{date}` (the local date at run start; `-2`,
   `-3` when the name is taken);
 - `target`: where the final pull request goes, default `branches.integration`; with neither set,
   `night` stops at its first step;
 - `finalPr`: `ready` (default) or `draft`;
-- `tiers`: the tiers a run takes, default T0 to T3;
-- `rules` and `maxRunHours`, as before. `night.merge` and the queue's `merge:` lines are gone:
-  `MIGRATION.md` says what to delete.
+- `tiers`: the tiers a run takes, default `["T0", "T1", "T2", "T3"]`;
+- `rules`: the path of the project's night rules doc, listing what must be true before a run and
+  what a run must not touch; without it `night` stops before it arms;
+- `maxRunHours`: the longest run a night may arm, default 12.
+
+`night.merge` and the queue's `merge:` lines are gone: `MIGRATION.md` says what to delete.
 
 1. **Plan (evening).** `/superflow:queue <requests>` triages each request, asks every open
    question in one round and writes the queue file (`paths.queue`). T2 and T3 items are queued only

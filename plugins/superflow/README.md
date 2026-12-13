@@ -1,16 +1,21 @@
 # Superflow plugin
 
-Tiered task workflow for Claude Code: triage, quick fixes, build tasks, independent review, a local
-merge gate and guard hooks. Every project value comes from the project's `.claude/workflow.json`,
-deep-merged over `defaults.json` and validated against `schema/workflow.schema.json`.
+Tiered task workflow for Claude Code, from idea to release: shaping and specifying work, triage,
+quick fixes, build tasks with a test rule per tier, evidence, independent review, a local merge
+gate, guard hooks, an unattended night run on its own branch, and the checks before a release.
+Every project value comes from the project's `.claude/workflow.json`, deep-merged over
+`defaults.json` and validated against `schema/workflow.schema.json`.
 
 | Folder | Contents |
 |---|---|
 | `agents/` | `explorer`, `quick-fixer`, `implementer`, `planner`, `reviewer`, `dep-researcher` |
-| `skills/` | `triage`, `tweak`, `build`, `review`, `align`, `specify`, `fix`, `upgrade`, `guide`, `queue`, `night`, `report` |
-| `hooks/` | bash guard, file guard, stop check, notifications (with a night branch) |
-| `scripts/` | `config.mjs`, `init.mjs`, `risk.mjs`, `gate.mjs`, `notify.mjs`, `deps.mjs`, `delegate.mjs`, `queue.mjs`, `night-lock.mjs` |
+| `skills/` | idea and spec: `init`, `grill`, `research`, `decide`, `triage`, `specify`, `design`; build and review: `tweak`, `build`, `fix`, `prove`, `review`, `delegate`; stack: `nextjs`, `payload`, `rust`, `tauri`; night: `queue`, `night`, `report`; release and upkeep: `audit`, `launch`, `guide`, `align`, `upgrade`, `handoff`, `learn` |
+| `hooks/` | bash guard, file guard, post-edit checks (`onEdit`), stop check, notifications (with a night branch) |
+| `scripts/` | `config.mjs`, `init.mjs`, `risk.mjs`, `gate.mjs`, `notify.mjs`, `deps.mjs`, `delegate.mjs`, `queue.mjs`, `night-lock.mjs`, `night-branch.mjs` |
+| `presets/` | `nextjs-payload`, `rust`, `tauri`: the configs and project skills `init` writes |
+| `templates/` | the spec template, the `AGENTS.md` and `CLAUDE.md` skeletons, the project skills (`deploy`, `release`, `release-stage`, `write-tests`) and the runner sections of `write-tests` (`vitest`, `playwright`, `node-test`, `cargo`) |
 | `schema/` | JSON Schema for `.claude/workflow.json` |
+| `evals/` | the `claude plugin eval` cases of the skills |
 
 Install:
 

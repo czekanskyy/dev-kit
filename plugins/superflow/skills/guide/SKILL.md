@@ -22,9 +22,9 @@ guessed values. Keep `stage`, `branches`, `paths` and `languages.chat` in mind a
 
 ## 1. A question was asked
 
-Read `${CLAUDE_PLUGIN_ROOT}/WORKFLOW.md` (tiers, branch flow, gate, risk paths, models and limits,
-review policy, guard rules, notifications, skill catalogue, scenarios, FAQ) and answer from it in a
-few lines, naming the section. Where the project's config differs from the manual's defaults, say
+Read `${CLAUDE_PLUGIN_ROOT}/WORKFLOW.md` (setting up a project, from idea to release, tiers, branch
+flow, gate, risk paths, models and limits, review policy, guard rules, notifications, skill catalog,
+night mode, scenarios, FAQ) and answer from it in a few lines, naming the section. Where the project's config differs from the manual's defaults, say
 what the config says. If the manual does not cover it, say so; do not guess.
 
 ## 2. Show the state
@@ -49,10 +49,13 @@ Pick the single best next skill from the state, in this order:
 | State | Propose |
 |---|---|
 | Dirty tree on an integration branch | stop and say what is uncommitted; no skill yet |
+| An open final night PR (the night branch into `night.target`) | read it and do its manual checks; `/superflow:report` when the run has no report yet |
 | Open PR without a review comment | `/superflow:review <number>` |
 | Accepted spec with unbuilt tasks | `/superflow:build <spec> task <n>` |
 | Spec waiting for acceptance | answer its `Needs decision` rows, then `/superflow:build` |
 | Clean tree, no open work | `/superflow:triage <describe the task>` |
+| A vague idea, no brief yet | `/superflow:grill <the idea>` |
+| Work merged and a release coming | `/superflow:audit`, then `/superflow:launch` |
 | Docs feel stale after big merges | `/superflow:align` |
 | Periodic dependency review | `/superflow:upgrade` |
 
@@ -89,6 +92,19 @@ When the question is which skill fits, pick from the whole set:
 | `/superflow:rust` | Rust work for the toolchain in use: errors, lints, tests, the cargo gate steps (Claude loads it when it works on Rust files) |
 | `/superflow:tauri` | Tauri v2 apps: capabilities and permissions, commands and state, CSP, updater, signing, tests (Claude loads it when it works on Tauri files) |
 | `/superflow:guide` | this guide: where the work stands and what to run next |
+
+`/superflow:init` offers three presets, and copies the project skills each needs into
+`.claude/skills/` of the project, where they start as `/<name>`:
+
+| Preset | Project skills | Runner sections in `write-tests` |
+|---|---|---|
+| `nextjs-payload` | `deploy`, `release-stage`, `write-tests` | `vitest`, `playwright` |
+| `rust` | `release-stage`, `write-tests` | `cargo` |
+| `tauri` | `release`, `release-stage`, `write-tests` | `vitest`, `cargo` |
+
+`deploy` ships to Coolify and rolls back on failure, `release` makes draft GitHub releases of a
+Tauri app, `release-stage` opens the pull request from the integration branch to the protected one,
+and `write-tests` writes tests for the project's runners.
 
 A night run can also start on its own from a trigger in the desktop app. Its prompt is written in
 plain words, because a scheduled fire runs only skills Claude may invoke itself:
