@@ -137,7 +137,7 @@
   },
   "guard": {
     "generated": ["src/payload-types.ts", "src/app/(payload)/admin/importMap.js"],
-    "immutableOnceMerged": ["src/migrations/*.ts", "src/migrations/*.json"],
+    "immutableOnceMerged": ["src/migrations/20*.ts", "src/migrations/20*.json"],
     "secrets": ["deploy/secrets/**"],
     "denyCommands": ["docker\\s+compose\\s+down\\s+.*-v", "migrate:(fresh|reset|down)"],
     "askCommands": ["docker\\s+volume\\s+rm"],
