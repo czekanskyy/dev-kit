@@ -61,7 +61,7 @@ it with `node "<plugin root>/scripts/config.mjs" --validate`.
 ```mermaid
 flowchart TD
   setup["init: config, plugin pin, project skills"] --> triage
-  subgraph shape [Shape an idea, when it is vague]
+  subgraph shape [Shape a vague idea]
     grill --> research
     grill --> decide
     research --> decide
@@ -71,11 +71,11 @@ flowchart TD
   triage -->|T0| tweak
   triage -->|T1| build
   triage -->|bug| fix
-  triage -->|T2, T3| specify
+  triage -->|T2 or T3| specify
   specify --> design
   specify --> build
   design --> build
-  subgraph deliver [Build, prove, review]
+  subgraph deliver [Build and review]
     build --> prove
     build --> review
     fix --> review
@@ -88,7 +88,8 @@ flowchart TD
   stack -.->|read by| specify
   subgraph overnight [Night]
     queue --> night
-    night -->|"each task: triage, then tweak, build or fix, then review"| finalpr["one final PR into the target"]
+    night --> nighttasks["each task: triage, then tweak, build or fix, then review"]
+    nighttasks --> finalpr["one final PR into the target"]
     night --> report
   end
   finalpr --> merged
