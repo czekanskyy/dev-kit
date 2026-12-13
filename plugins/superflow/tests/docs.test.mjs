@@ -8,14 +8,17 @@ import os from 'node:os';
 import path from 'node:path';
 import { describe, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { MARKETPLACE, ignoreLines } from '../scripts/init.mjs';
 import { REMOVED_KEYS, anyGlob } from '../scripts/lib/config.mjs';
+import { LEGACY_GATE_LOCK, LEGACY_MARKER_DIR, LEGACY_PLUGIN, LEGACY_PLUGIN_ID, RENAMED_ENV, RENAMED_SKILLS } from '../scripts/lib/legacy.mjs';
+import { REMOVED_QUEUE_FIELDS } from '../scripts/queue.mjs';
 
 const PLUGIN = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const REPO = path.resolve(PLUGIN, '..', '..');
 
-/** Every Markdown file a user or the model reads: the plugin's docs and skills, and the README. */
+/** Every Markdown file a user or the model reads: the plugin's docs and skills, the README and the migration guide. */
 function docs() {
-  const out = [path.join(REPO, 'README.md'), path.join(PLUGIN, 'README.md'), path.join(PLUGIN, 'WORKFLOW.md')];
+  const out = [path.join(REPO, 'README.md'), path.join(REPO, 'MIGRATION.md'), path.join(PLUGIN, 'README.md'), path.join(PLUGIN, 'WORKFLOW.md')];
   for (const dir of ['skills', 'agents', 'templates']) {
     const walk = (d) => {
       for (const e of fs.readdirSync(d, { withFileTypes: true })) {
@@ -60,7 +63,7 @@ describe('trigger prompts (criterion 14)', () => {
   });
 
   test('the night docs give the natural-language trigger prompt to arm a run and to resume one', () => {
-    for (const file of [path.join(PLUGIN, 'WORKFLOW.md'), path.join(PLUGIN, 'skills', 'queue', 'SKILL.md')]) {
+    for (const file of [path.join(PLUGIN, 'WORKFLOW.md'), path.join(PLUGIN, 'skills', 'queue', 'SKILL.md'), path.join(REPO, 'MIGRATION.md')]) {
       const text = fs.readFileSync(file, 'utf8').replace(/\s+/g, ' ');
       assert.match(text, /`Run the superflow night skill with --until <?[\w:]+>?`/, `${rel(file)}: arming prompt`);
       assert.match(text, /`Run the superflow night skill`/, `${rel(file)}: resume prompt`);
@@ -87,8 +90,13 @@ const WORKFLOW = path.join(PLUGIN, 'WORKFLOW.md');
 const README = path.join(REPO, 'README.md');
 const PLUGIN_README = path.join(PLUGIN, 'README.md');
 const GUIDE = path.join(PLUGIN, 'skills', 'guide', 'SKILL.md');
-/** The docs a user reads to learn the workflow, and the guide skill that answers from them. */
-const USER_DOCS = [README, PLUGIN_README, WORKFLOW, GUIDE];
+/** The docs a user reads to learn the workflow, the migration guide, and the guide skill that answers from them. */
+const USER_DOCS = [README, PLUGIN_README, WORKFLOW, GUIDE, path.join(REPO, 'MIGRATION.md')];
+/** Each user doc with its text, plus the newest CHANGELOG.md entry (older entries describe older releases). */
+const docTexts = () => [
+  ...USER_DOCS.map((f) => [f, read(f)]),
+  [path.join(REPO, 'CHANGELOG.md'), `## ${read(path.join(REPO, 'CHANGELOG.md')).split(/\n## /)[1] ?? ''}`],
+];
 const dirs = (d) => fs.readdirSync(d, { withFileTypes: true }).filter((e) => e.isDirectory()).map((e) => e.name).sort();
 const SKILL_NAMES = dirs(path.join(PLUGIN, 'skills'));
 const TEMPLATE_SKILLS = dirs(path.join(PLUGIN, 'templates', 'skills'));
@@ -105,6 +113,9 @@ const ticked = (text) => [...text.matchAll(/`([^`\n]+)`/g)].map((m) => m[1]);
 const flagged = (skill) => /^disable-model-invocation:\s*true\s*$/m.test(read(path.join(PLUGIN, 'skills', skill, 'SKILL.md')).split(/^---\s*$/m)[1] ?? '');
 /** The cells of a Markdown table row, trimmed, without the outer pipes; an escaped pipe stays in its cell. */
 const cells = (row) => row.trim().replace(/^\||\|$/g, '').split(/(?<!\\)\|/).map((c) => c.trim());
+/** A Mermaid flowchart with its node labels, edge labels and subgraph titles removed: node ids and edges remain. */
+const nodeIds = (diagram) =>
+  diagram.replace(/\["[^"]*"\]|\[[^\]]*\]/g, '').replace(/\|[^|]*\|/g, '').replace(/^\s*subgraph (\S+).*$/gm, 'subgraph $1');
 /** A level-2 section of a Markdown text, from its heading to the next one. */
 const section2 = (text, heading) => {
   const start = text.indexOf(`\n## ${heading}\n`);
@@ -125,10 +136,11 @@ describe('skills in the docs (criterion 32)', () => {
     }
   });
 
-  test('the Mermaid diagram of WORKFLOW.md names every skill', () => {
+  test('the Mermaid diagram of WORKFLOW.md has a node for every skill, labels aside', () => {
     const diagrams = [...read(WORKFLOW).matchAll(/```mermaid\n([\s\S]*?)```/g)].map((m) => m[1]);
     assert.equal(diagrams.length, 1, 'WORKFLOW.md has one Mermaid diagram');
-    assert.deepEqual(SKILL_NAMES.filter((s) => !word(s).test(diagrams[0])), []);
+    assert.deepEqual(SKILL_NAMES.filter((s) => !word(s).test(nodeIds(diagrams[0]))), []);
+    assert.doesNotMatch(nodeIds('a["build, fix"] -->|review| b\n  subgraph c [tweak]'), /build|fix|review|tweak/);
   });
 
   test('the plugin README lists exactly the skill folders', () => {
@@ -159,7 +171,7 @@ describe('skills in the docs (criterion 32)', () => {
     const seen = new Set();
     for (const file of [WORKFLOW, README]) {
       for (const line of read(file).split('\n')) {
-        const m = line.match(/^\| `\/superflow:([a-z-]+)[^|]*` \| (you|you or Claude) \|/);
+        const m = line.match(/^\| `\/superflow:([a-z-]+)(?:\\\||[^|])*` \| (you|you or Claude) \|/);
         if (!m) continue;
         if (file === WORKFLOW) seen.add(m[1]);
         if ((m[2] === 'you') !== flagged(m[1])) wrong.push(`${rel(file)}: ${m[1]} says "${m[2]}"`);
@@ -167,6 +179,17 @@ describe('skills in the docs (criterion 32)', () => {
     }
     assert.deepEqual(wrong, []);
     assert.deepEqual(SKILL_NAMES.filter((s) => !seen.has(s)), [], 'every skill has a row in the WORKFLOW.md catalog');
+    assert.ok(read(README).split('\n').some((l) => /^\| `\/superflow:night \[--until <time> \\\| --for <hours>\]` \| you or Claude \|/.test(l)), 'the README night row is read');
+  });
+
+  test('guide says "starts only when you type it" exactly for the skills that only start when typed', () => {
+    const wrong = [];
+    for (const line of read(GUIDE).split('\n')) {
+      const m = line.match(/^\| `\/superflow:([a-z-]+)` \| (.*) \|$/);
+      if (!m || !SKILL_NAMES.includes(m[1])) continue;
+      if (/starts only when you type it/.test(m[2]) !== flagged(m[1])) wrong.push(m[1]);
+    }
+    assert.deepEqual(wrong, []);
   });
 });
 
@@ -233,8 +256,9 @@ describe('config keys in the docs (criterion 32)', () => {
   test('every dotted key the docs name is in the schema; a removed key only where the sentence says it is gone', () => {
     const removed = REMOVED_KEYS.map((r) => r.key);
     const wrong = [];
-    for (const file of USER_DOCS) {
-      for (const s of sentences(read(file))) {
+    for (const [file, whole] of docTexts()) {
+      const text = file.endsWith('MIGRATION.md') ? whole.replace(section2(whole, 'Removed keys and queue fields'), '') : whole;
+      for (const s of sentences(text)) {
         for (const key of keyTokens(s)) {
           if (removed.includes(key)) {
             if (!/\b(gone|removed)\b/.test(s)) wrong.push(`${rel(file)}: ${key} named as a current key: ${s.slice(0, 100)}`);
@@ -314,6 +338,9 @@ describe('config keys in the docs (criterion 32)', () => {
   });
 });
 
+/** Scripts 1.0 removed (task 4.6): only the migration guide and the changelog may name them. */
+const REMOVED_SCRIPTS = ['codex-review.mjs'];
+
 /** The usage text of a plugin script: its --help output, or its source when it has no help. */
 const usageCache = new Map();
 function usage(script) {
@@ -331,10 +358,15 @@ function usage(script) {
 describe('commands in the docs (criterion 32)', () => {
   test('every script the docs name exists, with the subcommand and options its usage gives', () => {
     const wrong = [];
-    for (const file of USER_DOCS) {
-      for (const span of ticked(read(file))) {
+    for (const [file, text] of docTexts()) {
+      for (const span of ticked(text)) {
         for (const m of span.matchAll(/\b([a-z][a-z-]*\.mjs)\b"?((?:\s+[^\s`]+)*)/g)) {
           const [, script, rest] = m;
+          if (REMOVED_SCRIPTS.includes(script)) {
+            assert.ok(!fs.existsSync(path.join(PLUGIN, 'scripts', script)), `${script} is gone`);
+            if (!/(MIGRATION|CHANGELOG)\.md$/.test(file)) wrong.push(`${rel(file)}: ${script} was removed in 1.0`);
+            continue;
+          }
           if (!fs.existsSync(path.join(PLUGIN, 'scripts', script))) {
             if (!fs.existsSync(path.join(PLUGIN, 'hooks', script)) && !/^(docs|[a-z-]+)\.test\.mjs$/.test(script)) wrong.push(`${rel(file)}: ${script} does not exist`);
             continue;
@@ -353,8 +385,7 @@ describe('commands in the docs (criterion 32)', () => {
 
   test('every option the docs give a skill is one that skill reads', () => {
     const wrong = [];
-    for (const file of USER_DOCS) {
-      const text = read(file);
+    for (const [file, text] of docTexts()) {
       const uses = [
         ...ticked(text).flatMap((t) => [...t.matchAll(/\/superflow:([a-z-]+)((?:\s[^`]*)?)$/g)]),
         ...text.replace(/\s+/g, ' ').matchAll(/`Run the superflow ([a-z-]+) skill( with [^`]*)?`/g),
@@ -374,5 +405,205 @@ describe('commands in the docs (criterion 32)', () => {
     for (const row of read(README).split('\n').filter((l) => l.startsWith('| `/superflow:report'))) assert.doesNotMatch(row, /releas/);
     assert.match(read(WORKFLOW).replace(/\s+/g, ' '), /It does not release the marker: `finish` does\./);
     assert.match(read(path.join(PLUGIN, 'skills', 'report', 'SKILL.md')).replace(/\s+/g, ' '), /This skill never removes the marker or the sleep lock/);
+  });
+});
+
+// ---- MIGRATION.md, CHANGELOG.md and NOTICE.md against the code (criterion 32, task 6.2). ----
+
+const MIGRATION = path.join(REPO, 'MIGRATION.md');
+const CHANGELOG = path.join(REPO, 'CHANGELOG.md');
+const NOTICE = path.join(REPO, 'NOTICE.md');
+const MARKETPLACE_FILE = JSON.parse(read(path.join(REPO, '.claude-plugin', 'marketplace.json')));
+/** GitHub's anchor of a Markdown heading: lower case, punctuation dropped, spaces as hyphens. */
+const anchor = (heading) => heading.trim().toLowerCase().replace(/[^\p{L}\p{N}\s-]/gu, '').replace(/\s/g, '-');
+const headings = (text) => [...text.matchAll(/^#{1,6} (.+)$/gm)].map((m) => m[1].trim());
+const rowsWith = (text, ...parts) => text.split('\n').filter((l) => l.startsWith('|') && parts.every((p) => l.includes(p)));
+
+describe('MIGRATION.md (criterion 32)', () => {
+  const text = read(MIGRATION);
+  const flat = text.replace(/\s+/g, ' ');
+
+  test('the anchor helper reads headings as GitHub does', () => {
+    assert.equal(anchor('Removed keys and queue fields'), 'removed-keys-and-queue-fields');
+    assert.equal(anchor(`Migrating from ${LEGACY_PLUGIN} 0.5 to Superflow 1.0`), `migrating-from-${LEGACY_PLUGIN}-05-to-superflow-10`);
+  });
+
+  test('every removed key and queue field links to a heading of MIGRATION.md with its section name', () => {
+    const own = headings(text);
+    for (const r of [...REMOVED_KEYS, ...REMOVED_QUEUE_FIELDS]) {
+      assert.ok(own.includes(r.section), `no heading "${r.section}" for ${r.key}`);
+      assert.equal(anchor(r.section), r.anchor, `${r.key}: anchor`);
+      assert.ok(own.map(anchor).includes(r.anchor), `${r.key}: #${r.anchor} resolves to no heading`);
+    }
+  });
+
+  test('every link the docs make into MIGRATION.md lands on one of its headings', () => {
+    const own = headings(text).map(anchor);
+    let links = 0;
+    for (const [file, doc] of docTexts()) {
+      for (const [, hash] of doc.matchAll(/\]\([./]*MIGRATION\.md#([^)\s]+)\)/g)) {
+        links++;
+        assert.ok(own.includes(hash), `${rel(file)}: #${hash} is no heading of MIGRATION.md`);
+      }
+    }
+    assert.ok(links >= 1, 'WORKFLOW.md links the removed-keys section');
+  });
+
+  test('that section names every removed key and queue field', () => {
+    for (const r of REMOVED_KEYS) assert.match(section2(text, r.section), new RegExp(`\`${r.key.replace(/\./g, '\\.')}\``));
+    for (const r of REMOVED_QUEUE_FIELDS) assert.match(section2(text, r.section), new RegExp(`\`${r.field}:\``));
+  });
+
+  test('every renamed skill and env var has its row, old name first', () => {
+    for (const [old, now] of Object.entries(RENAMED_SKILLS)) {
+      assert.equal(rowsWith(text, `| \`/${LEGACY_PLUGIN}:${old}\` | \`/superflow:${now}\` |`).length, 1, old);
+    }
+    for (const [now, old] of Object.entries(RENAMED_ENV)) assert.equal(rowsWith(text, `| \`${old}\` | \`${now}\` |`).length, 1, old);
+  });
+
+  test('the list of new skills is every skill without a 0.5 name', () => {
+    const fresh = SKILL_NAMES.filter((s) => !Object.values(RENAMED_SKILLS).includes(s));
+    const line = flat.match(/New in 1\.0, with no 0\.5 name: ([^.]+)\./);
+    assert.ok(line, 'no "New in 1.0" list');
+    assert.deepEqual(ticked(line[1]).sort(), fresh);
+  });
+
+  test('the settings steps name the old and new keys, the new source and the commands that remove the old plugin', () => {
+    assert.match(flat, new RegExp(`\`extraKnownMarketplaces\\["${LEGACY_PLUGIN}"\\]\``));
+    assert.match(flat, new RegExp(`\`enabledPlugins\\["${LEGACY_PLUGIN_ID}"\\]\``));
+    assert.match(flat, new RegExp(`\`enabledPlugins\\["${MARKETPLACE.plugin}"\\]\``));
+    assert.match(flat, new RegExp(`"repo": "${MARKETPLACE.repo}", "ref": "v${MANIFEST.version.replace(/\./g, '\\.')}"`));
+    assert.match(text, new RegExp(`^\\s*claude plugin uninstall ${LEGACY_PLUGIN_ID}$`, 'm'));
+    assert.match(text, new RegExp(`^\\s*claude plugin marketplace remove ${LEGACY_PLUGIN}$`, 'm'));
+    assert.match(text, new RegExp(`^\\s*claude plugin install ${MARKETPLACE.plugin} --scope project$`, 'm'));
+  });
+
+  test('the ignore lines are the ones init writes for the default queue', () => {
+    const block = section2(text, 'Ignore lines').match(/```text\n([\s\S]*?)```/);
+    assert.ok(block, 'no ignore block');
+    assert.deepEqual(block[1].trim().split('\n'), ignoreLines(DEFAULTS));
+  });
+
+  test('the night model names the old marker folder, both gate locks and the new schema URL', () => {
+    assert.match(flat, new RegExp(`\`<git-common-dir>/${LEGACY_MARKER_DIR}/night\\.json\``));
+    assert.match(flat, /`<git-common-dir>\/superflow\/night\.json`/);
+    assert.match(flat, new RegExp(`\`${LEGACY_GATE_LOCK.replace(/\./g, '\\.')}\` first, then \`superflow-gate\\.lock\``));
+    assert.match(read(path.join(PLUGIN, 'scripts', 'gate.mjs')), /'superflow-gate\.lock'/);
+    const example = JSON.parse(read(path.join(REPO, 'examples', 'workflow.example.json')));
+    assert.ok(flat.includes(`\`${example.$schema}\``), 'the $schema of the example');
+  });
+
+  test('it warns projects that keep their docs to a budget, and says how to switch the plugin off', () => {
+    assert.match(flat, /\*\*If your docs have a budget\*\*/);
+    assert.match(flat, new RegExp(`\`claude plugin disable ${MARKETPLACE.plugin} --scope local\``));
+    const hooks = JSON.parse(read(path.join(PLUGIN, 'hooks', 'hooks.json')));
+    const pre = hooks.hooks.PreToolUse.flatMap((m) => m.hooks);
+    assert.equal(pre.filter((h) => h.onFailure === 'block').length, 3, 'the three PreToolUse guards block on failure');
+    assert.match(flat, /The three PreToolUse guard hooks now block when they fail \(`onFailure: "block"`\)/);
+  });
+});
+
+describe('CHANGELOG.md (criterion 32, D24)', () => {
+  const text = read(CHANGELOG);
+  const top = text.split(/\n## /)[1] ?? '';
+
+  test('the newest entry is the version the manifests carry', () => {
+    assert.equal(top.split('\n')[0].trim(), MANIFEST.version);
+    assert.equal(MARKETPLACE_FILE.metadata.version, MANIFEST.version);
+  });
+
+  test('no entry promises a version that was never released', () => {
+    const released = [...text.matchAll(/^## (\d+\.\d+\.\d+)$/gm)].map((m) => m[1]);
+    for (const [, v] of text.matchAll(/planned for (\d+\.\d+\.\d+)/g)) assert.ok(released.includes(v), `promises ${v}`);
+    assert.doesNotMatch(text, /planned for 0\.1\.2/);
+  });
+
+  test('the 1.0.0 entry names every skill and points to MIGRATION.md and NOTICE.md', () => {
+    const names = ticked(top);
+    assert.deepEqual(SKILL_NAMES.filter((s) => !names.includes(s)), []);
+    assert.match(top, /`MIGRATION\.md`/);
+    assert.match(top, /`NOTICE\.md`/);
+  });
+
+  test('the README links the migration guide, the changelog and the notice', () => {
+    const readme = read(README);
+    for (const doc of ['MIGRATION.md', 'CHANGELOG.md', 'NOTICE.md']) {
+      assert.match(readme, new RegExp(`\\]\\(${doc.replace('.', '\\.')}\\)`), doc);
+      assert.ok(fs.existsSync(path.join(REPO, doc)), `${doc} exists`);
+    }
+  });
+});
+
+describe('NOTICE.md (criterion 32, research 3.21 and 3.22)', () => {
+  const text = read(NOTICE);
+  /** Every entry: a table row under a level-2 heading, with its cells. */
+  const entries = text
+    .split('\n')
+    .filter((l) => l.startsWith('| ') && !/^\| (Source|Tool or plugin|Action) \|/.test(l))
+    .map((l) => cells(l));
+
+  test('every entry has a URL, a ref, a licence and a review date', () => {
+    assert.ok(entries.length >= 40, `only ${entries.length} entries`);
+    for (const [name, url, ref, licence, reviewed] of entries) {
+      assert.match(url, /^https:\/\/\S+$/, `${name}: URL`);
+      assert.ok(ref && ref !== '-', `${name}: ref`);
+      assert.ok(licence && licence !== '-', `${name}: licence`);
+      assert.match(reviewed, /^20\d\d-\d\d-\d\d$/, `${name}: review date`);
+    }
+  });
+
+  test('every source of research 3.22 has an entry', () => {
+    const research = read(path.join(REPO, 'docs', 'research', 'superflow-1.0.md'));
+    const s322 = research.slice(research.indexOf('### 3.22'), research.indexOf('\n## 4.'));
+    const repos = [...s322.matchAll(/\b([a-z][\w-]*\/[a-z][\w.-]*[\w])/g)].map((m) => m[1]);
+    assert.ok(repos.length >= 10, 'the research section was read');
+    const named = ['agentskills.io', 'Karpathy', 'Payload', 'shadcn', 'next-dev-loop', 'agent-browser', 'Playwright CLI', 'impeccable', 'security-guidance', 'Trail of Bits', 'Slint', 'tauri-action', 'nodnarbnitram'];
+    for (const n of named) assert.ok(s322.includes(n), `research 3.22 names ${n}`);
+    const firsts = entries.map((e) => `${e[0]} ${e[1]}`);
+    const missing = [...repos, ...named].filter((n) => !firsts.some((f) => f.toLowerCase().includes(n.toLowerCase())));
+    assert.deepEqual(missing, []);
+  });
+
+  test('every action a project skill template pins has an entry with the same commit', () => {
+    let pins = 0;
+    for (const skill of TEMPLATE_SKILLS) {
+      for (const [, repo, sha] of read(path.join(PLUGIN, 'templates', 'skills', skill, 'SKILL.md')).matchAll(/uses: ([\w.-]+\/[\w.-]+)@([0-9a-f]{40})/g)) {
+        pins++;
+        assert.ok(entries.some((e) => e[0] === repo && e[2].startsWith(sha)), `${repo}@${sha}`);
+      }
+    }
+    assert.ok(pins >= 4, 'the release template pins its actions');
+  });
+
+  test('every tool or plugin a skill recommends has an entry that names that skill', () => {
+    const USES = [
+      ['Lighthouse', 'skills/audit/SKILL.md', /`lighthouse`/],
+      ['axe CLI (`@axe-core/cli`)', 'skills/audit/SKILL.md', /`axe`/],
+      ['Pa11y', 'skills/audit/SKILL.md', /`pa11y`/],
+      ['cargo-audit', 'skills/audit/SKILL.md', /`cargo-audit`/],
+      ['cargo-deny', 'skills/audit/SKILL.md', /`cargo-deny`/],
+      ['security-guidance', 'skills/audit/SKILL.md', /`security-guidance`/],
+      ['Cloudflare security-audit-skill', 'skills/audit/SKILL.md', /`cloudflare\/security-audit-skill`/],
+      ['Trail of Bits skills', 'skills/audit/SKILL.md', /Trail of Bits/],
+      ['next-dev-loop', 'skills/prove/SKILL.md', /next-dev-loop/],
+      ['agent-browser', 'skills/prove/SKILL.md', /`agent-browser`/],
+      ['Playwright CLI (`playwright-cli`)', 'skills/prove/SKILL.md', /`playwright-cli`/],
+      ['impeccable', 'skills/design/SKILL.md', /`impeccable`/],
+      ['frontend-design', 'skills/design/SKILL.md', /`frontend-design`/],
+      ['shadcn skill', 'skills/design/SKILL.md', /shadcn skill/],
+      ['Payload official skill and plugin', 'skills/payload/SKILL.md', /payloadcms\/payload#3\.x/],
+      ['Slint plugin', 'scripts/init.mjs', /slint-ui\/ai-plugins/],
+    ];
+    for (const [name, file, re] of USES) {
+      assert.match(read(path.join(PLUGIN, file)), re, `${file} names ${name}`);
+      const entry = entries.find((e) => e[0] === name);
+      assert.ok(entry, `no entry ${name}`);
+      const skill = file.startsWith('skills/') ? file.split('/')[1] : 'init';
+      assert.match(entry[5], word(skill), `${name}: named by ${skill}`);
+    }
+    const agents = read(path.join(PLUGIN, 'templates', 'agents.md'));
+    const credits = [...agents.matchAll(/https:\/\/\S+?(?=[),;]|\.?(?:\s|$))/g)].map((m) => m[0]);
+    assert.equal(credits.length, 2, 'the AGENTS.md template credits two sources');
+    for (const url of credits) assert.ok(entries.some((e) => e[1] === url), `credit ${url}`);
   });
 });

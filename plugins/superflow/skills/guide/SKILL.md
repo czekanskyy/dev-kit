@@ -83,7 +83,7 @@ When the question is which skill fits, pick from the whole set:
 | `/superflow:init` | setting Superflow up in a project from a preset; lists every conflict and never overwrites without asking (starts only when you type it) |
 | `/superflow:launch` | the go-live check before a release: read-only, reads the latest audit, never changes DNS or production |
 | `/superflow:audit` | an app audit (lab Web Vitals, WCAG 2.2 AA, SEO, dependencies, security, licences) as a report; never fixes (starts only when you type it) |
-| `/superflow:night` | the night run itself, typed by you |
+| `/superflow:night` | the night run: typed by you with `--until` or `--for`, or started by Claude when you ask for it |
 | `/superflow:report` | the report that ends a night run, or the morning digest |
 | `/superflow:handoff` | a dated note for the next session: done, in progress, open questions, the next prompt; links, no secrets (starts only when you type it) |
 | `/superflow:learn` | a lesson turned into drafted doc, skill or Superflow changes, each with an eval; drafts only, never posts (starts only when you type it) |
