@@ -1,6 +1,6 @@
 # Superflow 1.0 handoff
 
-Updated 2026-12-12, end of the stage C step 5 session. Claims below were true at that time; re-check
+Updated 2026-12-13, end of the stage C step 6 session. Claims below were true at that time; re-check
 the repository state before acting on them.
 
 ## Done
@@ -131,7 +131,27 @@ the repository state before acting on them.
     second round on, Codex got the settled findings with their evidence as `--spec` and was asked
     for new routes only. Rounds: #30 three, #31 two, #32 four, #33 six. Findings, rejections
     and carried minors are in each PR body.
-- Tests on `release/1.0` at 8d15ee5: `node --test plugins/superflow/tests/` gives 2118 tests, 2112
+- Stage C step 6, documentation (spec tasks 6.1 and 6.2), merged into `release/1.0`:
+  - Task 6.1, PR #35 (merge 118c877): the root and plugin READMEs (every skill grouped, who starts
+    it, setup through `init` or by hand, the night keys without `merge`, `finish` releases the
+    marker), `WORKFLOW.md` from idea to release (presets and project skill templates, one Mermaid
+    diagram, eight steps, a catalog of all 27 skills, one bullet per night key with its default),
+    `guide` in step, and `examples/workflow.example.json` with the `20*.ts` migration glob.
+  - Task 6.2, PR #36 (merge 8da8eec): `CHANGELOG.md` 1.0.0 (the 0.1.2 promise is gone, D24),
+    `MIGRATION.md` (D3 settings and commands, renamed skills and env vars, "Removed keys and queue
+    fields", trigger prompts, the night model, ignore lines, other changes, the budget warning) and
+    `NOTICE.md` (45 entries, each with URL, ref, licence and review date; the template pins with
+    their full SHA). It also took the five minors carried from #35 (diagram test by node ids, the
+    escaped `\|` cell, the grill and night edges, guide's `night` row).
+  - `tests/docs.test.mjs` holds the docs to the code (26 tests in 6.1, 42 after 6.2): skill names
+    and who starts them, the diagram's nodes, presets, templates and runners, schema keys and
+    defaults, script subcommands and options, the removed keys and their anchor, every
+    `legacy.mjs` rename, the ignore lines, the CHANGELOG top version, and every `NOTICE.md` entry.
+    Each PR body has the scope list fixed before the first review, a "Not seen" list and a
+    mutation check by hand (14 edits in 6.1, 18 in 6.2, each failing the test).
+  - Reviews under the merge rule: a fresh-context review and Codex on every head up to the merged
+    one. Rounds: #35 one, #36 two. Findings and follow-ups are in each PR body.
+- Tests on `release/1.0` at 8da8eec: `node --test plugins/superflow/tests/` gives 2157 tests, 2151
   pass, 6 skipped (POSIX-only and file-symlink tests), 0 fail; the full run takes 4 to 8 minutes.
   `claude plugin validate --strict` passes for the plugin and the marketplace with the PATH CLI
   2.1.345.
@@ -172,6 +192,10 @@ to `paths` or to the skill body only, since a headless trigger reads neither (#3
 `init-trigger` and `init-no-overwrite` last ran at d56632e, before two lines of wording changed
 in `init`. The stage D run covers them all.
 
+Step 6 ran the same way: `guide-no-config` and `guide-read-only` at 1.00 in #35 (de31a80) and again
+in #36 (9ddd8c2), and `init-trigger` (1.00, threshold 0.67) and `init-no-overwrite` (1.00, threshold
+1) in #36 at 9ddd8c2, on the `init` skill as #33 left it. Scores are in the bodies of #35 and #36.
+
 Still owed: the real `claude plugin eval --no-publish` run of the whole suite, in stage D on Linux or
 macOS (criteria 31 and 34).
 
@@ -179,45 +203,46 @@ Answered spec risks: the harness filters by tag (`--tag`) and by name (`--case`)
 namespaced slash prompt (a probe case `/superflow:specify ...` with Read, Glob and Grep only reached the
 skill's step 0 in 2 of 2 runs with 2.1.345), so flagged skills are evaluated by their slash command.
 
-## Next: stage C step 6, documentation (spec tasks 6.1 and 6.2)
+## Next: stage D, tests and evals (spec tasks D.1 and D.2)
 
-New session. Read, in this order:
+New session, on a machine the user picks (see Open questions). Read, in this order:
 
 1. This file.
-2. `specs/superflow-1.0.md`: tasks 6.1 and 6.2; criterion 32, and criterion 2 for the naming test's
-   exceptions (`CHANGELOG.md`, `MIGRATION.md`); decisions D3 (the manual marketplace steps), D5
-   (removed keys), D7, D9 (every skill `WORKFLOW.md` must name) and D24 (the CHANGELOG 0.1.2 line,
-   the ignore lines `MIGRATION.md` adds); the Risks rows for old-marketplace users, `onFailure:
-   "block"`, the third-party tools (pins and review dates in `NOTICE.md`), the guard that sees only
-   sessions in the same clone (documented in `WORKFLOW.md`, which 6.1 keeps) and the pilot's
-   budgeted docs (the reason for criterion 32's warning).
-3. `docs/research/superflow-1.0.md`: section 2.8 (D3), section 3.21 item 2 (the fields of a
-   `NOTICE.md` entry: URL, ref, licence, review date) and section 3.22 (the `NOTICE.md`
-   candidates).
-4. The docs as they stand: `README.md`, `plugins/superflow/README.md`, `plugins/superflow/WORKFLOW.md`,
-   `CHANGELOG.md`, `skills/guide/SKILL.md`, and `tests/docs.test.mjs` (it exists since task 2.3
-   with the trigger prompt checks of criterion 14; 6.1 and 6.2 extend it).
-5. The sources `MIGRATION.md` must match: `scripts/lib/legacy.mjs` (`RENAMED_SKILLS`, `RENAMED_ENV`),
-   the removed-key table in `scripts/lib/config.mjs` with its anchors (see the follow-ups), and the
-   removed queue fields in `scripts/queue.mjs` (`REMOVED_QUEUE_FIELDS`).
-6. The "Borrowings" sections of #30 to #33, and the `NOTICE.md` follow-up below.
+2. `specs/superflow-1.0.md`: tasks D.1 and D.2; criteria 31 and 34 (the three integration runs and
+   what run 3 must show), and every criterion whose proof names an integration run (search the spec
+   for "integration run"); decisions D10 (the fallback if the listing overflows), D14 (thresholds)
+   and D29; the Risks rows that stage D catches (the 2.1.288 hook change and the `/status` matcher
+   check, `paths` and the listing budget, the implementer's `isolation: worktree` and the task
+   branch base).
+3. `docs/research/superflow-1.0.md` section 2.7 (`claude plugin eval`), and "Evals: headless and
+   self-judged so far" above for what each step ran and what was not rerun.
+4. `plugins/superflow/evals/` (67 cases, their tags and graders), `.local/headless-eval.mjs` (the
+   stage C runner, for comparison), the three presets in `plugins/superflow/presets/`, and
+   `WORKFLOW.md` and `MIGRATION.md` as a user would follow them.
+5. The follow-ups below marked for stage D: the eval graders to fix before the run, the POSIX-only
+   fake `gh` test and the run 3 checks, the `init` case per shipped preset, the `audit` scaffolds'
+   `.npmrc`, the signed-in Grok run of `delegate`, and the file-link tests.
 
-Order and tiers from the task table: 6.1 the README (root and plugin), `WORKFLOW.md` from idea to
-release with a Mermaid diagram and every skill, and `guide` (T1); 6.2 `CHANGELOG.md` 1.0.0 (drop
-the unshipped 0.1.2 promise), `MIGRATION.md` and `NOTICE.md` (T1). Then stage D (D.1, D.2).
+Order and tiers from the task table: D.1 (T2) the integration runs 1 to 3 through headless
+`claude -p` with the plugin dir (never `--bare`) in temporary folders, as scripts in
+`tests/integration/` that the unit run does not pick up, results in `evals/RESULTS.md`; D.2 (T1)
+every eval through `claude plugin eval --no-publish` at the D14 thresholds with the no-plugin
+delta, the `/doctor` and `/context` measurement in a project `init` made with `nextjs-payload`
+(criterion 31), and `claude plugin validate --strict`, all into `evals/RESULTS.md`. Then stage E,
+which is the user's call: the repository rename, the merge to `main` and the tag.
 
-Carry into step 6:
+Carry into stage D:
 
-- The follow-ups marked 6.1 and 6.2 below (README night keys, the `MIGRATION.md` heading anchor,
-  the example workflow's migration glob).
-- `WORKFLOW.md` names the four stack skills (`guide` already does), and both name the project
-  skill templates that `init` copies per preset and the three presets.
-- `NOTICE.md`: every borrowing named in the PRs of steps 4 and 5, with link and licence, and pins
-  and review dates for the recommended tools.
+- The real eval run replaces the headless, self-judged scores of stage C; record any case that
+  scores differently and why.
+- Not seen in step 6 (from the "Not seen" lists of #35 and #36): the Mermaid diagram of
+  `WORKFLOW.md` was not rendered; the `MIGRATION.md` steps were not run against a real 0.5
+  project; external links were not fetched. A renderer, or an integration run that starts from a
+  0.5 config and follows `MIGRATION.md`, would close the first two; neither is in a D task, so
+  either is the user's call.
 
-How the step runs (D29), as before: one branch and PR per task from `release/1.0`, in order, each
-merged before the next starts; evals headless with `.local/headless-eval.mjs` at the D14 thresholds,
-recorded as headless and self-judged; a fresh-context review and Codex (`delegate.mjs diff --cli
+How the stage runs (D29), as in stage C: one branch and PR per task from `release/1.0`, in order,
+each merged before the next starts; a fresh-context review and Codex (`delegate.mjs diff --cli
 codex --tier T2 --base origin/release/1.0 --spec specs/superflow-1.0.md`) on every head up to the
 merged one, under the merge rule in "Decided"; the full suite green at each PR head; ask before the
 repo rename, the merge to the default branch and a tag.
@@ -251,19 +276,20 @@ repo rename, the merge to the default branch and a tag.
 
 ## Open questions
 
-None for the user at the end of step 5.
+For the user, before stage D starts:
 
-Follow-ups found in steps 2 to 5, outside their files (most are named in the PR where they were
-found; the rest came up in the step sessions). Items for step 6 are under "Carry into step 6" above.
+- Where stage D runs. `claude plugin eval` refuses every case that grants Bash on Windows
+  ("Windows sandbox is not active"), and every case grants it, so D.2 needs Linux or macOS. The
+  fake-`gh` test that run 3 builds on runs on POSIX only. Whether WSL counts was not tried.
+- Whether to sign in to Grok on that machine for the `delegate` run that stage D owes (below).
+
+Follow-ups found in steps 2 to 6, outside their files (most are named in the PR where they were
+found; the rest came up in the step sessions). Items for stage D are under "Carry into stage D"
+above and marked "Stage D" below.
 
 - `agents/planner.md`: its description holds an unquoted `: `, so a strict YAML parser rejects the
   frontmatter (since 0.5). Fix with the next task that touches agents; `skills.test.mjs` has no check
   for agents yet.
-- 6.1: the root `README.md` still lists `merge` among the `night` keys (line 82) and says `report`
-  releases the marker (line 80).
-- 6.2: `MIGRATION.md` (not written yet) needs the heading exactly "Removed keys and queue fields"
-  (anchor `removed-keys-and-queue-fields`, which `scripts/lib/config.mjs` and `queue.mjs` link to);
-  `docs.test.mjs` should check the anchor of every removed key and queue field.
 - The final PR title and body are English whatever `languages.pullRequests` says.
 - A `--resumable` run still paused at its end time gets no final PR from a resume call (it can no
   longer claim); the next armed run on that queue, or `night-branch.mjs finish` in a day session,
@@ -330,11 +356,6 @@ found; the rest came up in the step sessions). Items for step 6 are under "Carry
   cheaper step.
 - `audit`: a hooks exemption for its own read-only checks was proposed by Codex (4.2, rounds 6 and
   7) and rejected there; it needs a decision on the guard, not on the skill.
-- `NOTICE.md` (task 6.2) owes the candidates of research 3.22, credited and recommended alike, among
-  them: Andrej Karpathy's post (x.com/karpathy/status/2015883857489522876) and
-  forrestchang/andrej-karpathy-skills for the four principles of the `init` templates; the
-  Cloudflare security audit skill, `security-guidance` and the Trail of Bits skills that `audit`
-  recommends; and the tools `prove` and `design` recommend.
 - Eval graders, before the stage D run with `claude plugin eval`:
   - The plugin eval docs say the `files` target lists only files a run created (not yet seen in a
     run), while the local runner (`.local/headless-eval.mjs`) also lists files it changed (not
@@ -409,9 +430,6 @@ found; the rest came up in the step sessions). Items for step 6 are under "Carry
 - The guard's `removableDirs` match a directory name on any path segment, so with the `rust` and
   `tauri` presets `rm -rf src/target` is allowed as well as `rm -rf target`. Matching the root
   (or the Cargo root) only is a guard change with a two-family review.
-- `examples/workflow.example.json` marks `src/migrations/*.ts` immutable once merged, which also
-  freezes Payload's `index.ts` registry that `migrate:create` rewrites; the `nextjs-payload`
-  preset uses `src/migrations/20*.ts`. Align the example in task 6.1.
 - The preset risk paths (5.4) list what they do not see in #33: Rust helpers a command calls,
   Payload code in another layout, scripts a `package.json` script calls, migrations kept as Rust
   code, CI outside `.github/`. Widen a class only with a test in the `RISK_SWEEP` table of
@@ -438,6 +456,20 @@ found; the rest came up in the step sessions). Items for step 6 are under "Carry
   `.agent-scope` and is listed as not from a night run; step 1.2 has no place for the list of
   worktrees not from a night run; and the ancestor-before-set assertion in `skills.test.mjs` passes
   if the check text is deleted (guard it with `indexOf >= 0`).
+- Spec D9 lists `triage` in the chain of `night`, but `night` routes each task by its brief and
+  the tier `queue` set, and `queue` applies the triage rules (#36 round 1). `WORKFLOW.md` draws
+  what the skills do; align D9 or record why it differs.
+- `docs.test.mjs` (#36): the `NOTICE.md` check of recommended tools reads a hard-coded list, so a
+  tool a skill starts recommending later is not caught (derive the list from the skills, or fail on
+  an unknown tool); the research 3.22 source list comes from a loose `owner/repo` regex; the
+  CHANGELOG check finds each skill in the 1.0.0 entry, not under its heading; the diagram check
+  reads node ids, not edges.
+- `WORKFLOW.md` links `MIGRATION.md` by a relative path, which may not resolve from an installed
+  copy of the plugin folder; `MIGRATION_URL` in `config.mjs` is absolute (#36 round 2).
+- Stage E release checklist: the README and `MIGRATION.md` pin `ref: v1.0.0` and the source
+  `czekanskyy/superflow`, and `NOTICE.md` and the docs link the new repository and `$schema`
+  URL; all of them resolve only after the rename and the tag. Recheck the `NOTICE.md` refs and
+  licences (reviewed 2026-12-11 to 2026-12-13) if the release slips.
 
 ## Notes
 
@@ -445,7 +477,12 @@ found; the rest came up in the step sessions). Items for step 6 are under "Carry
 - Commit style here: one imperative English sentence, no prefix, no attribution trailer.
 - Test files never carry the old plugin name: they build it from parts (`tests/helpers.mjs`
   `OLD_PLUGIN`); code takes old names from `scripts/lib/legacy.mjs` only. `legacy.mjs`
-  `RENAMED_SKILLS` and `RENAMED_ENV` are there for the `MIGRATION.md` checks of task 6.2.
+  `RENAMED_SKILLS` and `RENAMED_ENV` feed the `MIGRATION.md` checks of `docs.test.mjs`.
+- `docs.test.mjs` reads `MIGRATION.md` and the newest `CHANGELOG.md` entry as user docs. A new
+  removed key or queue field needs its row in the "Removed keys and queue fields" section, a renamed
+  skill or env var its row, a new skill its name in the CHANGELOG entry, the diagram, the catalog
+  and `guide`, and a newly recommended tool or pinned action its `NOTICE.md` row (and the
+  `USES` list of the test).
 - `claim` refuses on a live 0.5 run as well as `acquire`, so the `night` skill stops on both its arm
   and its continue path (criterion 4). Known limit: a 0.5 `acquire` racing a 1.0 `acquire` in the same
   instant can both succeed; closing it would mean writing to the old folder.
