@@ -140,7 +140,7 @@ the repository state before acting on them.
   - Task 6.2, PR #36 (merge 8da8eec): `CHANGELOG.md` 1.0.0 (the 0.1.2 promise is gone, D24),
     `MIGRATION.md` (D3 settings and commands, renamed skills and env vars, "Removed keys and queue
     fields", trigger prompts, the night model, ignore lines, other changes, the budget warning) and
-    `NOTICE.md` (45 entries, each with URL, ref, licence and review date; the template pins with
+    `NOTICE.md` (47 entries, each with URL, ref, licence and review date; the template pins with
     their full SHA). It also took the five minors carried from #35 (diagram test by node ids, the
     escaped `\|` cell, the grill and night edges, guide's `night` row).
   - `tests/docs.test.mjs` holds the docs to the code (26 tests in 6.1, 42 after 6.2): skill names
@@ -230,6 +230,9 @@ every eval through `claude plugin eval --no-publish` at the D14 thresholds with 
 delta, the `/doctor` and `/context` measurement in a project `init` made with `nextjs-payload`
 (criterion 31), and `claude plugin validate --strict`, all into `evals/RESULTS.md`. Then stage E,
 which is the user's call: the repository rename, the merge to `main` and the tag.
+`node --test plugins/superflow/tests/` searches subfolders too and runs every file named like
+`*.test.mjs`, so the integration scripts need other names (or another folder) to stay out of the
+unit run.
 
 Carry into stage D:
 
@@ -285,7 +288,7 @@ For the user, before stage D starts:
 
 Follow-ups found in steps 2 to 6, outside their files (most are named in the PR where they were
 found; the rest came up in the step sessions). Items for stage D are under "Carry into stage D"
-above and marked "Stage D" below.
+above; item 5 of its reading list names the ones below.
 
 - `agents/planner.md`: its description holds an unquoted `: `, so a strict YAML parser rejects the
   frontmatter (since 0.5). Fix with the next task that touches agents; `skills.test.mjs` has no check
