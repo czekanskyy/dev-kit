@@ -151,6 +151,8 @@ With `worktree.root` set to a folder inside the repository, ignore that folder t
   `https://raw.githubusercontent.com/czekanskyy/superflow/main/plugins/superflow/schema/workflow.schema.json`.
   Then run `node "<plugin root>/scripts/config.mjs" --validate`.
 - Claude Code 2.1.329 or later is required.
+- New optional key `commands.dev`: the command that starts your dev server. `prove` runs it for
+  browser checks when no dev server from this checkout is running.
 - The three PreToolUse guard hooks now block when they fail (`onFailure: "block"`), so a guard that
   crashes in a day session blocks the tool call instead of letting it through. If that stops your
   work, switch the plugin off for yourself with

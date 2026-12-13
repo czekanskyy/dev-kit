@@ -425,7 +425,7 @@ describe('MIGRATION.md (criterion 32)', () => {
 
   test('the anchor helper reads headings as GitHub does', () => {
     assert.equal(anchor('Removed keys and queue fields'), 'removed-keys-and-queue-fields');
-    assert.equal(anchor('Migrating from dev-kit 0.5 to Superflow 1.0'), 'migrating-from-dev-kit-05-to-superflow-10');
+    assert.equal(anchor(`Migrating from ${LEGACY_PLUGIN} 0.5 to Superflow 1.0`), `migrating-from-${LEGACY_PLUGIN}-05-to-superflow-10`);
   });
 
   test('every removed key and queue field links to a heading of MIGRATION.md with its section name', () => {

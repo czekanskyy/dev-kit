@@ -96,7 +96,10 @@ flowchart TD
     night --> finalpr["one final PR into the target"]
     night --> report
   end
-  night -.->|each task| triage
+  queue -.->|triage rules| triage
+  night -.->|each task| tweak
+  night -.->|each task| build
+  night -.->|each task| fix
   finalpr --> merged
   subgraph ship [Release]
     merged --> audit
@@ -124,9 +127,10 @@ flowchart TD
    `/superflow:review`, which asks `/superflow:delegate` for a second opinion on risky work. The
    stack skills `nextjs`, `payload`, `rust` and `tauri` hold the stack's traps; `build`, `fix` and
    `specify` name them when the files match.
-6. **Or overnight.** `/superflow:queue` plans the tasks, `/superflow:night` works them on one night
-   branch (each task through `triage`, then `tweak`, `build` or `fix`, then `review`) and opens one
-   pull request into the target, and `/superflow:report` writes the report.
+6. **Or overnight.** `/superflow:queue` plans the tasks by the `triage` rules, `/superflow:night`
+   works them on one night branch (each task through `tweak`, `build` or `fix` by its brief and
+   tier, then `review`) and opens one pull request into the target, and `/superflow:report` writes
+   the report.
 7. **Release.** `/superflow:audit` reports on the app, `/superflow:launch` walks the go-live list
    with that report, and the project skills `release`, `deploy` and `release-stage` ship it.
 8. **Any time.** `/superflow:guide` says where the work stands and what to run next,

@@ -47,7 +47,7 @@ Night mode.
   ready, or a draft when `night.finalPr` is `draft`, the gate is red or the target merge conflicted.
 - New keys `night.branch`, `night.target`, `night.finalPr`, `night.tiers`. `night.merge` and the
   queue's `merge:` line are removed and fail with a migration message.
-- The queue refuses a task outside `night.tiers`, a hotfix and a base other than the target; a
+- The queue refuses a task outside `night.tiers` and a base other than the target; a
   deferred task defers its dependents, and a task whose dependency merged into the night branch
   runs.
 - The guard at night allows merges into the night branch only through that command, and refuses
@@ -59,7 +59,8 @@ Night mode.
 
 New skills.
 
-- `prove` (evidence per criterion, run by `build` for T2 and T3), `audit`, `init`, `grill`,
+- `prove` (evidence per criterion, run by `build` for T2 and T3; when no dev server runs it starts
+  the one the new optional key `commands.dev` names), `audit`, `init`, `grill`,
   `research`, `decide`, `design`, `launch`, `handoff`, `learn`, and `delegate` with
   `delegate.mjs`, which replaces `codex-review.mjs` and fails when the other CLI changed a file.
 - Stack skills `nextjs`, `payload`, `rust` and `tauri`, loaded on matching files and named by
