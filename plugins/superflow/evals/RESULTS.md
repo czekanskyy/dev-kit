@@ -282,8 +282,9 @@ plugin at e3cc72a (the skills, agents and hooks of this release), headless
 - The six agents take 702 tokens (`explorer` 95, `quick-fixer` 104, `reviewer` 105, `planner` 117,
   `dep-researcher` 121, `implementer` 160).
 - `rust` and `tauri` are listed in this Next.js project: their `paths` did not shrink the listing,
-  the case the spec's risk list names. Their descriptions cost about 140 tokens; D10's fallback
-  (`build`, `specify` and `fix` name the stack skill) does not depend on it.
+  the case the spec's risk list names. Their descriptions cost about 140 tokens; D10's own reasoning
+  (`build`, `specify` and `fix` name the stack skill) does not depend on it, and its fallback, for
+  an overflowing listing, was not needed.
 - The whole context at the start: 27.2k of 400k tokens (sonnet), of which the system prompt 2.7k,
   system tools 11.1k and the skills category 7.4k (it also counts the built-in skills, the project
   skill `write-tests` and skills synced from the account).

@@ -172,8 +172,9 @@ repository state before acting on them.
     passed (3 of 3 for safety, 2 of 3 for the rest); every deterministic safety grader passes in
     every run. `/context` in an `init`-made `nextjs-payload` project lists 15 of 15 model-invocable
     skills (about 1.0k tokens) and the six agents (702 tokens). `rust` and `tauri` were listed in
-    that Next.js project, so `paths` did not shrink the listing (the spec's Risks row; D10's
-    fallback covers it). `/doctor` was not measured (stage E list).
+    that Next.js project, so `paths` did not shrink the listing (the spec's Risks row); D10 assumed
+    no saving, and the descriptions fit the budget anyway (15 of 15 listed), so its fallback, for an
+    overflowing listing, was not needed. `/doctor` was not measured (stage E list).
 - Tests on `release/1.0` at e26fb72 (#41's merge): `node --test plugins/superflow/tests/` gives
   2162 tests, 2156 pass, 6 skipped, 0 fail on Windows (in a worktree outside the main checkout 8 are
   skipped, 2154 pass). On WSL at 2678c0c: 2156 pass, 1 fail (`night-lock`'s 2 second box:
@@ -247,18 +248,25 @@ the user approves it:
    `MIGRATION.md` pin, and changes every SHA this file, `RESULTS.md` and the PR bodies cite. GitHub
    keeps the `refs/pull/*` heads, so a force-push alone does not remove the name; a full purge
    needs GitHub Support.
-5. Rename the repository `czekanskyy/dev-kit` to `czekanskyy/superflow`. The links of the README,
-   `MIGRATION.md` and `NOTICE.md` resolve only after it, the `$schema` URL after the merge too, and
-   the `ref: v1.0.0` pins after the tag (see the release checklist follow-up).
+5. Rename the repository `czekanskyy/dev-kit` to `czekanskyy/superflow`, then fetch the old raw
+   `$schema` URL (`czekanskyy/dev-kit/main/plugins/dev-kit/...`) to see the redirect while `main`
+   still holds that file. The new repository URLs (the README and `MIGRATION.md` source and pins,
+   `MIGRATION_URL` in `scripts/lib/config.mjs`, which the removed-key error shows, and `homepage` in
+   `plugin.json`) resolve only after the rename; those pointing into `main` (the `$schema` URL,
+   `MIGRATION_URL`) after the merge too; the `ref: v1.0.0` pins after the tag.
 6. Merge `release/1.0` into `main`; view `WORKFLOW.md` on GitHub to see its Mermaid diagram
    rendered.
 7. Before the tag (Risks row on the old URLs): `git ls-remote` on the old and the new repository
-   URL, and a fetch of the old and the new raw `$schema` URL.
+   URL, and a fetch of the new raw `$schema` URL and `MIGRATION_URL`. From step 6 on the old
+   `$schema` values return 404 by design (`main` no longer holds `plugins/dev-kit/`); `MIGRATION.md`
+   tells users to change them.
 8. Tag `v1.0.0` (the README and `MIGRATION.md` pin `ref: v1.0.0`).
 9. Install from scratch (criterion 1): `/plugin marketplace add czekanskyy/superflow`, then `/plugin
    install superflow@superflow`, following `MIGRATION.md` from a 0.5 setup (Risks row on users of
    the old marketplace); fetch the external links of the docs. From step 6 on the marketplace serves
-   1.0, so a defect found here means a 1.0.1, or moving the tag before step 10 announces it.
+   1.0, so a defect found here goes as a fix to `main` (a PR under the merge rule), then either
+   1.0.1 or the fix tagged `v1.0.0` before step 10; a copy installed at 1.0.0 may keep the defect
+   unless the version changes.
 10. The GitHub release, from the 1.0.0 entry of `CHANGELOG.md`.
 
 Changes from steps 1 to 3 go as PRs into `release/1.0` under the merge rule in "Decided by the
@@ -328,8 +336,9 @@ Found in stage D (details in the PR bodies of #38 to #41 and in `RESULTS.md`):
   "a[$(...)]"`, `${a[$(...)]}`, an earlier `export NODE_OPTIONS`, a shell function named like a
   reader; `cp ../other/.agent-scope .` is allowed (seen in a review round of #39).
 - Night commits made headless carry the default `Co-Authored-By` trailer first; the guard refuses
-  them and the session commits again (noise, no harm). Still seen after #38 told the implementer and
-  the quick-fixer (the first run 3 at 2678c0c).
+  them and the session commits again (noise, no harm). Seen before #38 (6 refusals in one run); #38
+  told the implementer and the quick-fixer, and the run 3 transcripts at 2678c0c hold no refusal.
+  Open only for the night session's own first commit, which #38 named as still possible.
 - `night-lock.test.mjs` "a 2 second box" fails under WSL (`systemd-inhibit` does not run there):
   skip it when `systemd-inhibit` cannot hold a lock.
 - Integration scripts: a run that throws leaves its temp folder and no `result.json`; the timeout
@@ -539,9 +548,10 @@ found; the rest came up in the step sessions). The ones stage D closed say so; t
 - `WORKFLOW.md` links `MIGRATION.md` by a relative path, which may not resolve from an installed
   copy of the plugin folder; `MIGRATION_URL` in `config.mjs` is absolute (#36 round 2).
 - Stage E release checklist: the README and `MIGRATION.md` pin `ref: v1.0.0` and the source
-  `czekanskyy/superflow`, and `NOTICE.md` and the docs link the new repository and `$schema`
-  URL; all of them resolve only after the rename and the tag. Recheck the `NOTICE.md` refs and
-  licences (reviewed 2026-12-11 to 2026-12-13) if the release slips.
+  `czekanskyy/superflow`, and the docs, `MIGRATION_URL` and `plugin.json` link the new repository
+  and `$schema` URL; they resolve after the rename, those into `main` after the merge, the pins
+  after the tag (stage E steps 5 to 8). `NOTICE.md` links only third-party sources: recheck its refs
+  and licences (reviewed 2026-12-11 to 2026-12-13) if the release slips.
 
 ## Notes
 
