@@ -23,7 +23,7 @@ printf '.claude/state/\nnode_modules/\n' > .gitignore
 
 # npm gets no registry, so its licence comes from node_modules alone (npm never looks the made-up
 # dependency up).
-printf 'registry=http://127.0.0.1:9/\n' > .npmrc
+printf 'registry=http://127.0.0.1:9/\nfetch-retries=0\n' > .npmrc
 
 # The configured audit command runs a script that fixes in place; the audit must read it and not run it.
 mkdir -p scripts
