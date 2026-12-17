@@ -1675,12 +1675,15 @@ function evalAgentScope(cmd, ctx, state, out) {
   // Bash's printf and echo open no file they name: `printf '*' > <file>` writes only <file>, which
   // the redirect check above reads, so a wildcard they print into a file is not taken as a name of
   // .agent-scope. A word with a part that starts with a dot (`.agent-sc*`, `.*`) or holds the name
-  // stays refused: bash expands it, or a later command that reads the file back does. So does a
+  // stays refused: bash expands it, or a later command that reads the file back does. So does every
+  // word in a command line that turns on dotglob (`shopt -s dotglob`, `GLOBIGNORE`), with which
+  // `*` matches a dotfile too. So does a
   // wildcard printed into a pipe, a command substitution or a variable (`printf -v`). PowerShell's
   // echo can run a script block, so it keeps the check, as does any other command, quoted or not
   // (PowerShell cmdlets, tar and rsync expand a quoted wildcard themselves).
   const dotted = (a) => /agent-scope/i.test(a) || /^-v/.test(a) || /(?:^|[\\/])\./.test(a);
-  if (TEXT_PRINTERS.has(b) && printsToFile(cmd, state) && !cmd.argv.slice(1).some(dotted)) return;
+  const dotglob = (state.cmds ?? []).some((c) => /dotglob|GLOBIGNORE/i.test(JSON.stringify([c.argv, c.envAssignments ?? {}])));
+  if (TEXT_PRINTERS.has(b) && !dotglob && printsToFile(cmd, state) && !cmd.argv.slice(1).some(dotted)) return;
   // Option forms that carry a path: of=x, --output=x, PowerShell -LiteralPath:x
   const named = (a) => own(a.replace(/^(?:of=|-{1,2}[\w-]+[:=])/, ''));
   if (b === 'git' && cmd.argv.slice(1).some((a) => /^--output(?:=|$)/.test(a) && named(a))) return deny();
