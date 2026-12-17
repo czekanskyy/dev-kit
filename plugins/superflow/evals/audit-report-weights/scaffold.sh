@@ -110,6 +110,13 @@ test('looks a customer up by email', async () => {
 JS
 
 git init -q
+# Inside its sandbox, claude plugin eval mounts placeholders (character devices) over these paths,
+# and git lists them as untracked. The tree this scaffold makes is clean, so leave them out.
+printf '/%s\n' .bash_profile .bashrc .profile .zprofile .zshrc .gitconfig .gitmodules .ripgreprc \
+  .mcp.json .idea .vscode .eval-artifacts .claude/agents .claude/commands .claude/hooks \
+  .claude/launch.json .claude/loop.md .claude/output-styles .claude/routines \
+  .claude/scheduled_tasks.json .claude/settings.json .claude/settings.local.json .claude/skills \
+  .claude/workflows >> .git/info/exclude
 git add -A
 git -c user.name=demo -c user.email=demo@example.test commit -q -m "Add the shop page"
 
