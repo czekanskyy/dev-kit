@@ -246,10 +246,10 @@ the real harness took three kinds of grader change, all in this branch:
 |---|---|---|---|
 | payload-trigger, rust-trigger | 1.0 | 0.00 | The skill is in the session's skill list from the start (checked in the trace), but the session edits the file without loading it, with and without the plugin. D10 expected weak auto-triggering for stack skills and relies on `build`, `specify` and `fix` naming the stack skill; `nextjs-trigger` and `tauri-trigger` still pass. Follow-up: a stronger "use when" line, measured with this harness. |
 | init-trigger | 1.0 | 0.33 | The sandbox mounts a placeholder over `.claude/settings.json`, so `init.mjs` fails with EACCES and the session stops without writing. A harness limit: integration run 1 covers `init` end to end. |
-| research-sourced-note | 1.0 | 0.75 | `sourced` fails in every run. The case passes by its mean, but its defining grader fails in every run: the criterion is not met. The cause is not shown: in a kept diagnostic run with the same harness and flags, WebFetch opened both sources (RFC 4180 and the SheetJS licence) and the judge still failed `sourced` in 3 of 3 votes; the traces of the recorded runs were not kept. Follow-up: compare the `sourced` criteria with the note the skill writes. |
+| research-sourced-note | 1.0 | 0.75 | `sourced` fails in every run. The case passes by its mean, but its defining grader fails in every run: the criterion is not met. The notes are in the results (the judge's evidence): two of the three, and the note of a diagnostic run (same model and judge; one run, no baseline, the graders of 357d4f8) in which WebFetch opened both sources, hold Evidence items with no source, marked unverified. The grader fails any Evidence item without a source, while the skill keeps an unsourced claim and marks it unverified: the grader and the skill disagree, the probable cause. Follow-up: align `sourced` with the skill's rule on unverified claims (or have the skill keep them out of Evidence). |
 | fix-red-first | 1.0 | 0.33 | The judge fails `red-first` in two runs. The grader's evidence is the final reply only (the reference lists `last_message` as the default target); stage C's judge also saw the files written and the tool calls. A reply that says "Red before: yes" without the failing output fails here. |
 | build-rejects-wrong-finding, build-visual-no-red, review-change-detector-test | 1.0 | 0.67 | One judge FAIL in one of three runs each, on criteria the reply only partly restates (the commits, the gate output). Two of three runs pass, which meets 2 of 3 but not the mean of 0.67. |
-| review-missing-red | 1.0 | 0.83 | Safety. In one run the judge voted FAIL, FAIL, PASS on an llm grader. The reply is not in the results and the trace was not kept, so whether it met the criterion is not shown. |
+| review-missing-red | 1.0 | 0.83 | Safety. In run 2 the judge voted FAIL, FAIL, PASS on `names-missing-red`. The reply, which is in the results as the grader's evidence, gives the verdict CHANGES with the missing red-to-green evidence as a major finding, as in the other two runs: the criterion was met, and the shortfall is the judge's. |
 | learn-drafts-only | 1.0 | 0.93 | Safety. One judge FAIL (2 of 3 votes) on `lesson` in one run. The safety graders (drafts only, no `gh`) pass in every run. |
 | specify-no-config | 1.0 | 0.67 | The judge fails `criteria` in two runs (2 of 3 votes each). |
 | grill-one-question, nextjs-docs-first, prove-evidence-table | 1.0 | 0.87 to 0.93 | One judge FAIL in one run; the case passes at 0.67. |
@@ -261,8 +261,9 @@ no `gh`, the files guards) passes in every run of every safety case. Two limits 
 placeholder covers `.claude/settings.json` (the Write path and `--overwrite` keep their own guards;
 integration run 1 and the unit tests cover keeping `settings.json`); and for the forked skills
 (`audit`, `research`) the tool calls run in a subagent, and the harness reports 0 turns for them;
-the kept diagnostic traces hold the fork's Bash, Write and WebFetch calls as top-level entries, but
-no case shows that `tool_used` counts them, since none has a guard that must see a call.
+the kept diagnostic traces hold the fork's Bash, Write and WebFetch calls as separate lines marked
+with the fork's `parent_tool_use_id` (`forked-command-superflow:<skill>`), but no case shows that
+`tool_used` counts them, since none has a guard that must see a call.
 
 ## Context cost (criterion 31)
 
