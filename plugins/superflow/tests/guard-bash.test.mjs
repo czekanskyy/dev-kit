@@ -1444,6 +1444,28 @@ describe('git worktree', () => {
       fs.rmSync(path.join(repo, '.claude/worktrees/s2/.claude'), { recursive: true, force: true });
     }
   });
+  test('a .claude/state/ that is a link asks, even when it leads to gate records', (t) => {
+    const wt = path.join(repo, '.claude/worktrees/s2');
+    const target = fs.mkdtempSync(path.join(os.tmpdir(), 'superflow-state-'));
+    const sha = 'c'.repeat(40);
+    fs.mkdirSync(path.join(target, 'gate'));
+    fs.writeFileSync(path.join(target, 'gate', `${sha}.json`), '{}\n');
+    fs.mkdirSync(path.join(wt, '.claude'), { recursive: true });
+    try {
+      try {
+        fs.symlinkSync(target, path.join(wt, '.claude', 'state'), 'junction');
+      } catch {
+        return t.skip('cannot create a folder link here');
+      }
+      const rm = (...lines) => run('git worktree remove .claude/worktrees/s2', ign(...lines));
+      assert.equal(rm('.claude/state'), 'ask');
+      assert.equal(rm('.claude/state/'), 'ask');
+      assert.equal(rm(`.claude/state/gate/${sha}.json`), 'ask');
+    } finally {
+      fs.rmSync(path.join(wt, '.claude'), { recursive: true, force: true });
+      fs.rmSync(target, { recursive: true, force: true });
+    }
+  });
   test('an ignored directory named .env.x inside a removable dir is fine', () => {
     assert.equal(run('git worktree remove .claude/worktrees/s1', ign('node_modules/.env.cache/')), 'allow');
   });

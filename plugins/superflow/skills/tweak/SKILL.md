@@ -55,7 +55,8 @@ stop and notify (`notify.mjs --priority high --title "<project>: quick fix block
 
 `gh pr create --base <integration> --head <branch> --title "<title>" --body-file <tmp file>`, with the
 body written to that file with the Write tool first (the guard reads it before the command runs), at
-an absolute path in the system temp folder, never `/tmp/...` (on Windows the Write tool and the
+an absolute path in the system temp folder with forward slashes
+(`node -p "require('os').tmpdir()"` prints it), never `/tmp/...` (on Windows the Write tool and the
 shell read it as two different folders).
 
 - Title: `pullRequest.titleFormat` with the same summary, in the `languages.pullRequests` language.

@@ -682,7 +682,8 @@ export function worktreeRemovable(target, ctx, cwd) {
 /**
  * True when `rel` (an ignored entry under the root `.claude/state/` of `worktree`) holds nothing but
  * the gate's result records, `.claude/state/gate/<sha>.json` (gate.mjs), which the next gate run
- * writes again. A symlink, another file or another folder makes it false.
+ * writes again. A link (on the entry or on a folder above it), another file or another folder makes
+ * it false.
  */
 function onlyGateRecords(worktree, rel) {
   const stateRoot = path.join(worktree, '.claude', 'state');
@@ -693,7 +694,11 @@ function onlyGateRecords(worktree, rel) {
     return st.isFile() && /^gate\/(?:[0-9a-f]{40}|[0-9a-f]{64})\.json$/.test(r);
   };
   try {
-    return walk(path.join(worktree, ...rel.split('/')));
+    const parts = rel.split('/');
+    for (let i = 1; i < parts.length; i++) {
+      if (!fs.lstatSync(path.join(worktree, ...parts.slice(0, i))).isDirectory()) return false;
+    }
+    return walk(path.join(worktree, ...parts));
   } catch {
     return false;
   }

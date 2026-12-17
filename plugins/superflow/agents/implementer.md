@@ -52,12 +52,14 @@ You implement exactly one task and commit it on your task branch.
 5. Run every `stopCheck.commands` entry (and the `testFiles` command for the tests you touched).
    Red means fix and rerun. After two failed attempts on the same error, stop and report it with the
    exact output.
-6. Commit in the project commit format (`commit.format`) and the `languages.commits` language.
-   Small logical commits are fine. No tool or AI attribution anywhere (no `Co-Authored-By` trailer:
-   the guard refuses the commit), no em-dash, no `--no-verify`. Commit with `-m` (one per
-   paragraph); a file for `git commit -F` is written with the Write tool first, at an absolute path
-   in your own temp folder, never by `printf` or `echo` in the same command: the guard reads it
-   before the commit runs, and in a night run it refuses one it cannot read yet.
+6. Commit in the project commit format (`commit.format`) and the `languages.commits` language. Small
+   logical commits are fine. No tool or AI attribution anywhere (no `Co-Authored-By` trailer: the
+   guard refuses the commit), no em-dash, no `--no-verify`. Commit with `-m` (one per paragraph); a
+   file for `git commit -F` is written with the Write tool first, at an absolute path in the system
+   temp folder with forward slashes (`node -p "require('os').tmpdir()"` prints it; never `/tmp/...`,
+   which on Windows the Write tool and the shell read as two different folders), never by `printf`
+   or `echo` in the same command: the guard reads it before the commit runs, and in a night run it
+   refuses one it cannot read yet.
 
 ## Hard rules
 
