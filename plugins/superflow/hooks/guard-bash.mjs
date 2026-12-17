@@ -1678,11 +1678,11 @@ function evalAgentScope(cmd, ctx, state, out) {
   // no dot, brace, bracket, `$` or backslash, so neither bash nor a later command that reads the
   // file back can turn it into a dotfile name. No `printf -v` (it fills a variable). No command in
   // the line may change how bash globs: every command in it is on a short list that sets no shell
-  // option or variable, and no assignment names a glob setting; options set by startup files are
-  // beyond what the guard reads. The output must end in a file, not a pipe or a command
-  // substitution. PowerShell's echo can run a script block, so it keeps the check, as does any
-  // other command, quoted or not (PowerShell cmdlets, tar and rsync expand a quoted wildcard
-  // themselves).
+  // option or variable, no word expands with a side effect (see plainPrint), and no assignment
+  // names a glob setting; options set by startup files are beyond what the guard reads. The output
+  // must end in a file, not a pipe or a command substitution. PowerShell's echo can run a script
+  // block, so it keeps the check, as does any other command, quoted or not (PowerShell cmdlets, tar
+  // and rsync expand a quoted wildcard themselves).
   if (TEXT_PRINTERS.has(cmd.argv[0]) && plainPrint(cmd, state)) return;
   // Option forms that carry a path: of=x, --output=x, PowerShell -LiteralPath:x
   const named = (a) => own(a.replace(/^(?:of=|-{1,2}[\w-]+[:=])/, ''));
@@ -1704,7 +1704,7 @@ function evalAgentScope(cmd, ctx, state, out) {
 function pluginScript(cmd, ctx, state) {
   // In PowerShell an argument can run code the parser does not split out (`@(...)`, `$(...)`).
   if (cmd.dialect !== 'bash') return false;
-  if (!ctx.pluginRoot || baseName(cmd.argv[0]) !== 'node' || cmd.argv.length < 2) return false;
+  if (!ctx.pluginRoot || cmd.argv[0] !== 'node' || cmd.argv.length < 2) return false;
   if (Object.keys(cmd.envAssignments ?? {}).some((k) => /^NODE_/i.test(k))) return false;
   const script = cmd.argv[1];
   if (script.startsWith('-') || script.includes('$') || !/\.mjs$/.test(script)) return false;
@@ -1725,14 +1725,20 @@ const PLAIN_LINE_COMMANDS = new Set(['cd', 'pwd', 'mkdir', 'printf', 'echo', 'tr
 
 /** Bash `printf` or `echo` printing plain words into a file, in a line that leaves globs alone. */
 function plainPrint(cmd, state) {
-  if (cmd.argv.slice(1).some((a) => !PLAIN_WORD.test(a) || /^-v/.test(a))) return false;
+  // `printf -v` and the `%n` conversion fill a variable instead of printing.
+  const setsVariable = (c) => ['printf', 'echo'].includes(c.argv[0]) && c.argv.slice(1).some((a) => /^-v/.test(a) || /%[-+ #0-9.*]*n/.test(a));
+  if (cmd.argv.slice(1).some((a) => !PLAIN_WORD.test(a)) || setsVariable(cmd)) return false;
   const plainLine = (state.cmds ?? []).every((c) => {
     if (Object.keys(c.envAssignments ?? {}).some((k) => /glob/i.test(k))) return false;
     if (!c.argv.length) return true;
-    if (!PLAIN_LINE_COMMANDS.has(c.argv[0])) return false;
-    return !['printf', 'echo'].includes(c.argv[0]) || !c.argv.slice(1).some((a) => /^-v/.test(a));
+    return PLAIN_LINE_COMMANDS.has(c.argv[0]) && !setsVariable(c);
   });
-  return plainLine && printsToFile(cmd, state);
+  // A word expansion can assign in the current shell (`${GLOBIGNORE:=x}`, `$[...]`, a subscript):
+  // past plain `$NAME` and `${NAME}` the line holds no `$`, backtick or brace at all, and no
+  // printf or echo takes a word from a variable (`printf $o ...` may be `printf -v`).
+  const rest = String(state.text ?? '').replace(/\$(?:\{\w+\}|\w+)/g, '');
+  const companionVar = (state.cmds ?? []).some((c) => ['printf', 'echo'].includes(c.argv[0]) && c.argv.slice(1).some((a) => /[$`]/.test(a)));
+  return plainLine && !/[$`{}]/.test(rest) && !companionVar && printsToFile(cmd, state);
 }
 
 /**
@@ -2319,7 +2325,7 @@ export function evaluateBash(command, ctxOpts = {}) {
   const ctx = ctxOpts.config && ctxOpts.branchAt ? ctxOpts : makeContext(ctxOpts);
   const cmds = parseCommandLine(command, { dialect: ctxOpts.dialect });
   const out = [];
-  const state = { cwd: ctx.cwd, branch: undefined, cmds };
+  const state = { cwd: ctx.cwd, branch: undefined, cmds, text: command };
   if (/\b(iex|invoke-expression)\b/i.test(command) && /\b(irm|iwr|invoke-restmethod|invoke-webrequest|downloadstring|downloadfile)\b/i.test(command)) {
     out.push({ decision: 'deny', reason: 'Invoke-Expression of downloaded content refused: it runs unreviewed code. Download the file, read it, and ask the user.' });
   }

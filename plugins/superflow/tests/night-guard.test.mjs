@@ -932,6 +932,18 @@ describe('.agent-scope is protected for night sessions (review finding)', () => 
       "printf -v GL?BIGNORE x; echo '*' > f",
       'x=shopt y=lob; $x -s dotg$y; echo * > f',
       'f() { shopt -s dotglob; }; f; echo * > f',
+      'printf %n GLOBIGNORE; echo * > out.txt',
+      // Word expansions that assign in the current shell, and a printf option held in a variable.
+      'echo ${GLOBIGNORE:=x} > /dev/null; echo * > f',
+      'mkdir -p ${GLOBIGNORE=x}; echo * > f',
+      'x=${GLOBIGNORE:=x}; echo * > f',
+      'true <<< ${GLOBIGNORE:=x}; echo * > f',
+      'n=GLOBIGNORE; echo ${!n:=x} > /dev/null; echo * > f',
+      'echo $[GLOBIGNORE=1] > /dev/null; echo * > f',
+      'echo ${a[GLOBIGNORE=1]} > /dev/null; echo * > f',
+      'o=-v; printf $o GLOBIGNORE x; echo * > f',
+      // A program named node by path is not the plugin's node.
+      `./node "${slash('scripts', 'queue.mjs')}" set t3 deferred --reason ${reason}`,
       `echo '*' > /./dev/stdout`,
       `echo '*' > //dev/stdout`,
       `echo '*' > /proc/self/../self/fd/1`,
