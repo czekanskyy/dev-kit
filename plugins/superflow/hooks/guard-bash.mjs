@@ -1719,7 +1719,7 @@ const PLAIN_WORD = /^[\w*?% /:=+#-]*$/;
 // Commands that can change how bash globs, or run text as commands.
 const GLOB_CHANGERS = new Set(['shopt', 'eval', 'declare', 'typeset', 'export', 'local', 'readonly', 'set', 'source', '.', 'alias', 'enable', 'sh', 'bash', 'zsh', 'dash', 'ksh', 'env', 'exec', 'command', 'builtin']);
 
-/** `printf` or `echo` in bash printing plain words into a file, in a line that leaves globs alone. */
+/** Bash `printf` or `echo` printing plain words into a file, in a line that leaves globs alone. */
 function plainPrint(cmd, state) {
   if (cmd.argv.slice(1).some((a) => !PLAIN_WORD.test(a) || /^-v/.test(a))) return false;
   const lineChangesGlobbing = (state.cmds ?? []).some((c) => GLOB_CHANGERS.has(baseName(c.argv[0] ?? '')) || /glob|GLOBIGNORE/i.test(JSON.stringify([c.argv, c.envAssignments ?? {}])));
