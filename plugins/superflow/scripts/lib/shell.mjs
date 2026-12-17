@@ -339,6 +339,7 @@ function lex(src, pos, stopAtParen, out, depth, state, ps = false) {
         const op = src[i + 2] === '>' ? '&>>' : '&>';
         i += op.length;
         awaiting = op;
+        awaitingFd = null;
         continue;
       }
       endCmd('&');
@@ -409,7 +410,8 @@ function lex(src, pos, stopAtParen, out, depth, state, ps = false) {
       if (op === '<<' || op === '<<-') {
         const delim = readDelimiter();
         pending.push({ delim, strip: op === '<<-', cmd });
-        cmd.redirects.push({ op, target: delim });
+        cmd.redirects.push(awaitingFd === null ? { op, target: delim } : { op, target: delim, fd: awaitingFd });
+        awaitingFd = null;
         continue;
       }
       awaiting = op;

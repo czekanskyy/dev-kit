@@ -847,9 +847,9 @@ describe('.agent-scope is protected for night sessions (review finding)', () => 
     }
   });
 
-  // Integration run 3 of stage D: in a task worktree, `printf '*' > <evidence>/.gitignore` was refused, and so
-  // was the deferral that followed, since its --reason quoted this refusal.
-  test('printf and echo printing into a file open nothing they name, and a script of the plugin may carry the name as text; the rest is still refused', () => {
+  // Integration run 3 of stage D: in a task worktree, `printf '*' > <evidence>/.gitignore` was
+  // refused, and so was the deferral that followed, since its --reason quoted this refusal.
+  test('a wildcard printed into a file is not a name of the file, and a script of the plugin may carry the name as text; the rest is still refused', () => {
     const { root, wt, config } = scopeSetup();
     const plugin = path.join(root, 'plugin');
     const v = (command, tool = 'Bash') => {
@@ -862,7 +862,7 @@ describe('.agent-scope is protected for night sessions (review finding)', () => 
       `printf '*' > out.txt`,
       'printf "*" > out.txt',
       'echo * > out.txt',
-      `printf '%s' .agent-scope > out.txt`,
+      'printf "%s\n" "*.log" >> out.txt',
       `node "${slash('scripts', 'queue.mjs')}" set t3 deferred --category guard --reason ${reason}`,
     ]) {
       assert.equal(v(c), 'allow', c);
@@ -891,6 +891,17 @@ describe('.agent-scope is protected for night sessions (review finding)', () => 
       'echo .agent-scope > /dev/stdout | xargs rm',
       'echo .agent-scope 3>&1 > out.txt >&3 | xargs rm',
       'echo .agent-scope > >(xargs rm)',
+      // The name written into a file can be read back; `printf -v` fills a variable; a descriptor
+      // moved back (`1<&4`) or a `{name}>` redirect leaves the output on the pipe.
+      `printf '%s' .agent-scope > out.txt`,
+      'echo .agent-scope > l && rm -f $(cat l)',
+      `printf -v X '.agent-*' > out.txt; rm -f $X`,
+      `printf -vX '.agent-*' > out.txt; rm -f $X`,
+      `rm -f $(echo '.agent-scop?' {o}>out.txt)`,
+      `echo '.agent-*' 4>&1 > out.txt 1<&4 | xargs rm`,
+      `echo '.agent-*' 4>&1 > out.txt 1<>out2.txt | xargs rm`,
+      `echo '*' 4>&1 > out.txt 1<&4`,
+      `echo '*' > out.txt 1<>out2.txt`,
       // The plugin script exemption holds only for node, a literal path to an .mjs file under
       // scripts/, no option before it and no NODE_ variable.
       `node "${slash('scripts')}/$X.mjs" --reason ${reason}`,

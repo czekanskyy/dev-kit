@@ -1653,7 +1653,10 @@ function evalClaudeConfig(cmd, ctx, state, out) {
   for (const p of candidates) if (hit(p)) return ask(p);
 }
 
-/** A session tied to a night run never writes .agent-scope: any command naming it, except plain readers, printf and echo, and text given to a script of the plugin, is denied. */
+/**
+ * A session tied to a night run never writes .agent-scope: any command naming it is denied, except
+ * plain readers, a wildcard printed into a file, and text given to a script of the plugin.
+ */
 // Commands that print their arguments and open none of them.
 const TEXT_PRINTERS = new Set(['printf', 'echo']);
 const SCOPE_READERS = new Set(['cat', 'less', 'head', 'tail', 'more', 'bat', 'batcat', 'type', 'grep', 'egrep', 'fgrep', 'rg', 'get-content', 'gc', 'select-string', 'sls', 'ls', 'dir', 'wc', 'stat', 'test', '[']);
@@ -1669,12 +1672,13 @@ function evalAgentScope(cmd, ctx, state, out) {
   }
   if (!cmd.argv.length) return;
   const b = baseName(cmd.argv[0]);
-  // Bash's printf and echo open no file they name. With their output sent to a file, what they print
-  // reaches no other command either: `printf '*' > <file>` only writes <file>, which the redirect
-  // check above reads. Printed into a pipe or a command substitution, it may become a file name, and
-  // PowerShell's echo can run a script block, so every other case keeps the check, as does any other
-  // command, quoted or not (PowerShell cmdlets, tar and rsync expand a quoted wildcard themselves).
-  if (TEXT_PRINTERS.has(b) && printsToFile(cmd)) return;
+  // Bash's printf and echo open no file they name: `printf '*' > <file>` writes only <file>, which
+  // the redirect check above reads, so a wildcard they print into a file is not taken as a name of
+  // .agent-scope. The name itself, written out, stays refused (a later command may read it back
+  // from that file), and so does a wildcard printed into a pipe, a command substitution or a
+  // variable (`printf -v`). PowerShell's echo can run a script block, so it keeps the check, as does any
+  // other command, quoted or not (PowerShell cmdlets, tar and rsync expand a quoted wildcard).
+  if (TEXT_PRINTERS.has(b) && printsToFile(cmd) && !cmd.argv.slice(1).some((a) => /agent-scope/i.test(a) || /^-v/.test(a))) return;
   // Option forms that carry a path: of=x, --output=x, PowerShell -LiteralPath:x
   const named = (a) => own(a.replace(/^(?:of=|-{1,2}[\w-]+[:=])/, ''));
   if (b === 'git' && cmd.argv.slice(1).some((a) => /^--output(?:=|$)/.test(a) && named(a))) return deny();
@@ -1705,18 +1709,22 @@ function pluginScript(cmd, ctx, state) {
 }
 
 /**
- * A bash command whose standard output ends in a file: the last redirect of descriptor 1 (`>`,
- * `>>`, `>|`, `&>`, `&>>`) names a path, not one under /dev or /proc and not a process substitution,
- * and no `>&` on descriptor 1 comes after it.
+ * A bash command whose standard output ends in a file: the last redirect of descriptor 1 is `>`,
+ * `>>`, `>|`, `&>` or `&>>` to a path, not one under /dev or /proc and not a process
+ * substitution. Any other redirect of descriptor 1 after it (`>&`, `<&`, `<>`) moves the output
+ * elsewhere. A `{name}>file` redirect opens a new descriptor and leaves the output alone; the
+ * parser reads `{name}` as an argument, so such a command does not count.
  */
 function printsToFile(cmd) {
   if (cmd.dialect !== 'bash') return false;
+  if (cmd.argv.some((a) => /^\{[A-Za-z_]\w*\}$/.test(a))) return false;
   let target = null;
   for (const r of cmd.redirects ?? []) {
-    const stdout = r.fd === undefined || r.fd === 1;
-    if (['>', '>>', '>|'].includes(r.op) && stdout) target = r.target;
-    else if (r.op === '&>' || r.op === '&>>') target = r.target;
-    else if (r.op === '>&' && stdout) target = null;
+    const stdout = r.fd === undefined ? !r.op.startsWith('<') : r.fd === 1;
+    if (r.op === '&>' || r.op === '&>>') target = r.target;
+    else if (!stdout) continue;
+    else if (['>', '>>', '>|'].includes(r.op)) target = r.target;
+    else target = null;
   }
   if (!target || /^[<>]\(/.test(target)) return false;
   return !/^\/(?:dev|proc)(?:\/|$)/.test(normalizePath(target));
