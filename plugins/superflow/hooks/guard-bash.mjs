@@ -1674,11 +1674,13 @@ function evalAgentScope(cmd, ctx, state, out) {
   const b = baseName(cmd.argv[0]);
   // Bash's printf and echo open no file they name: `printf '*' > <file>` writes only <file>, which
   // the redirect check above reads, so a wildcard they print into a file is not taken as a name of
-  // .agent-scope. The name itself, written out, stays refused (a later command may read it back
-  // from that file), and so does a wildcard printed into a pipe, a command substitution or a
-  // variable (`printf -v`). PowerShell's echo can run a script block, so it keeps the check, as does any
-  // other command, quoted or not (PowerShell cmdlets, tar and rsync expand a quoted wildcard).
-  if (TEXT_PRINTERS.has(b) && printsToFile(cmd) && !cmd.argv.slice(1).some((a) => /agent-scope/i.test(a) || /^-v/.test(a))) return;
+  // .agent-scope. A word with a part that starts with a dot (`.agent-sc*`, `.*`) or holds the name
+  // stays refused: bash expands it, or a later command that reads the file back does. So does a
+  // wildcard printed into a pipe, a command substitution or a variable (`printf -v`). PowerShell's
+  // echo can run a script block, so it keeps the check, as does any other command, quoted or not
+  // (PowerShell cmdlets, tar and rsync expand a quoted wildcard themselves).
+  const dotted = (a) => /agent-scope/i.test(a) || /^-v/.test(a) || /(?:^|[\\/])\./.test(a);
+  if (TEXT_PRINTERS.has(b) && printsToFile(cmd, state) && !cmd.argv.slice(1).some(dotted)) return;
   // Option forms that carry a path: of=x, --output=x, PowerShell -LiteralPath:x
   const named = (a) => own(a.replace(/^(?:of=|-{1,2}[\w-]+[:=])/, ''));
   if (b === 'git' && cmd.argv.slice(1).some((a) => /^--output(?:=|$)/.test(a) && named(a))) return deny();
@@ -1713,9 +1715,11 @@ function pluginScript(cmd, ctx, state) {
  * `>>`, `>|`, `&>` or `&>>` to a path, not one under /dev or /proc and not a process
  * substitution. Any other redirect of descriptor 1 after it (`>&`, `<&`, `<>`) moves the output
  * elsewhere. A `{name}>file` redirect opens a new descriptor and leaves the output alone; the
- * parser reads `{name}` as an argument, so such a command does not count.
+ * parser reads `{name}` as an argument, so such a command does not count. The path is read against
+ * the shell's folder with `.`, `..` and repeated slashes collapsed; a UNC or device path
+ * (`//./pipe/x`) does not count. A link to /dev/stdout is beyond what the guard reads.
  */
-function printsToFile(cmd) {
+function printsToFile(cmd, state) {
   if (cmd.dialect !== 'bash') return false;
   if (cmd.argv.some((a) => /^\{[A-Za-z_]\w*\}$/.test(a))) return false;
   let target = null;
@@ -1727,7 +1731,11 @@ function printsToFile(cmd) {
     else target = null;
   }
   if (!target || /^[<>]\(/.test(target)) return false;
-  return !/^\/(?:dev|proc)(?:\/|$)/.test(normalizePath(target));
+  const t = target.replace(/\\/g, '/');
+  if (t.startsWith('//')) return false;
+  const abs = t.startsWith('/') ? t : `${String(state.cwd).replace(/\\/g, '/')}/${t}`;
+  // On Windows the guard reads `cd /dev` as a folder at the drive root; Git Bash maps it to /dev.
+  return !/^(?:[A-Za-z]:)?\/+(?:dev|proc)(?:\/|$)/i.test(path.posix.normalize(abs));
 }
 
 /** Night session: `night-lock.mjs release` is refused whatever runs it (node with any flags, bun, the file itself); finish releases the marker. */

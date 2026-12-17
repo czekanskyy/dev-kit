@@ -392,9 +392,12 @@ function lex(src, pos, stopAtParen, out, depth, state, ps = false) {
     }
     if (c === '<' || c === '>') {
       const fdPrefix = word && !word.quoted && /^\d+$/.test(word.value) && src.slice(word.start, i) === word.value;
-      awaitingFd = fdPrefix ? Number(word.value) : null;
+      // A word right before the operator ends first: it may be the target of the redirect before
+      // this one (`2>err.txt</dev/null`), which keeps its own descriptor.
+      const fd = fdPrefix ? Number(word.value) : null;
       if (fdPrefix) word = null;
       else endWord();
+      awaitingFd = fd;
       let op;
       const rest = src.slice(i, i + 3);
       if (rest.startsWith('<<<')) op = '<<<';

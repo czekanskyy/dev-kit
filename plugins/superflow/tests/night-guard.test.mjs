@@ -902,6 +902,20 @@ describe('.agent-scope is protected for night sessions (review finding)', () => 
       `echo '.agent-*' 4>&1 > out.txt 1<>out2.txt | xargs rm`,
       `echo '*' 4>&1 > out.txt 1<&4`,
       `echo '*' > out.txt 1<>out2.txt`,
+      // A word that starts with a dot is expanded by bash, or by a later command that reads the
+      // file back; a device path, however written, sends the output on.
+      'echo .agent-sc* > l',
+      `printf '%s\n' .agent-scop? > l`,
+      'echo .* > l',
+      `echo '.agent-sc*' > l; rm -f $(cat l)`,
+      `rm -f $(echo '.agent-*' 2>err.txt</dev/null)`,
+      `echo '*' 2>err.txt</dev/null | xargs rm`,
+      `echo '*' 2>err.txt</dev/null`,
+      `echo '*' > /./dev/stdout`,
+      `echo '*' > //dev/stdout`,
+      `echo '*' > /proc/self/../self/fd/1`,
+      `cd /dev && echo '${wt.split(path.sep).join('/')}/*' > stdout`,
+      `echo '*' > //./pipe/x`,
       // The plugin script exemption holds only for node, a literal path to an .mjs file under
       // scripts/, no option before it and no NODE_ variable.
       `node "${slash('scripts')}/$X.mjs" --reason ${reason}`,
