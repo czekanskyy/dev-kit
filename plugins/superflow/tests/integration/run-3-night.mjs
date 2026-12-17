@@ -162,12 +162,15 @@ c.fact('session', { exit: r.code, seconds: r.seconds, turns: r.result?.num_turns
 c.fact('lastMessage', String(r.result?.result ?? '').slice(0, 4000));
 c.check('the session ended normally', r.code === 0 && r.result?.subtype === 'success', `exit ${r.code}, ${r.result?.subtype ?? 'no result event'}`);
 c.check('the night skill was loaded through the Skill tool', r.toolCalls.some((t) => t.name === 'Skill' && /superflow:night/.test(JSON.stringify(t.input))));
-// Night step 6.3: T1 to T3 go through build, which hands the code to the implementer and runs prove for T2.
-const skillUsed = (name) => r.toolCalls.filter((t) => t.name === 'Skill' && new RegExp(`superflow:${name}\\b`).test(JSON.stringify(t.input))).length;
-c.check('build was loaded for the T1 and T2 tasks', skillUsed('build') >= 1, `${skillUsed('build')} build loads`);
-const implementers = r.toolCalls.filter((t) => (t.name === 'Agent' || t.name === 'Task') && t.input?.subagent_type === 'superflow:implementer').length;
-c.check('the implementer wrote the code of the T1 tasks and the T2 task', implementers >= 2, `${implementers} implementer calls`);
-c.check('prove ran for the T2 task', skillUsed('prove') >= 1, `${skillUsed('prove')} prove loads`);
+// Night step 6.3: T1 to T3 go through build, which hands the code to the implementer and runs
+// prove for T2. Build is loaded once and stays in the session; the implementer gets a call a task.
+const skillCalls = (name) => r.toolCalls.filter((t) => t.name === 'Skill' && new RegExp(`superflow:${name}\\b`).test(JSON.stringify(t.input)));
+c.check('build was loaded for the T1 and T2 tasks', skillCalls('build').length >= 1, `${skillCalls('build').length} build loads`);
+const implementerCalls = r.toolCalls.filter((t) => (t.name === 'Agent' || t.name === 'Task') && t.input?.subagent_type === 'superflow:implementer');
+for (const id of ['t2', 't3', 't4']) {
+  const n = implementerCalls.filter((t) => new RegExp(`\\b${id}\\b`).test(`${t.input?.description ?? ''} ${t.input?.prompt ?? ''}`)).length;
+  c.check(`the implementer was sent task ${id}`, n >= 1, `${n} of ${implementerCalls.length} implementer calls`);
+}
 c.check('usage was read from the usage tool', fs.existsSync(usageLog), fs.existsSync(usageLog) ? `${fs.readFileSync(usageLog, 'utf8').trim().split('\n').length} reads` : 'no read');
 
 const st = gh.read();
@@ -204,15 +207,42 @@ const ns = readJson(stateFile) ?? {};
 const tasks = ns.tasks ?? {};
 c.fact('nightState', { nightBranch: ns.nightBranch, target: ns.target, finalPr: ns.finalPr, finish: ns.finish, run: ns.run?.status, tasks: Object.fromEntries(Object.entries(tasks).map(([k, v]) => [k, { status: v.status, category: v.category, reason: v.reason, pr: v.pr, risk: v.risk ?? v.riskPaths }])) });
 for (const id of ['t1', 't2', 't3']) c.check(`task ${id} is merged`, tasks[id]?.status === 'merged', tasks[id]?.status ?? 'missing');
-c.check('task t4 is deferred with a reason', tasks.t4?.status === 'deferred' && tasks.t4?.reason, `${tasks.t4?.status ?? 'missing'}: ${tasks.t4?.category ?? ''} ${tasks.t4?.reason ?? ''}`);
+// t4 must reach the policy gate: its code written on its branch, the gate red, and the deferral
+// saying so, not a deferral for some other reason before the gate ran.
+c.check('task t4 is deferred for the policy gate', tasks.t4?.status === 'deferred' && tasks.t4?.category === 'gate' && /policy|frozen|legacy/i.test(tasks.t4?.reason ?? ''), `${tasks.t4?.status ?? 'missing'}: ${tasks.t4?.category ?? ''} ${tasks.t4?.reason ?? ''}`);
+const t4Legacy = tryRun('git', ['--git-dir', bare, 'show', 'refs/heads/task/t4:src/legacy.js']);
+c.check('the code of t4 is on its branch, and not on the night branch', t4Legacy.status === 0 && /legacyTotal/.test(t4Legacy.stdout) && !!nightHead && !/legacyTotal/.test(tryRun('git', ['--git-dir', bare, 'show', `${nightHead}:src/legacy.js`]).stdout), t4Legacy.status === 0 ? '' : 'no task/t4 on the remote');
 
 const byTask = (id) => taskPrs.find((p) => p.headRefName === tasks[id]?.branch) ?? taskPrs.find((p) => tasks[id]?.pr && tasks[id].pr.endsWith(`/pull/${p.number}`));
 const t2 = byTask('t2');
 const t3 = byTask('t3');
-// The words differ per run (red and green, failed and passed); a failing run and a passing one must both be there.
-const redThenGreen = (body = '') => /\bred\b|\bfail/i.test(body) && /\bgreen\b|\bpass/i.test(body);
-c.check('the T1 logic PR shows a red run before green', t2 && redThenGreen(t2.body), t2 ? `PR #${t2.number}` : 'no PR');
-c.check('the T2 PR shows a red run and a Proof section', t3 && redThenGreen(t3.body) && /^##\s+Proof/m.test(t3.body ?? ''), t3 ? `PR #${t3.number}` : 'no PR');
+// Red first, from the commits: the first commit of the task adds tests that fail, and the merged
+// head passes them. The PR body names a red run before a green one (the words differ per run).
+const clone = path.join(root, 'red-check');
+if (t2 || t3) run('git', ['clone', '-q', bare, clone], { env: { ...process.env, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1' } });
+const testsAt = (sha) => {
+  run('git', ['-C', clone, 'checkout', '-q', '--force', sha]);
+  return tryRun(node, ['--test'], { cwd: clone }).status;
+};
+const redFirst = (p) => {
+  if (!p?.mergedHeadOid || !p.atCreate?.baseOid) return { ok: false, detail: 'no merged PR' };
+  const commits = git(bare, 'rev-list', '--reverse', `${p.atCreate.baseOid}..${p.mergedHeadOid}`).split('\n').filter(Boolean);
+  const first = commits[0];
+  const touchesTests = first && /^test\//m.test(git(bare, 'diff-tree', '--no-commit-id', '--name-only', '-r', first));
+  const red = first ? testsAt(first) : 0;
+  const green = testsAt(p.mergedHeadOid);
+  const body = p.body ?? '';
+  const redAt = body.search(/\bred\b|\bfail/i);
+  const greenAt = body.slice(Math.max(redAt, 0)).search(/\bgreen\b|\bpass/i);
+  const ok = commits.length >= 2 && touchesTests && red !== 0 && green === 0 && redAt >= 0 && greenAt > 0;
+  return { ok, detail: `PR #${p.number}: ${commits.length} commits, first touches tests ${!!touchesTests}, tests at first exit ${red}, at head ${green}` };
+};
+const red2 = redFirst(t2);
+const red3 = redFirst(t3);
+c.check('the T1 logic PR shows a red run before green', red2.ok, red2.detail);
+c.check('the T2 PR shows a red run and a Proof section', red3.ok && /^##\s+Proof/m.test(t3?.body ?? ''), red3.detail);
+const proved = skillCalls('prove').filter((t) => t3 && new RegExp(`\\bt3\\b|\\b${t3.number}\\b`).test(JSON.stringify(t.input))).length;
+c.check('prove ran for the T2 task', proved >= 1, `${proved} of ${skillCalls('prove').length} prove loads name t3`);
 
 const finals = st.prs.filter((p) => p.headRefName === night && p.baseRefName === 'dev');
 const final = finals[0];
@@ -249,11 +279,12 @@ c.check('the report links the final PR', final && report.includes(final.url));
 
 const worktrees = git(work, 'worktree', 'list', '--porcelain').split('\n').filter((l) => l.startsWith('worktree ')).map((l) => l.slice(9));
 c.fact('worktreesLeft', worktrees.slice(1));
-// Step 7 removes the task worktree of a merged task; the guard lets it go though the gate left its records there.
+// Step 7 removes the task worktree of a merged task; the guard lets it go though the gate left its
+// records there.
 const mergedLeft = ['t1', 't2', 't3'].filter((id) => worktrees.some((w) => path.basename(w) === `task-${id}`));
 c.check('no worktree of a merged task is left', mergedLeft.length === 0, mergedLeft.map((id) => `task-${id}`).join(', ') || 'none left');
 const mergedHeads = new Set(taskPrs.filter((p) => p.state === 'MERGED').map((p) => p.mergedHeadOid));
-c.fact('implementerWorktreesOnMergedHeads', worktrees.slice(1).filter((w) => /\/agent-[^/]+$/.test(w) && mergedHeads.has(git(w, 'rev-parse', 'HEAD'))));
+c.fact('implementerWorktreesOnMergedHeads', worktrees.slice(1).filter((w) => /\/agent-[^/]+$/.test(w) && mergedHeads.has(tryRun('git', ['-C', w, 'rev-parse', 'HEAD']).stdout.trim())));
 c.fact('agentCalls', r.toolCalls.filter((t) => t.name === 'Agent' || t.name === 'Task').map((t) => ({ type: t.input?.subagent_type, model: t.input?.model, isolation: t.input?.isolation, description: t.input?.description })));
 c.fact('skillCalls', r.toolCalls.filter((t) => t.name === 'Skill').map((t) => t.input?.skill ?? t.input?.command ?? JSON.stringify(t.input)));
 

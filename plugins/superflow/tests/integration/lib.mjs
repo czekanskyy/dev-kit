@@ -15,7 +15,7 @@ export const HERE = path.dirname(fileURLToPath(import.meta.url));
 export const PLUGIN = path.resolve(HERE, '..', '..');
 export const SCRIPTS = path.join(PLUGIN, 'scripts');
 
-/** Options shared by every run: --model <alias>, --out <dir>, --keep (keep the temporary folder). */
+/** Options shared by every run: --model <alias>, --out <dir>, --keep (keep the temp folder). */
 export function parseArgs(argv = process.argv.slice(2), extra = {}) {
   const opts = { model: 'sonnet', out: null, keep: false, ...extra };
   for (let i = 0; i < argv.length; i++) {
@@ -81,8 +81,12 @@ const GIT_ID = {
   GIT_COMMITTER_EMAIL: 'integration@example.test',
 };
 
+// The user's own git config (signing, hooks, templates) stays out of every run; the repository
+// config holds the name and e-mail.
+const GIT_ISOLATED = { GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1' };
+
 export function git(cwd, ...args) {
-  return run('git', args, { cwd, env: { ...process.env, ...GIT_ID } }).trim();
+  return run('git', args, { cwd, env: { ...process.env, ...GIT_ID, ...GIT_ISOLATED } }).trim();
 }
 
 /** Writes files given as { relative path: content } under root. */
@@ -96,8 +100,8 @@ export function writeFiles(root, files) {
 
 /**
  * A project with a local bare repository as `origin`: `main` holds the files, `dev` one commit
- * more (so a branch cut from `main` is told apart from one cut from `dev`). Leaves `dev` checked out
- * and the user name and e-mail set in the repository config.
+ * more (so a branch cut from `main` is told apart from one cut from `dev`). Leaves `dev` checked
+ * out and the user name and e-mail set in the repository config.
  */
 export function seedRepo(root, files, { devFiles = { 'CHANGELOG.md': '# Changelog\n\n- Start the dev line.\n' } } = {}) {
   const bare = path.join(root, 'remote.git');
@@ -144,6 +148,10 @@ export function runEnv({ bin, state, log }, extra = {}) {
   const dirs = [bin, path.dirname(process.execPath), ...keep].filter((d, i, a) => d && a.indexOf(d) === i);
   const env = { ...process.env, PATH: dirs.join(path.delimiter), FAKE_GH_STATE: state, FAKE_GH_LOG: log, ...extra };
   for (const k of Object.keys(env)) if (/^(NTFY_|GH_|GITHUB_TOKEN)/.test(k)) delete env[k];
+  // A real gh called by its full path finds no credentials, and git reads no config of the user's.
+  env.GH_CONFIG_DIR = path.join(path.dirname(state), 'gh-config');
+  fs.mkdirSync(env.GH_CONFIG_DIR, { recursive: true });
+  Object.assign(env, GIT_ISOLATED);
   delete env.CLAUDECODE;
   delete env.CLAUDE_CODE_ENTRYPOINT;
   return env;
@@ -165,6 +173,7 @@ export function claudeP({ cwd, prompt, env, model, allowedTools, disallowedTools
     '--permission-mode', 'default',
     '--setting-sources', 'project,local',
     '--strict-mcp-config',
+    '--no-session-persistence',
     '--allowedTools', ...allowedTools,
   ];
   if (disallowedTools.length) args.push('--disallowedTools', ...disallowedTools);

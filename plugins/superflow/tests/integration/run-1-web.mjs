@@ -1,6 +1,7 @@
 #!/usr/bin/env node
-// Integration run 1 (criterion 34): a web project (Next.js and Payload files, no install) set up with
-// `/superflow:init nextjs-payload` through headless `claude -p`, then its gate run with stub commands.
+// Integration run 1 (criterion 34): a web project (Next.js and Payload files, no install) set up
+// with `/superflow:init nextjs-payload` through headless `claude -p`, then its gate run with stub
+// commands.
 //
 // Checks: init writes what init.mjs plans (config, plugin pin, AGENTS.md, project skills deploy,
 // release-stage and write-tests with the Vitest and Playwright sections, ignore lines), keeps the

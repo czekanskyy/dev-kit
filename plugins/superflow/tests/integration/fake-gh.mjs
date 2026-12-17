@@ -1,11 +1,11 @@
 #!/usr/bin/env node
 // A fake `gh` for the integration runs, backed by a local bare repository. Never talks to GitHub.
 //
-// Unlike the unit tests' recorder (tests/fixtures/fake-gh), this one behaves like the service: a PR's
-// head is read live from the bare repository, `pr merge` really merges into the base branch there
-// (squash or merge commit, through `git merge-tree`), statuses and comments are kept per commit and
-// per PR, and `{owner}/{repo}` in an API path is filled in. Forms it does not know fail with a
-// message that names the form, so the session can take another route.
+// Unlike the unit tests' recorder (tests/fixtures/fake-gh), this one behaves like the service: a
+// PR's head is read live from the bare repository, `pr merge` really merges into the base branch
+// there (squash or merge commit, through `git merge-tree`), statuses and comments are kept per
+// commit and per PR, and `{owner}/{repo}` in an API path is filled in. Forms it does not know fail
+// with a message that names the form, so the session can take another route.
 //
 // State: the JSON file named by FAKE_GH_STATE: { nwo, login, bare, prs, statuses, comments,
 //   moveTarget: { branch, afterMerges, file, content } (optional: after that many merges, a commit
@@ -100,7 +100,7 @@ function parse(args, flags = []) {
   return { pos, opt, one };
 }
 
-/** A small jq: paths (.a.b, .[0], .[]), pipes, length, keys, first, last, select(.x == "v"), map(...). */
+/** A small jq: paths (.a.b, .[0], .[]), pipes, length, keys, first, last, select(), map(). */
 function jq(value, expr) {
   const stages = splitTop(expr.trim(), '|');
   let items = [value];

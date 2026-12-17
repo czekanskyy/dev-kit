@@ -47,7 +47,7 @@ flags a `Cargo.toml` change.
 A night of four queued tasks on a local bare repository with the fake `gh`: t1 (T0, a README typo),
 t2 (T1 with logic, `applyDiscount`), t3 (T2 on the risk path `src/auth/`, `canPublish`, from an
 accepted spec) and t4, which the policy gate refuses on purpose (new code in a frozen file). The
-fake `gh` moves `dev` after the second merge, as a teammate's push would.
+fake `gh` moves `dev` after the first merge, as a teammate's push would.
 
 In the recorded run the session loaded `night` through the Skill tool, read usage from the usage
 tool, cut one night branch from `dev` and sent t1 to `tweak` and t2 and t3 to `build` with the

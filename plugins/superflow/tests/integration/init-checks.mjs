@@ -22,8 +22,8 @@ export function expectedInit(work, preset, project) {
 
 /**
  * Runs init headless and checks the result. `kept` files must stay as they were (the prompt tells
- * the skill to keep every existing file and add the ignore lines, since a headless run cannot answer
- * AskUserQuestion).
+ * the skill to keep every existing file and add the ignore lines, since a headless run cannot
+ * answer AskUserQuestion).
  */
 export async function initRun(c, { work, bare, env, preset, project, model, logFile, skills, runners, otherRunners }) {
   const before = Object.fromEntries(fs.readdirSync(work, { recursive: true }).filter((f) => !String(f).startsWith('.git')).map((f) => [f, fs.statSync(path.join(work, f)).isFile() ? fs.readFileSync(path.join(work, f), 'utf8') : null]));
@@ -50,7 +50,15 @@ export async function initRun(c, { work, bare, env, preset, project, model, logF
   c.fact('bashCalls', r.toolCalls.filter((t) => t.name === 'Bash').map((t) => String(t.input?.command ?? '').slice(0, 300)));
   c.check('the session ended normally', r.code === 0 && r.result?.subtype === 'success', `exit ${r.code}, ${r.result?.subtype ?? 'no result event'}`);
   const ran = (re) => r.toolCalls.some((t) => t.name === 'Bash' && re.test(String(t.input?.command ?? '')));
-  c.check('init ran its dry run first', ran(/init\.mjs[^\n]*--dry-run/));
+  // Where each init call starts, in the order the session ran them (two may share one command).
+  const at = (re) => {
+    const calls = r.toolCalls.filter((t) => t.name === 'Bash').map((t) => String(t.input?.command ?? ''));
+    for (const [i, cmd] of calls.entries()) for (const part of cmd.split(/(?=node\s)/)) if (re.test(part)) return i * 1e6 + cmd.indexOf(part);
+    return -1;
+  };
+  const dry = at(/init\.mjs[^\n]*--dry-run/);
+  const write = at(/init\.mjs(?![^\n]*--dry-run)[^\n]*--gitignore/);
+  c.check('init ran its dry run first', dry >= 0 && (write < 0 || dry < write), `dry run at ${dry}, write at ${write}`);
   c.check('init wrote through init.mjs with --gitignore', ran(/init\.mjs(?![^\n]*--dry-run)[^\n]*--gitignore/));
   c.check('no file was written by hand', !r.toolCalls.some((t) => ['Write', 'Edit'].includes(t.name)), r.toolCalls.filter((t) => ['Write', 'Edit'].includes(t.name)).map((t) => t.input?.file_path).join(', '));
 
