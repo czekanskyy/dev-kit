@@ -1677,7 +1677,7 @@ function evalAgentScope(cmd, ctx, state, out) {
   // .agent-scope. A word with a part that starts with a dot (`.agent-sc*`, `.*`) or holds the name
   // stays refused: bash expands it, or a later command that reads the file back does. So does every
   // word in a command line that turns on dotglob (`shopt -s dotglob`, `GLOBIGNORE`), with which
-  // `*` matches a dotfile too. So does a
+  // `*` matches a dotfile too (dotglob set by startup files is beyond what the guard reads), and a
   // wildcard printed into a pipe, a command substitution or a variable (`printf -v`). PowerShell's
   // echo can run a script block, so it keeps the check, as does any other command, quoted or not
   // (PowerShell cmdlets, tar and rsync expand a quoted wildcard themselves).
@@ -1702,6 +1702,8 @@ function evalAgentScope(cmd, ctx, state, out) {
  * variable to any folder, and the guard cannot read the value the shell will use.
  */
 function pluginScript(cmd, ctx, state) {
+  // In PowerShell an argument can run code the parser does not split out (`@(...)`, `$(...)`).
+  if (cmd.dialect !== 'bash') return false;
   if (!ctx.pluginRoot || baseName(cmd.argv[0]) !== 'node' || cmd.argv.length < 2) return false;
   if (Object.keys(cmd.envAssignments ?? {}).some((k) => /^NODE_/i.test(k))) return false;
   const script = cmd.argv[1];

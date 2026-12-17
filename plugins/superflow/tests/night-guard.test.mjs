@@ -938,6 +938,9 @@ describe('.agent-scope is protected for night sessions (review finding)', () => 
       `Write-Output '*' | Out-File out.txt; Remove-Item '.agent-*'`,
       'echo .agent-scope | Remove-Item',
       'Remove-Item (echo .agent-scope)',
+      `node "${slash('scripts', 'queue.mjs')}" set t3 deferred --reason @(Remove-Item .agent-scope)`,
+      `node "${slash('scripts', 'queue.mjs')}" set t3 deferred --reason $({Remove-Item .agent-scope}.Invoke())`,
+      `node "${slash('scripts', 'queue.mjs')}" set t3 deferred --reason "$([IO.File]::Delete('.agent-scope'))"`,
       `echo '.agent-*' | Remove-Item -Force`,
       'echo { Remove-Item .agent-scope }.Invoke() > out.txt',
     ]) {
