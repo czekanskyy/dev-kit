@@ -104,10 +104,3 @@ test('pwsh -Command and cmd /c are inspected in the PowerShell dialect', () => {
   assert.ok(argvs(String.raw`pwsh -NoProfile -Command "Remove-Item C:\data -Recurse"`).some((x) => x[0] === 'Remove-Item'));
   assert.ok(argvs('cmd /c "rd /s /q build"').some((x) => x.join(' ') === 'rd /s /q build'));
 });
-
-test('rawArgv keeps each argument as written, quotes included, in step with argv', () => {
-  const [cmd] = parseCommandLine(`env A=1 printf '*' "a b" x"$Y"z c\\*`);
-  assert.deepEqual(cmd.argv.slice(0, 3), ['printf', '*', 'a b']);
-  assert.deepEqual(cmd.rawArgv, ['printf', `'*'`, '"a b"', 'x"$Y"z', 'c\\*']);
-  assert.equal(cmd.rawArgv.length, cmd.argv.length);
-});

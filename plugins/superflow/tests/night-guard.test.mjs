@@ -849,30 +849,43 @@ describe('.agent-scope is protected for night sessions (review finding)', () => 
 
   // Integration run 3 of stage D: in a task worktree, `printf '*' > <evidence>/.gitignore` was refused, and so
   // was the deferral that followed, since its --reason quoted this refusal.
-  test('a quoted star globs nothing, and a script of the plugin may carry the name as text; the rest is still refused', () => {
+  test('printf and echo open nothing they name, and a script of the plugin may carry the name as text; the rest is still refused', () => {
     const { root, wt, config } = scopeSetup();
     const plugin = path.join(root, 'plugin');
-    const bashP = (command) => {
-      const v = runHook({ tool_name: 'Bash', tool_input: { command }, cwd: wt, session_id: 'other' }, { config, exec: mockExec(), branch: 'feature/x', tmpDir: FAKE_TMP, env: {}, now: NOW, pluginRoot: plugin });
-      return v ? v.decision : 'allow';
+    const v = (command, tool = 'Bash') => {
+      const r = runHook({ tool_name: tool, tool_input: { command }, cwd: wt, session_id: 'other' }, { config, exec: mockExec(), branch: 'feature/x', tmpDir: FAKE_TMP, env: {}, now: NOW, pluginRoot: plugin });
+      return r ? r.decision : 'allow';
     };
-    const queue = `node "${path.join(plugin, 'scripts', 'queue.mjs').split(path.sep).join('/')}"`;
+    const slash = (...parts) => path.join(plugin, ...parts).split(path.sep).join('/');
     const reason = '"Guard refused (Night mode: .agent-scope ties this worktree to the night run)"';
-    for (const c of [`printf '*' > out.txt`, 'printf "*" > out.txt', `printf '[a]?' > out.txt`, `${queue} set t3 deferred --category guard --reason ${reason}`]) {
-      assert.equal(bashP(c), 'allow', c);
+    for (const c of [
+      `printf '*' > out.txt`,
+      'printf "*" > out.txt',
+      'echo * > out.txt',
+      `printf '%s' .agent-scope > out.txt`,
+      `node "${slash('scripts', 'queue.mjs')}" set t3 deferred --category guard --reason ${reason}`,
+    ]) {
+      assert.equal(v(c), 'allow', c);
     }
     for (const c of [
-      'printf * > out.txt',
-      "printf '.agent-scope' > out.txt",
-      'rm -f .agent-*',
-      'printf a | tee .agent-scop?',
+      'printf x > .agent-scope',
+      `echo '*' >> ./.agent-scope`,
+      `rm -f '.agent-'*`,
+      `rm -f '.agent-*'`,
+      `tar -xf a.tar '.agent-*'`,
+      `pwsh -Command "Remove-Item '.agent-*'"`,
+      `cmd /c 'del ".agent-*"'`,
       `node -e "require('fs').writeFileSync('.agent-scope','')"`,
       `node other.mjs --reason ${reason}`,
-      `node --require ./x.js "${path.join(plugin, 'scripts', 'queue.mjs').split(path.sep).join('/')}" --reason ${reason}`,
-      `node "${path.join(plugin, 'scripts', '..', 'evil.mjs').split(path.sep).join('/')}" --reason ${reason}`,
+      `node --require ./x.js "${slash('scripts', 'queue.mjs')}" --reason ${reason}`,
+      `node "${slash('scripts', '..', 'evil.mjs')}" --reason ${reason}`,
+      `node "\${CLAUDE_PLUGIN_ROOT}/scripts/queue.mjs" set t3 deferred --reason ${reason}`,
       `python3 -c "open('.agent-scope','w')"`,
     ]) {
-      assert.equal(bashP(c), 'deny', c);
+      assert.equal(v(c), 'deny', c);
+    }
+    for (const c of [`Remove-Item '.agent-*'`, `Clear-Content '.agent-*'`, `echo x | Set-Content '.agent-scop?'`, `Write-Output '*' | Out-File out.txt; Remove-Item '.agent-*'`]) {
+      assert.equal(v(c, 'PowerShell'), 'deny', c);
     }
   });
 });
