@@ -944,6 +944,13 @@ describe('.agent-scope is protected for night sessions (review finding)', () => 
       'o=-v; printf $o GLOBIGNORE x; echo * > f',
       'test -v a[GLOBIGNORE=1]; echo * > f',
       'n=GLOBIGNORE=1; test -v a[n]; echo * > f',
+      '(( true ,GLOBIGNORE=1 )); echo *scope > l.txt',
+      'true ; (( true ,GLOBIGNORE=1 )) && echo *scope > l.txt',
+      'RANDOM=GLOBIGNORE=1; echo *scope > l.txt',
+      'OPTIND=GLOBIGNORE=1; echo * > l.txt',
+      'n=GLOBIGNORE=1; RANDOM=n; echo * > l.txt',
+      `x="GLOB""IGNORE=1"; echo * > l.txt`,
+      `echo G\\LOBIGNORE > n.txt; echo * > l.txt`,
       "n=GLOBIGNORE=1; cd . && true a[n] || mkdir -p x && printf '*' > x/.gitignore",
       // A program named node by path is not the plugin's node.
       `./node "${slash('scripts', 'queue.mjs')}" set t3 deferred --reason ${reason}`,

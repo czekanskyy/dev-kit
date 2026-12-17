@@ -1730,16 +1730,20 @@ function plainPrint(cmd, state) {
   const setsVariable = (c) => ['printf', 'echo'].includes(c.argv[0]) && c.argv.slice(1).some((a) => /^-v/.test(a) || /%[-+ #0-9.*]*n/.test(a));
   if (cmd.argv.slice(1).some((a) => !PLAIN_WORD.test(a)) || setsVariable(cmd)) return false;
   const plainLine = (state.cmds ?? []).every((c) => {
-    if (Object.keys(c.envAssignments ?? {}).some((k) => /glob/i.test(k))) return false;
+    // An integer variable of the shell (RANDOM, OPTIND) reads its value as arithmetic.
+    if (Object.keys(c.envAssignments ?? {}).some((k) => /glob|^(?:S?RANDOM|OPTIND|HISTCMD|BASHPID)$/i.test(k))) return false;
     if (!c.argv.length) return true;
     return PLAIN_LINE_COMMANDS.has(c.argv[0]) && !setsVariable(c);
   });
   // A word expansion can assign in the current shell (`${GLOBIGNORE:=x}`, `$[...]`, a subscript):
-  // past plain `$NAME` and `${NAME}` the line holds no `$`, backtick, brace or bracket at all, and
-  // no printf or echo takes a word from a variable (`printf $o ...` may be `printf -v`).
+  // past plain `$NAME` and `${NAME}` the line holds no `$`, backtick, brace, bracket or paren
+  // (`(( x, GLOBIGNORE=1 ))` is arithmetic), and no printf or echo takes a word from a variable
+  // (`printf $o ...` may be `printf -v`). Arithmetic reads a quoted name too (`"GLOB""IGNORE"`),
+  // so with quotes and backslashes taken out the line may not name GLOBIGNORE or dotglob at all.
   const rest = String(state.text ?? '').replace(/\$(?:\{\w+\}|\w+)/g, '');
   const companionVar = (state.cmds ?? []).some((c) => ['printf', 'echo'].includes(c.argv[0]) && c.argv.slice(1).some((a) => /[$`]/.test(a)));
-  return plainLine && !/[$`{}[\]]/.test(rest) && !companionVar && printsToFile(cmd, state);
+  const namesGlobSetting = /globignore|dotglob/i.test(String(state.text ?? '').replace(/["'\\]/g, ''));
+  return plainLine && !/[$`{}[\]()]/.test(rest) && !namesGlobSetting && !companionVar && printsToFile(cmd, state);
 }
 
 /**
