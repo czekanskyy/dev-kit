@@ -1653,7 +1653,7 @@ function evalClaudeConfig(cmd, ctx, state, out) {
   for (const p of candidates) if (hit(p)) return ask(p);
 }
 
-/** A session tied to a night run never writes .agent-scope: any command naming it, except plain readers, is denied. */
+/** A session tied to a night run never writes .agent-scope: any command naming it, except plain readers and text given to a script of the plugin, is denied. */
 const SCOPE_READERS = new Set(['cat', 'less', 'head', 'tail', 'more', 'bat', 'batcat', 'type', 'grep', 'egrep', 'fgrep', 'rg', 'get-content', 'gc', 'select-string', 'sls', 'ls', 'dir', 'wc', 'stat', 'test', '[']);
 // Known limit: interpreter writes that build the name at run time (heredoc scripts, string concatenation)
 // are not caught. This is a best-effort guard against a cooperative agent, not a sandbox.
@@ -1667,13 +1667,35 @@ function evalAgentScope(cmd, ctx, state, out) {
   }
   if (!cmd.argv.length) return;
   const b = baseName(cmd.argv[0]);
+  // A word written wholly in single quotes, or in double quotes with nothing the shell expands, is
+  // passed as it is: `printf '*'` prints a star and globs nothing, so it cannot name the file.
+  const literal = (i) => /^(?:'[^']*'|"[^"$`\\]*")$/.test(cmd.rawArgv?.[i] ?? '');
   // Option forms that carry a path: of=x, --output=x, PowerShell -LiteralPath:x
-  const named = (a) => own(a.replace(/^(?:of=|-{1,2}[\w-]+[:=])/, ''));
-  if (b === 'git' && cmd.argv.slice(1).some((a) => /^--output(?:=|$)/.test(a) && named(a))) return deny();
+  const named = (a, i) => {
+    const p = a.replace(/^(?:of=|-{1,2}[\w-]+[:=])/, '');
+    if (literal(i) && /[*?[]/.test(p)) return false;
+    return own(p);
+  };
+  const args = cmd.argv.map((a, i) => [a, i]).slice(1);
+  if (b === 'git' && args.some(([a, i]) => /^--output(?:=|$)/.test(a) && named(a, i))) return deny();
   if (SCOPE_READERS.has(b)) return;
-  if (b === 'git' && cmd.argv.slice(1).some((a) => ['status', 'diff', 'log', 'show', 'check-ignore'].includes(a))) return;
-  if (cmd.argv.slice(1).some(named)) return deny();
-  if (INTERPRETERS.has(b) && cmd.argv.some((a) => /\.agent-scope/i.test(a))) deny();
+  if (b === 'git' && args.some(([a]) => ['status', 'diff', 'log', 'show', 'check-ignore'].includes(a))) return;
+  if (args.some(([a, i]) => named(a, i))) return deny();
+  // The plugin's own scripts never write the file: a deferral reason given to queue.mjs may quote
+  // this guard's message, which names it. Any other script or inline code that names it is refused.
+  if (INTERPRETERS.has(b) && !pluginScript(cmd, ctx, state) && cmd.argv.some((a) => /\.agent-scope/i.test(a))) deny();
+}
+
+/** `node <plugin root>/scripts/<file>.mjs ...`: node with no options of its own, running a script of this plugin. */
+function pluginScript(cmd, ctx, state) {
+  if (!ctx.pluginRoot || baseName(cmd.argv[0]) !== 'node' || cmd.argv.length < 2) return false;
+  const script = cmd.argv[1];
+  if (script.startsWith('-') || !/\.mjs$/.test(script)) return false;
+  try {
+    return isInside(toAbsolute(script, state.cwd), toAbsolute('scripts', ctx.pluginRoot), { strict: true });
+  } catch {
+    return false;
+  }
 }
 
 /** Night session: `night-lock.mjs release` is refused whatever runs it (node with any flags, bun, the file itself); finish releases the marker. */

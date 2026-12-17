@@ -557,6 +557,8 @@ function finalize(rc, state) {
   const argv = words.map((w) => w.value);
   const cmd = {
     argv,
+    // Each argument as written, quotes included, in step with argv.
+    rawArgv: words.map((w) => w.raw),
     raw: rc.raw ?? '',
     envAssignments,
     heredoc: rc.heredoc,
