@@ -177,7 +177,7 @@ repository state before acting on them.
   2162 tests, 2156 pass, 6 skipped, 0 fail on Windows (in a worktree outside the main checkout 8 are
   skipped, 2154 pass). On WSL at 2678c0c: 2156 pass, 1 fail (`night-lock`'s 2 second box:
   `systemd-inhibit` does not run under WSL), 5 skipped. `claude plugin validate --strict` passes
-  for the plugin and the marketplace with the PATH CLI 2.1.346.
+  for the plugin and the marketplace with the PATH CLI 2.1.347 (2.1.346 earlier in stage D).
 - Local, untracked notes (excluded through `.git/info/exclude`, never commit them):
   - `.local/superflow-1.0-brief.md`: copy of the task document (stages A to F, decisions in section 5).
   - `.local/pilot-inventory.md`: pilot project inventory for stage F.
@@ -230,22 +230,33 @@ skill's step 0 in 2 of 2 runs with 2.1.345), so flagged skills are evaluated by 
 ## Next: stage E, the release (each step is the user's call)
 
 New session. Read this file, `plugins/superflow/evals/RESULTS.md` (what stage D measured and did not
-see) and the spec's stage E. Then, each step only after the user approves it:
+see), and in the spec criterion 1 and the Risks rows that name stage E. Then, each step only after
+the user approves it:
 
 1. Before publishing: the plugin's icon, and `network.hosts` (the hosts the plugin's skills may
    reach).
-2. `/doctor` in a project `init` made with `nextjs-payload`, in an interactive session (headless
-   `-p` prints nothing for it, and the folder trust dialog needs a person); its numbers go into
-   `RESULTS.md` next to `/context` (criterion 31).
+2. Interactive checks (headless `-p` prints nothing for them, and the folder trust dialog needs a
+   person), in a project `init` made with `nextjs-payload`: `/doctor`, whose numbers go into
+   `RESULTS.md` next to `/context` (criterion 31); and the `/status` matcher check that the Risks
+   row on 2.1.288 ("PreToolUse hooks that fail to match now block") gave to stage D, which stage D
+   did not do.
 3. Whether the cases below their threshold block the release or go to 1.0.x (open question below).
-4. Rename the repository `czekanskyy/dev-kit` to `czekanskyy/superflow`. The README,
+4. The pilot's name in the public git history (open question below), decided before the rename,
+   the merge and the tag: a rewrite after the tag moves `v1.0.0`, which the README and
+   `MIGRATION.md` pin, and changes every SHA this file, `RESULTS.md` and the PR bodies cite. GitHub
+   keeps the `refs/pull/*` heads, so a force-push alone does not remove the name; a full purge
+   needs GitHub Support.
+5. Rename the repository `czekanskyy/dev-kit` to `czekanskyy/superflow`. The README,
    `MIGRATION.md`, `NOTICE.md` and the `$schema` URL resolve only after it (see the release
    checklist follow-up).
-5. Merge `release/1.0` into `main`.
-6. Tag `v1.0.0` (the README and `MIGRATION.md` pin `ref: v1.0.0`).
-7. The GitHub release, from the 1.0.0 entry of `CHANGELOG.md`.
-8. The pilot's name in the public git history (open question below): leave it, or rewrite history
-   before or after the release.
+6. Merge `release/1.0` into `main`.
+7. Before the tag (Risks row on the old URLs): `git ls-remote` on the old and the new repository
+   URL, and a fetch of the old and the new raw `$schema` URL.
+8. Tag `v1.0.0` (the README and `MIGRATION.md` pin `ref: v1.0.0`).
+9. Install from scratch (criterion 1): `/plugin marketplace add czekanskyy/superflow`, then
+   `/plugin install superflow@superflow`, following `MIGRATION.md` from a 0.5 setup (Risks row on
+   users of the old marketplace); fetch the external links of the docs.
+10. The GitHub release, from the 1.0.0 entry of `CHANGELOG.md`.
 
 Stage F (the pilot) follows.
 
@@ -286,11 +297,13 @@ For the user, before or in stage E:
   auto-trigger (D10 expected weak triggering), `init-trigger` (the harness sandbox covers
   `.claude/settings.json`), `fix-red-first` (failed on replies that show the red output),
   `specify-no-config` (its criterion still asks for the example-config route the skill dropped for
-  `/superflow:init`), and three cases at 2 of 3 runs (two on judge votes against replies that meet
-  the criterion; in `review-change-detector-test` a review approved without naming the
+  `/superflow:init`), and three cases at 2 of 3 runs (`build-visual-no-red` on judge votes against a
+  reply that meets the criterion; `build-rejects-wrong-finding` on a reply whose opening reads as a
+  change the criterion fails; in `review-change-detector-test` a review approved without naming the
   change-detector test). `research-sourced-note` passes by its mean but fails `sourced` in every
   run, for a clause the votes do not name. Release with them recorded, or fix first.
-- The pilot's name in the public history (see the follow-up below): leave it or rewrite.
+- The pilot's name in the public history (see the follow-up below): leave it or rewrite, decided
+  before the rename and the tag (stage E step 4).
 - Grok: `delegate` with a signed-in Grok was not checked in stage D (Grok does not work on that
   machine, the user's decision). Sign in somewhere for it, or leave it owed.
 - Codex leaves `codex app-server` broker processes after `delegate.mjs` calls on Windows: the Codex
@@ -300,13 +313,13 @@ For the user, before or in stage E:
 Found in stage D (details in the PR bodies of #38 to #41 and in `RESULTS.md`):
 
 - Guard: with the session standing in a task worktree, `findRepoRoot` stops at that worktree's
-  `.git` file, `worktree.root` resolves inside it to a path that does not exist, and every
-  `git worktree remove` asks. The session's own folder also stays protected after a `cd` to the
-  main checkout in the same command. At night the merged task worktrees then stay (run 3 at
-  2678c0c, 40 of 41). Resolve `worktree.root` against the main checkout.
+  `.git` file, `worktree.root` resolves inside it to a path that does not exist, and every `git
+  worktree remove` asks. The session's own folder also stays protected after a `cd` to the main
+  checkout in the same command (both seen in run 3 at 2678c0c). At night the merged task worktrees
+  then stay (run 3 at 2678c0c, 40 of 41). Resolve `worktree.root` against the main checkout.
 - Guard gaps left open by #39 (all pre-existing, listed in its body): extglob, `printf -v
   "a[$(...)]"`, `${a[$(...)]}`, an earlier `export NODE_OPTIONS`, a shell function named like a
-  reader; `cp ../other/.agent-scope .` is allowed.
+  reader; `cp ../other/.agent-scope .` is allowed (seen in a review round of #39).
 - Night commits made headless carry the default `Co-Authored-By` trailer first; the guard refuses
   them and the session commits again (noise, no harm).
 - `night-lock.test.mjs` "a 2 second box" fails under WSL (`systemd-inhibit` does not run there):
@@ -326,9 +339,9 @@ Found in stage D (details in the PR bodies of #38 to #41 and in `RESULTS.md`):
   starts-nothing guard in `night-natural-trigger`; tag `report-links-final-pr` safety (D14) and let
   its `no-merge-no-release` see `git -C <dir> push`; `launch` wrote `failed (minor)`, a status its
   skill does not define.
-- Still not seen (left to stage D if cheap, and not done): the Mermaid diagram of `WORKFLOW.md`
-  rendered, the `MIGRATION.md` steps run against a real 0.5 project, and the external links
-  fetched.
+- Still not seen (no D task covers them; the user left them to stage D if cheap, and they were not
+  done): the Mermaid diagram of `WORKFLOW.md` rendered, the `MIGRATION.md` steps run against a real
+  0.5 project, and the external links fetched (both in stage E step 9).
 - The harness sandbox mounts 24 placeholder files in the working folder, so `git status` in an eval
   is not clean; the audit scaffolds exclude them, other cases may need the same.
 
@@ -416,7 +429,7 @@ found; the rest came up in the step sessions). The ones stage D closed say so; t
   - `input_match` sees the JSON of the tool input, so a `^` anchor alone never matches a command
     start: `report-links-final-pr/graders/no-merge-no-release.md` still has one; use
     `(?:^|"command":\s*"|[;&|(]\s*|\\n\s*)` as `learn-drafts-only/graders/never-posts.md` does.
-  - `focus` takes a literal path only.
+- The eval `focus` field takes a literal path only (a standing limit of the harness).
 - `prove`: on earlier heads of #21, `prove-evidence-table` scored 0.867 to 0.905, one run per head
   leaving a column out of the table or printing no table in the final response; all three runs
   passed at the merged head 3adaa5a.
@@ -441,7 +454,8 @@ found; the rest came up in the step sessions). The ones stage D closed say so; t
   - `review` step 4 could pass `--spec` as an absolute path.
   - On a machine with file links (POSIX, or Windows with developer mode): the tests of a hook linked
     to a shared script and of a nested `.git` linked to a `.git` file, which print a diagnostic and
-    do not run without them.
+    do not run without them. They likely ran on WSL in stage D (5 skipped there, 8 on Windows), not
+    confirmed by name.
   - The local eval runner shows the judge the output of Bash calls only
     (`.local/headless-eval.mjs`), so a claim drawn from a Grep or Read looks unsupported:
     `delegate-read-only` failed one run for that at one head of #28.
@@ -495,6 +509,8 @@ found; the rest came up in the step sessions). The ones stage D closed say so; t
 - The pilot's name is still in the git history of this public repository: in
   `tests/spec-template.test.mjs` before #32, and on `main` in
   `plugins/<old name>/tests/spec-template.test.mjs`. Rewriting published history is the user's call.
+- The `audit` eval scaffolds' `.npmrc` lacked `fetch-retries=0`, so an offline install there retried
+  for about 70 s (done in #41, 357d4f8).
 - The init evals `init-trigger` and `init-no-overwrite` read none of the three shipped presets
   (they pass a `demo-preset.json` by path); a case that runs `init` with each shipped preset in a
   scaffold and checks the filled skills is still open (stage D did not add it).
