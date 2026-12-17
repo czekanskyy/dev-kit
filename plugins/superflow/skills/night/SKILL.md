@@ -149,7 +149,9 @@ into the night branch ("depends on <id>"), and turned a stale `running` task int
    `blocked`) with the message.
 3. Route: a brief that starts with `Bug:` follows `/superflow:fix`; any other T0 task follows
    `/superflow:tweak`; T1 to T3 follow `/superflow:build` with the spec path and task id, or the
-   brief. The queue's `decisions` lines are settled; do not reopen them. Pass the plugin root and
+   brief. Load the routed skill with the Skill tool and follow its steps; never do its work without
+   it: `build` hands the code to the implementer and runs `prove` for T2 and T3, and the PR, the
+   review and the merge below rely on what they leave. The queue's `decisions` lines are settled; do not reopen them. Pass the plugin root and
    the run's effort level to every subagent.
 4. Night overrides (they win over those skills):
    - Use the prepared branch and worktree; skip the skill's own branch step. A subagent without a

@@ -650,6 +650,8 @@ describe('build and prove (criterion 25)', () => {
     assert.match(night, /Write every command with literal values: paths, branch names, PR numbers and SHAs as text, never shell variables or command substitutions \(`\$W`, `\$\(git rev-parse HEAD\)`\)/);
     assert.match(night, /A message or body file \(`--body-file`, `git commit -F`\) is written with the Write tool before the command that reads it, never by `printf` or `echo` in the same command/);
     assert.match(night, /`git -C "<worktree>" merge --ff-only <its last commit>` \(the literal path and SHA\)/);
+    // In one integration run the night session did a T1 and a T2 task itself, without build, the implementer or prove.
+    assert.match(night, /Load the routed skill with the Skill tool and follow its steps; never do its work without it: `build` hands the code to the implementer and runs `prove` for T2 and T3/);
     // On Windows the Write tool puts /tmp/x on the current drive while the shell and the guard read the
     // system temp folder, so every skill names one absolute path there.
     assert.match(night, /Give it one absolute path in the system temp folder \(`node -p "require\('os'\)\.tmpdir\(\)"` prints it\), written with forward slashes \(`C:\/Users\/\.\.\.`, as a backslash path loses its backslashes in the shell\) and the same in both tools, named for the task and its head \(`<task id>-<short head>-<what>\.md`\): never `\/tmp\/\.\.\.`, which on Windows the Write tool and the shell read as two different folders/);
