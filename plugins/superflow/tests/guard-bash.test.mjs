@@ -4,7 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { describe, test } from 'node:test';
 import { evaluateBash, forbiddenText, runHook } from '../hooks/guard-bash.mjs';
-import { loadConfig } from '../scripts/lib/config.mjs';
+import { loadConfig, normalizePath } from '../scripts/lib/config.mjs';
 import { NIGHT_DENY_PREFIX, nightVerdict } from '../scripts/lib/hook.mjs';
 import { buildMarker, markerPath, writeMarker } from '../scripts/lib/night.mjs';
 import { PROJECT, configFor, exitError, fakeRepo, mockExec } from './helpers.mjs';
@@ -800,6 +800,30 @@ describe('night rules (criterion 22, safety)', () => {
     assert.equal(run('git pull --ff-only', NIGHT), 'allow');
     assert.equal(run('git merge e1/a', DAY), 'allow');
   });
+  test('night: the ff-only merge night step 6.4 writes, into a task worktree by its literal path, stays allowed; through a variable it is refused', () => {
+    // Like git: the branch of the folder git runs in, and an error for a folder that does not exist.
+    const main = fs.realpathSync(fakeRepo('superflow-nffmain-'));
+    const wt = path.join(main, '.claude', 'worktrees', 'task-t2');
+    fs.mkdirSync(wt, { recursive: true });
+    const lit = wt.split(path.sep).join('/');
+    const exec = (file, args, opts = {}) => {
+      const at = normalizePath(opts.cwd ?? main);
+      if (!fs.existsSync(at)) throw Object.assign(new Error(`cannot change to ${at}`), { status: 128 });
+      const line = [file, ...args].join(' ');
+      if (line === 'git rev-parse --path-format=absolute --git-common-dir') return `${main.split(path.sep).join('/')}/.git\n`;
+      if (line === 'git symbolic-ref --short -q HEAD') return at === normalizePath(lit) ? 'e1/t2\n' : 'dev\n';
+      throw Object.assign(new Error(`unmocked: ${line}`), { status: 128 });
+    };
+    const run = (cmd) => {
+      const v = evaluateBash(cmd, { cwd: main, config: { ...configFor(main), repoRoot: main }, exec, tmpDir: FAKE_TMP, env: {}, night: NIGHT });
+      return v ? v.decision : 'allow';
+    };
+    assert.equal(run(`git -C "${lit}" merge --ff-only 0a1b2c3d4e5f`), 'allow');
+    assert.equal(run('git -C "$W" merge --ff-only 0a1b2c3d4e5f'), 'deny');
+    assert.equal(run('git -C "$(git rev-parse --show-toplevel)" merge --ff-only 0a1b2c3d4e5f'), 'deny');
+    // The main checkout is on the integration branch: a merge there is refused either way.
+    assert.equal(run('git merge --ff-only 0a1b2c3d4e5f'), 'deny');
+  });
   test('night: a git command fed by xargs is named in the refusal', () => {
     const v = evaluateBash('ls queue/* | xargs git restore', { cwd: root, config, exec: mockExec(), branch: 'feature/x', tmpDir: FAKE_TMP, env: {}, night: NIGHT });
     assert.match(v?.reason ?? '', /git restore run by xargs/);
@@ -1386,14 +1410,39 @@ describe('git worktree', () => {
     assert.equal(run('git worktree remove .claude/worktrees/s1', ign('.env/')), 'ask');
     assert.equal(run('git worktree remove .claude/worktrees/s1', ign('.env.local')), 'allow');
   });
-  test('the gate records in the root .claude/state/ are fine, a state folder elsewhere asks', () => {
+  test('the gate records under .claude/state/ are fine; any other state file, or state elsewhere, asks', () => {
     // A task worktree that ran the gate holds .claude/state/gate/<sha>.json, ignored by init's lines.
-    assert.equal(run('git worktree remove .claude/worktrees/s1', ign('.agent-scope', '.claude/state/')), 'allow');
-    assert.equal(run('git worktree remove .claude/worktrees/s1', ign('.claude/state/gate/0a1b.json')), 'allow');
-    for (const f of ['.claude/', '.claude/stateful/', 'sub/.claude/state/', '.claude/states.db']) {
-      assert.equal(run('git worktree remove .claude/worktrees/s1', ign(f)), 'ask', f);
+    // The status shows the folder collapsed, so the guard reads what is in it.
+    const state = path.join(repo, '.claude/worktrees/s2/.claude/state');
+    const sha = 'a'.repeat(40);
+    fs.mkdirSync(path.join(state, 'gate'), { recursive: true });
+    fs.writeFileSync(path.join(state, 'gate', `${sha}.json`), '{}\n');
+    fs.writeFileSync(path.join(state, 'gate', `${'b'.repeat(64)}.json`), '{}\n');
+    const rm = (...lines) => run('git worktree remove .claude/worktrees/s2', ign(...lines));
+    try {
+      assert.equal(rm('.agent-scope', '.claude/state/'), 'allow');
+      assert.equal(rm('.claude/state/gate/'), 'allow');
+      assert.equal(rm(`.claude/state/gate/${sha}.json`), 'allow');
+      assert.equal(run('rm -rf .claude/worktrees/s2', ign('.agent-scope', '.claude/state/')), 'allow');
+      for (const f of ['.claude/', '.claude/stateful/', 'sub/.claude/state/', '.claude/states.db', '.claude/state/gate/missing.json']) {
+        assert.equal(rm(f), 'ask', f);
+      }
+      assert.equal(run('git worktree remove .claude/worktrees/s2', gitStatus('?? .claude/state/\n')), 'ask');
+      for (const extra of ['session.db', 'gate/latest.json', 'gate/notes/a.json']) {
+        const f = path.join(state, ...extra.split('/'));
+        fs.mkdirSync(path.dirname(f), { recursive: true });
+        fs.writeFileSync(f, 'x\n');
+        try {
+          assert.equal(rm('.claude/state/'), 'ask', extra);
+          assert.equal(rm('.claude/state/gate/'), extra === 'session.db' ? 'allow' : 'ask', extra);
+        } finally {
+          // Remove what this round added: the file, or the folder it made under gate/.
+          fs.rmSync(path.join(state, ...extra.split('/').slice(0, extra.startsWith('gate/') ? 2 : 1)), { recursive: true, force: true });
+        }
+      }
+    } finally {
+      fs.rmSync(path.join(repo, '.claude/worktrees/s2/.claude'), { recursive: true, force: true });
     }
-    assert.equal(run('git worktree remove .claude/worktrees/s1', gitStatus('?? .claude/state/\n')), 'ask');
   });
   test('an ignored directory named .env.x inside a removable dir is fine', () => {
     assert.equal(run('git worktree remove .claude/worktrees/s1', ign('node_modules/.env.cache/')), 'allow');

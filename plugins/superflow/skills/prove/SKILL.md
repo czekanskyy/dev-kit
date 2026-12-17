@@ -128,19 +128,21 @@ table to `proof.md` in the evidence folder, in the `languages.pullRequests` lang
 - run by `build`: hand the table back; `build` puts it into the PR body;
 - a PR: read `body` and `headRefOid` again now (another head: post nothing, prove it again), replace
   only the Proof section (a `## Proof` heading in `languages.pullRequests`) or add it at the end,
-  and write that body to a temp file outside the repo with the Write tool, then run
-  `gh pr edit <n> --body-file <file>`. No tool attribution, no em dash. The final night PR instead
-  gets the table as one comment headed `## Proof` (`gh pr comment <n> --body-file <file>`): `finish` writes and
-  rewrites its body, and that body names the review families, which the guard refuses in an edited
-  body. Any other refused edit falls back to the same comment;
+  and write that body with the Write tool to a file in the system temp folder by its absolute path
+  (never `/tmp/...`: on Windows the Write tool and the shell read it as two different folders), then
+  run `gh pr edit <n> --body-file <file>`. No tool attribution, no em dash. The final night PR
+  instead gets the table as one comment headed `## Proof` (`gh pr comment <n> --body-file <file>`):
+  `finish` writes and rewrites its body, and that body names the review families, which the guard
+  refuses in an edited body. Any other refused edit falls back to the same comment;
 - anything else: print it.
 
 ## 6. Clean up and report
 
 Stop any server this skill started. Remove a worktree it added, from the main checkout, with
 `git worktree remove --force <path>` only when `git -C <path> status --porcelain --ignored` lists
-nothing but `.agent-scope`, `guard.removableDirs` folders, root `.env*` files and the root
-`.claude/state/` folder (the guard's own rule); else leave it and name it in the report. Then report:
+nothing but `.agent-scope`, `guard.removableDirs` folders, root `.env*` files and the gate's
+records in `.claude/state/gate/` (the guard's own rule); else leave it and name it in the report.
+Then report:
 
 ```
 Proof: <target> at <head>   Verified <n>, failed <n>, manual-untested <n>

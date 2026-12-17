@@ -26,7 +26,10 @@ Write every command with literal values: paths, branch names, PR numbers and SHA
 shell variables or command substitutions (`$W`, `$(git rev-parse HEAD)`). The guard checks a command
 before it runs, and at night it refuses a git or gh command whose branch or file it cannot resolve,
 which defers the task. A message or body file (`--body-file`, `git commit -F`) is written with the
-Write tool before the command that reads it, never by `printf` or `echo` in the same command.
+Write tool before the command that reads it, never by `printf` or `echo` in the same command. Give
+it one absolute path in the system temp folder (`node -p "require('os').tmpdir()"` prints it), the
+same in both tools, named for the PR and its head (`pr-<n>-<short head>-<what>.md`): never
+`/tmp/...`, which on Windows the Write tool and the shell read as two different folders.
 
 ## 0. Load the config first
 

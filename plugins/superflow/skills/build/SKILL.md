@@ -150,9 +150,10 @@ remove, then gate, review and prove again; never discard them yourself. Once the
   skipped. Tests: the tests added (or "none, because ..."), for test-first work the red run of the
   first commit (an output excerpt) and the green run, and the break each new logic test catches.
   T2 and T3: a `## Proof` section (heading in `languages.pullRequests`) after the configured
-  sections, with the `prove` table of step 7. No tool attribution, no em-dash. Write the body to a
-  temp file outside the repo with the Write tool before `gh pr create --body-file <file>`: the guard
-  reads the file before the command runs and refuses one it cannot read yet.
+  sections, with the `prove` table of step 7. No tool attribution, no em-dash. Write the body with the
+  Write tool, before `gh pr create --body-file <file>`, to a file in the system temp folder by its
+  absolute path (never `/tmp/...`: on Windows the Write tool and the shell read it as two different
+  folders): the guard reads the file before the command runs and asks about one it cannot read yet.
 
 ## 9. Merge per tier
 
