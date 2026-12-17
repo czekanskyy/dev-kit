@@ -1677,11 +1677,12 @@ function evalAgentScope(cmd, ctx, state, out) {
   // .agent-scope. The exemption is narrow on purpose. Every word is plain text and wildcards with
   // no dot, brace, bracket, `$` or backslash, so neither bash nor a later command that reads the
   // file back can turn it into a dotfile name. No `printf -v` (it fills a variable). No command in
-  // the line may change how bash globs (`shopt`, `eval`, `declare` and the like, a nested
-  // shell, or any word naming dotglob or GLOBIGNORE); options set by startup files are beyond what
-  // the guard reads. The output must end in a file, not a pipe or a command substitution.
-  // PowerShell's echo can run a script block, so it keeps the check, as does any other command,
-  // quoted or not (PowerShell cmdlets, tar and rsync expand a quoted wildcard themselves).
+  // the line may change how bash globs: every command in it is on a short list that sets no shell
+  // option or variable, and no assignment names a glob setting; options set by startup files are
+  // beyond what the guard reads. The output must end in a file, not a pipe or a command
+  // substitution. PowerShell's echo can run a script block, so it keeps the check, as does any
+  // other command, quoted or not (PowerShell cmdlets, tar and rsync expand a quoted wildcard
+  // themselves).
   if (TEXT_PRINTERS.has(cmd.argv[0]) && plainPrint(cmd, state)) return;
   // Option forms that carry a path: of=x, --output=x, PowerShell -LiteralPath:x
   const named = (a) => own(a.replace(/^(?:of=|-{1,2}[\w-]+[:=])/, ''));
@@ -1716,14 +1717,22 @@ function pluginScript(cmd, ctx, state) {
 
 // Plain text and wildcards: nothing that bash or a later reader can turn into a dotfile name.
 const PLAIN_WORD = /^[\w*?% /:=+#-]*$/;
-// Commands that can change how bash globs, or run text as commands.
-const GLOB_CHANGERS = new Set(['shopt', 'eval', 'declare', 'typeset', 'export', 'local', 'readonly', 'set', 'source', '.', 'alias', 'enable', 'sh', 'bash', 'zsh', 'dash', 'ksh', 'env', 'exec', 'command', 'builtin']);
+// The commands a line may hold next to the printer: programs run in a child process and builtins
+// that set no shell option or variable. Bash reaches `shopt`, `read`, `printf -v` and the like
+// through spellings the parser leaves as they are (`$'\x73hopt'`, `sho?t`, `$x`), so a name
+// outside this list, however written, turns the exemption off.
+const PLAIN_LINE_COMMANDS = new Set(['cd', 'pwd', 'mkdir', 'printf', 'echo', 'true', 'test', 'ls', 'cat', 'git', 'node']);
 
 /** Bash `printf` or `echo` printing plain words into a file, in a line that leaves globs alone. */
 function plainPrint(cmd, state) {
   if (cmd.argv.slice(1).some((a) => !PLAIN_WORD.test(a) || /^-v/.test(a))) return false;
-  const lineChangesGlobbing = (state.cmds ?? []).some((c) => GLOB_CHANGERS.has(baseName(c.argv[0] ?? '')) || /glob|GLOBIGNORE/i.test(JSON.stringify([c.argv, c.envAssignments ?? {}])));
-  return !lineChangesGlobbing && printsToFile(cmd, state);
+  const plainLine = (state.cmds ?? []).every((c) => {
+    if (Object.keys(c.envAssignments ?? {}).some((k) => /glob/i.test(k))) return false;
+    if (!c.argv.length) return true;
+    if (!PLAIN_LINE_COMMANDS.has(c.argv[0])) return false;
+    return !['printf', 'echo'].includes(c.argv[0]) || !c.argv.slice(1).some((a) => /^-v/.test(a));
+  });
+  return plainLine && printsToFile(cmd, state);
 }
 
 /**
