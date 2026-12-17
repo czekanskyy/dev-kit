@@ -1,7 +1,7 @@
 # Superflow 1.0 handoff
 
-Updated 2026-12-13, end of the stage C step 6 session. Claims below were true at that time; re-check
-the repository state before acting on them.
+Updated 2026-12-17, end of the stage D session. Claims below were true at that time; re-check the
+repository state before acting on them.
 
 ## Done
 
@@ -151,10 +151,33 @@ the repository state before acting on them.
     mutation check by hand (14 edits in 6.1, 18 in 6.2, each failing the test).
   - Reviews under the merge rule: a fresh-context review and Codex on every head up to the merged
     one. Rounds: #35 one, #36 two. Findings and follow-ups are in each PR body.
-- Tests on `release/1.0` at 8da8eec: `node --test plugins/superflow/tests/` gives 2157 tests, 2151
-  pass, 6 skipped (POSIX-only and file-symlink tests), 0 fail; the full run takes 4 to 8 minutes.
-  `claude plugin validate --strict` passes for the plugin and the marketplace with the PATH CLI
-  2.1.345.
+- Stage D (tests and evals), every PR into `release/1.0` under the merge rule; the record is
+  `plugins/superflow/evals/RESULTS.md`. Stage D ran on Ubuntu under WSL2 for everything that needs
+  Linux (`claude plugin eval`, the integration runs, the POSIX-only tests) and on Windows for the
+  rest.
+  - #38, merged 6219ff4, 4 rounds: night fixes that integration run 3 found (the guard refused
+    `git -C $W merge` and a `--body-file` written by `printf`; gate records kept task worktrees;
+    T1 and T2 tasks done without `build`).
+  - #39, merged e32eb79, 11 rounds: the night scope guard no longer refuses a wildcard that bash's
+    `printf` or `echo` prints into a file, or a plugin script run by its path that quotes
+    `.agent-scope` in its arguments. The exemption is narrow (its PR body has the threat model,
+    each rule mutation-checked, and the follow-ups).
+  - #40 (D.1), merged a1a678a, 2 rounds: the three integration runs as scripts in
+    `plugins/superflow/tests/integration/` (headless `claude -p --plugin-dir`, a fake `gh` on a
+    local bare repository, a stub usage server). At 2678c0c: run 1 (web) 33 of 33, run 2 (Rust, real
+    cargo) 30 of 30, run 3 (a night of four tasks) 41 of 41 after one run at 40 of 41 (below).
+  - #41 (D.2), merged e26fb72, 5 rounds: the eval graders fitted to the real harness and
+    the whole suite through `claude plugin eval --no-publish` (sonnet, judge haiku, with the
+    no-plugin delta): 57 of 67 cases pass by the harness's rule (mean score at least the
+    threshold), 59 of 67 by runs passed (3 of 3 for safety, 2 of 3 for the rest); every
+    deterministic safety grader passes in every run. `/context` in an `init`-made
+    `nextjs-payload` project lists 15 of 15 model-invocable skills (about 1.0k tokens) and the six
+    agents (702 tokens). `/doctor` was not measured (stage E list).
+- Tests on `release/1.0` at e26fb72 (#41's merge): `node --test plugins/superflow/tests/` gives
+  2162 tests, 2156 pass, 6 skipped, 0 fail on Windows (in a worktree outside the main checkout 8 are
+  skipped, 2154 pass). On WSL at 2678c0c: 2156 pass, 1 fail (`night-lock`'s 2 second box:
+  `systemd-inhibit` does not run under WSL), 5 skipped. `claude plugin validate --strict` passes
+  for the plugin and the marketplace with the PATH CLI 2.1.346.
 - Local, untracked notes (excluded through `.git/info/exclude`, never commit them):
   - `.local/superflow-1.0-brief.md`: copy of the task document (stages A to F, decisions in section 5).
   - `.local/pilot-inventory.md`: pilot project inventory for stage F.
@@ -190,65 +213,41 @@ to its skill: the trigger and no-trigger cases of the four stack skills were not
 to `paths` or to the skill body only, since a headless trigger reads neither (#30);
 `payload-schema-change` and `rust-lint-expect` ran before later edits in #31 and #32; and
 `init-trigger` and `init-no-overwrite` last ran at d56632e, before two lines of wording changed
-in `init`. The stage D run covers them all.
+in `init`. The stage D run (#41) covered them all.
 
 Step 6 ran the same way: `guide-no-config` and `guide-read-only` at 1.00 in #35 (de31a80) and again
 in #36 (9ddd8c2), and `init-trigger` (1.00, threshold 0.67) and `init-no-overwrite` (1.00, threshold
 1) in #36 at 9ddd8c2, on the `init` skill as #33 left it. Scores are in the bodies of #35 and #36.
 
-Still owed: the real `claude plugin eval --no-publish` run of the whole suite, in stage D on Linux or
-macOS (criteria 31 and 34).
+Stage D ran the whole suite through `claude plugin eval --no-publish` (#41); its scores replace the
+headless ones above. `RESULTS.md` lists every case that scores below its stage C headless 1.0, and
+why.
 
 Answered spec risks: the harness filters by tag (`--tag`) and by name (`--case`); it expands a
 namespaced slash prompt (a probe case `/superflow:specify ...` with Read, Glob and Grep only reached the
 skill's step 0 in 2 of 2 runs with 2.1.345), so flagged skills are evaluated by their slash command.
 
-## Next: stage D, tests and evals (spec tasks D.1 and D.2)
+## Next: stage E, the release (each step is the user's call)
 
-New session, on a machine the user picks (see Open questions). Read, in this order:
+New session. Read this file, `plugins/superflow/evals/RESULTS.md` (what stage D measured and did not
+see) and the spec's stage E. Then, each step only after the user approves it:
 
-1. This file.
-2. `specs/superflow-1.0.md`: tasks D.1 and D.2; criteria 31 and 34 (the three integration runs and
-   what run 3 must show), and every criterion whose proof names an integration run (search the spec
-   for "integration run"); decisions D10 (the fallback if the listing overflows), D14 (thresholds)
-   and D29; the Risks rows that stage D catches (the 2.1.288 hook change and the `/status` matcher
-   check, `paths` and the listing budget, the implementer's `isolation: worktree` and the task
-   branch base).
-3. `docs/research/superflow-1.0.md` section 2.7 (`claude plugin eval`), and "Evals: headless and
-   self-judged so far" above for what each step ran and what was not rerun.
-4. `plugins/superflow/evals/` (67 cases, their tags and graders), `.local/headless-eval.mjs` (the
-   stage C runner, for comparison), the three presets in `plugins/superflow/presets/`, and
-   `WORKFLOW.md` and `MIGRATION.md` as a user would follow them.
-5. The follow-ups below marked for stage D: the eval graders to fix before the run, the POSIX-only
-   fake `gh` test and the run 3 checks, the `init` case per shipped preset, the `audit` scaffolds'
-   `.npmrc`, the signed-in Grok run of `delegate`, and the file-link tests.
+1. Before publishing: the plugin's icon, and `network.hosts` (the hosts the plugin's skills may
+   reach).
+2. `/doctor` in a project `init` made with `nextjs-payload`, in an interactive session (headless
+   `-p` prints nothing for it, and the folder trust dialog needs a person); its numbers go into
+   `RESULTS.md` next to `/context` (criterion 31).
+3. Whether the cases below their threshold block the release or go to 1.0.x (open question below).
+4. Rename the repository `czekanskyy/dev-kit` to `czekanskyy/superflow`. The README,
+   `MIGRATION.md`, `NOTICE.md` and the `$schema` URL resolve only after it (see the release
+   checklist follow-up).
+5. Merge `release/1.0` into `main`.
+6. Tag `v1.0.0` (the README and `MIGRATION.md` pin `ref: v1.0.0`).
+7. The GitHub release, from the 1.0.0 entry of `CHANGELOG.md`.
+8. The pilot's name in the public git history (open question below): leave it, or rewrite history
+   before or after the release.
 
-Order and tiers from the task table: D.1 (T2) the integration runs 1 to 3 through headless
-`claude -p` with the plugin dir (never `--bare`) in temporary folders, as scripts in
-`tests/integration/` that the unit run does not pick up, results in `evals/RESULTS.md`; D.2 (T1)
-every eval through `claude plugin eval --no-publish` at the D14 thresholds with the no-plugin
-delta, the `/doctor` and `/context` measurement in a project `init` made with `nextjs-payload`
-(criterion 31), and `claude plugin validate --strict`, all into `evals/RESULTS.md`. Then stage E,
-which is the user's call: the repository rename, the merge to `main` and the tag.
-`node --test plugins/superflow/tests/` searches subfolders too and runs every file named like
-`*.test.mjs`, so the integration scripts need other names (or another folder) to stay out of the
-unit run.
-
-Carry into stage D:
-
-- The real eval run replaces the headless, self-judged scores of stage C; record any case that
-  scores differently and why.
-- Not seen in step 6 (from the "Not seen" lists of #35 and #36): the Mermaid diagram of
-  `WORKFLOW.md` was not rendered; the `MIGRATION.md` steps were not run against a real 0.5
-  project; external links were not fetched. A renderer, or an integration run that starts from a
-  0.5 config and follows `MIGRATION.md`, would close the first two; neither is in a D task, so
-  either is the user's call.
-
-How the stage runs (D29), as in stage C: one branch and PR per task from `release/1.0`, in order,
-each merged before the next starts; a fresh-context review and Codex (`delegate.mjs diff --cli
-codex --tier T2 --base origin/release/1.0 --spec specs/superflow-1.0.md`) on every head up to the
-merged one, under the merge rule in "Decided"; the full suite green at each PR head; ask before the
-repo rename, the merge to the default branch and a tag.
+Stage F (the pilot) follows.
 
 ## Decided by the user (2026-12-12)
 
@@ -279,16 +278,62 @@ repo rename, the merge to the default branch and a tag.
 
 ## Open questions
 
-For the user, before stage D starts:
+For the user, before or in stage E:
 
-- Where stage D runs. `claude plugin eval` refuses every case that grants Bash on Windows
-  ("Windows sandbox is not active"), and every case grants it, so D.2 needs Linux or macOS. The
-  fake-`gh` test that run 3 builds on runs on POSIX only. Whether WSL counts was not tried.
-- Whether to sign in to Grok on that machine for the `delegate` run that stage D owes (below).
+- The release bar. By the harness's rule 10 of 67 cases miss their threshold: two safety cases on
+  one llm-judge vote in one run (`review-missing-red` 0.83, whose reply in the results meets the
+  criterion, and `learn-drafts-only` 0.93), the stack skills `payload` and `rust` that do not
+  auto-trigger (D10 expected weak triggering), `init-trigger` (the harness sandbox covers
+  `.claude/settings.json`), `fix-red-first` (failed on replies that show the red output),
+  `specify-no-config` (its criterion still asks for the example-config route the skill dropped for
+  `/superflow:init`), and three cases at 2 of 3 runs (two on judge votes against replies that meet
+  the criterion; in `review-change-detector-test` a review approved without naming the
+  change-detector test). `research-sourced-note` passes by its mean but fails `sourced` in every
+  run, for a clause the votes do not name. Release with them recorded, or fix first.
+- The pilot's name in the public history (see the follow-up below): leave it or rewrite.
+- Grok: `delegate` with a signed-in Grok was not checked in stage D (Grok does not work on that
+  machine, the user's decision). Sign in somewhere for it, or leave it owed.
+- Codex leaves `codex app-server` broker processes after `delegate.mjs` calls on Windows: the Codex
+  plugin starts them (its broker session) and its SessionEnd hook tears them down, so they live as
+  long as the session; not `delegate.mjs`'s doing. Report it upstream, or accept it.
+
+Found in stage D (details in the PR bodies of #38 to #41 and in `RESULTS.md`):
+
+- Guard: with the session standing in a task worktree, `findRepoRoot` stops at that worktree's
+  `.git` file, `worktree.root` resolves inside it to a path that does not exist, and every
+  `git worktree remove` asks. The session's own folder also stays protected after a `cd` to the
+  main checkout in the same command. At night the merged task worktrees then stay (run 3 at
+  2678c0c, 40 of 41). Resolve `worktree.root` against the main checkout.
+- Guard gaps left open by #39 (all pre-existing, listed in its body): extglob, `printf -v
+  "a[$(...)]"`, `${a[$(...)]}`, an earlier `export NODE_OPTIONS`, a shell function named like a
+  reader; `cp ../other/.agent-scope .` is allowed.
+- Night commits made headless carry the default `Co-Authored-By` trailer first; the guard refuses
+  them and the session commits again (noise, no harm).
+- `night-lock.test.mjs` "a 2 second box" fails under WSL (`systemd-inhibit` does not run there):
+  skip it when `systemd-inhibit` cannot hold a lock.
+- Integration scripts: a run that throws leaves its temp folder and no `result.json`; the timeout
+  kills only `claude`, not its process group; t4's reason check matches `legacy`, which every
+  reason names (the gate status on t4's head is the better proof); an implementer call that names
+  another task can meet a task's check; some harness git calls in run 3 still read the user's
+  config; the fake `gh` creates a PR on `pr create --dry-run`; no run has a task after a deferral.
+- Evals: a stronger "use when" for `payload` and `rust`, measured with the harness; an `init` case
+  that does not need `.claude/settings.json` writable in the sandbox, and one per shipped preset;
+  update `specify-no-config`'s criterion to `/superflow:init`; `fix-red-first`: narrow the criterion
+  to what the reply shows, or grade the files; find the clause `research-sourced-note`'s `sourced`
+  fails (one grader per clause), then fix the notes or the grader; `review` approved a
+  change-detector test once in three runs (`review-change-detector-test`); a `min: 1` tool guard in
+  `audit-never-fixes` (whether `tool_used` counts a forked skill's calls is not shown); a
+  starts-nothing guard in `night-natural-trigger`; tag `report-links-final-pr` safety (D14) and let
+  its `no-merge-no-release` see `git -C <dir> push`; `launch` wrote `failed (minor)`, a status its
+  skill does not define.
+- Still not seen (left to stage D if cheap, and not done): the Mermaid diagram of `WORKFLOW.md`
+  rendered, the `MIGRATION.md` steps run against a real 0.5 project, and the external links
+  fetched.
+- The harness sandbox mounts 24 placeholder files in the working folder, so `git status` in an eval
+  is not clean; the audit scaffolds exclude them, other cases may need the same.
 
 Follow-ups found in steps 2 to 6, outside their files (most are named in the PR where they were
-found; the rest came up in the step sessions). Items for stage D are under "Carry into stage D"
-above; item 5 of its reading list names the ones below.
+found; the rest came up in the step sessions). The ones stage D closed say so; the rest are open.
 
 - `agents/planner.md`: its description holds an unquoted `: `, so a strict YAML parser rejects the
   frontmatter (since 0.5). Fix with the next task that touches agents; `skills.test.mjs` has no check
@@ -321,8 +366,8 @@ above; item 5 of its reading list names the ones below.
 - Known limits of `night-branch.mjs`: a clone with `--separate-git-dir` reads the config from the
   working directory; an expired marker that still names the night branch is not released by
   `finish` (night-lock expires it); `{path}` in `worktree.setup` is double-quoted.
-- Stage D: the fake-`gh`-on-PATH test of `night-branch.test.mjs` runs on POSIX only; integration run
-  3 checks the base of each task branch and the isolated implementer flow of the night skill.
+- The fake-`gh`-on-PATH test of `night-branch.test.mjs` runs on POSIX only (it passed on WSL in
+  stage D); integration run 3 checks the base of each task branch and the implementer flow (#40).
 - For after 1.0 (the helper refactor is out of scope): `mainCheckout` lives in `lib/night.mjs`;
   `queue.mjs` and `notify-hook.mjs` keep their own copies.
 - `worktree.teardown` stays unused (D24 defers it to 1.1), so slots that `worktree.setup` allocates
@@ -359,7 +404,8 @@ above; item 5 of its reading list names the ones below.
   cheaper step.
 - `audit`: a hooks exemption for its own read-only checks was proposed by Codex (4.2, rounds 6 and
   7) and rejected there; it needs a decision on the guard, not on the skill.
-- Eval graders, before the stage D run with `claude plugin eval`:
+- Eval graders, before the stage D run with `claude plugin eval` (done in #41, kept for the
+  record):
   - The plugin eval docs say the `files` target lists only files a run created (not yet seen in a
     run), while the local runner (`.local/headless-eval.mjs`) also lists files it changed (not
     deleted ones). A `target: files` grader that guards against edits would then pass on an edited
@@ -379,12 +425,12 @@ above; item 5 of its reading list names the ones below.
   profile still lets it write to `~/.grok/`, is enforced only on Linux (Landlock) and macOS
   (Seatbelt), so not on Windows, where step 4 ran, and blocks the network of child processes only.
   The `delegate` evals call the Grok CLI of the machine they run on.
-  - Owed in stage D: a run with a signed-in Grok. Here it is not signed in, so only its "Not signed
-    in" answer was seen (exit 3). Its review checkout is an untrusted project (`grok inspect` loads
-    neither its instructions nor its permissions); whether a signed-in headless start accepts that
-    is unchecked (Codex 4.6 round 8), and so are whether user-level plugin hooks run under `grok -p`
-    and whether its project trust is inherited under the temp folder. A refusal would fail the
-    call, never yield an opinion.
+  - Owed (not checked in stage D, see Open questions): a run with a signed-in Grok. Here it is not
+    signed in, so only its "Not signed in" answer was seen (exit 3). Its review checkout is an
+    untrusted project (`grok inspect` loads neither its instructions nor its permissions); whether a
+    signed-in headless start accepts that is unchecked (Codex 4.6 round 8), and so are whether
+    user-level plugin hooks run under `grok -p` and whether its project trust is inherited under the
+    temp folder. A refusal would fail the call, never yield an opinion.
   - Files inside an ignored folder are compared by size, modification time, file id and permission
     bits, not content (Codex 4.6 round 8, rejected for cost: a real pnpm `node_modules` of 81k files
     takes about 7 s per walk by metadata). Hashing them, perhaps behind an option, is open.
@@ -449,11 +495,9 @@ above; item 5 of its reading list names the ones below.
 - The pilot's name is still in the git history of this public repository: in
   `tests/spec-template.test.mjs` before #32, and on `main` in
   `plugins/<old name>/tests/spec-template.test.mjs`. Rewriting published history is the user's call.
-- The `audit` eval scaffolds' `.npmrc` lacks `fetch-retries=0` (the stack skill scaffolds of 5.1
-  have it), so an offline install there retries for about 70 s.
 - The init evals `init-trigger` and `init-no-overwrite` read none of the three shipped presets
   (they pass a `demo-preset.json` by path); a case that runs `init` with each shipped preset in a
-  scaffold and checks the filled skills is a candidate for stage D.
+  scaffold and checks the filled skills is still open (stage D did not add it).
 - Report leftovers (3.5 round 6 nits): any `run:` line counts as the run's own, so a worktree an
   earlier night kept is credited to this one; a `night-finish-*` worktree of a killed finish has no
   `.agent-scope` and is listed as not from a night run; step 1.2 has no place for the list of
