@@ -1718,10 +1718,11 @@ function pluginScript(cmd, ctx, state) {
 // Plain text and wildcards: nothing that bash or a later reader can turn into a dotfile name.
 const PLAIN_WORD = /^[\w*?% /:=+#-]*$/;
 // The commands a line may hold next to the printer: programs run in a child process and builtins
-// that set no shell option or variable. Bash reaches `shopt`, `read`, `printf -v` and the like
+// that set no shell option or variable from plain words (`test -v a[...]` can, so `test` is not
+// here, and no `[` may appear in the line). Bash reaches `shopt`, `read`, `printf -v` and the like
 // through spellings the parser leaves as they are (`$'\x73hopt'`, `sho?t`, `$x`), so a name
 // outside this list, however written, turns the exemption off.
-const PLAIN_LINE_COMMANDS = new Set(['cd', 'pwd', 'mkdir', 'printf', 'echo', 'true', 'test', 'ls', 'cat', 'git', 'node']);
+const PLAIN_LINE_COMMANDS = new Set(['cd', 'pwd', 'mkdir', 'printf', 'echo', 'true', 'ls', 'cat', 'git', 'node']);
 
 /** Bash `printf` or `echo` printing plain words into a file, in a line that leaves globs alone. */
 function plainPrint(cmd, state) {
@@ -1734,11 +1735,11 @@ function plainPrint(cmd, state) {
     return PLAIN_LINE_COMMANDS.has(c.argv[0]) && !setsVariable(c);
   });
   // A word expansion can assign in the current shell (`${GLOBIGNORE:=x}`, `$[...]`, a subscript):
-  // past plain `$NAME` and `${NAME}` the line holds no `$`, backtick or brace at all, and no
-  // printf or echo takes a word from a variable (`printf $o ...` may be `printf -v`).
+  // past plain `$NAME` and `${NAME}` the line holds no `$`, backtick, brace or bracket at all, and
+  // no printf or echo takes a word from a variable (`printf $o ...` may be `printf -v`).
   const rest = String(state.text ?? '').replace(/\$(?:\{\w+\}|\w+)/g, '');
   const companionVar = (state.cmds ?? []).some((c) => ['printf', 'echo'].includes(c.argv[0]) && c.argv.slice(1).some((a) => /[$`]/.test(a)));
-  return plainLine && !/[$`{}]/.test(rest) && !companionVar && printsToFile(cmd, state);
+  return plainLine && !/[$`{}[\]]/.test(rest) && !companionVar && printsToFile(cmd, state);
 }
 
 /**
