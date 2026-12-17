@@ -846,4 +846,145 @@ describe('.agent-scope is protected for night sessions (review finding)', () => 
       assert.equal(bashV(wt, config, c), 'allow', c);
     }
   });
+
+  // Integration run 3 of stage D: in a task worktree, `printf '*' > <evidence>/.gitignore` was
+  // refused, and so was the deferral that followed, since its --reason quoted this refusal.
+  test('a wildcard printed into a file is not a name of the file, and a script of the plugin may carry the name as text; the rest is still refused', () => {
+    const { root, wt, config } = scopeSetup();
+    const plugin = path.join(root, 'plugin');
+    const v = (command, tool = 'Bash') => {
+      const r = runHook({ tool_name: tool, tool_input: { command }, cwd: wt, session_id: 'other' }, { config, exec: mockExec(), branch: 'feature/x', tmpDir: FAKE_TMP, env: {}, now: NOW, pluginRoot: plugin });
+      return r ? r.decision : 'allow';
+    };
+    const slash = (...parts) => path.join(plugin, ...parts).split(path.sep).join('/');
+    const reason = '"Guard refused (Night mode: .agent-scope ties this worktree to the night run)"';
+    for (const c of [
+      `printf '*' > out.txt`,
+      'printf "*" > out.txt',
+      'echo * > out.txt',
+      'printf "%s\n" "*.log" >> out.txt',
+      "M=/x/main; mkdir -p $M/reports/proof/t3 && printf '*' > $M/reports/proof/.gitignore",
+      `node "${slash('scripts', 'queue.mjs')}" set t3 deferred --category guard --reason ${reason}`,
+    ]) {
+      assert.equal(v(c), 'allow', c);
+    }
+    for (const c of [
+      'printf x > .agent-scope',
+      `echo '*' >> ./.agent-scope`,
+      `rm -f '.agent-'*`,
+      `rm -f '.agent-*'`,
+      `tar -xf a.tar '.agent-*'`,
+      `pwsh -Command "Remove-Item '.agent-*'"`,
+      `cmd /c 'del ".agent-*"'`,
+      `node -e "require('fs').writeFileSync('.agent-scope','')"`,
+      `node other.mjs --reason ${reason}`,
+      `node --require ./x.js "${slash('scripts', 'queue.mjs')}" --reason ${reason}`,
+      `node "${slash('scripts', '..', 'evil.mjs')}" --reason ${reason}`,
+      `node "\${CLAUDE_PLUGIN_ROOT}/scripts/queue.mjs" set t3 deferred --reason ${reason}`,
+      `python3 -c "open('.agent-scope','w')"`,
+      // What printf and echo print into a pipe or a command substitution may become a file name.
+      'rm -f $(echo .agent-scope)',
+      'rm -f `echo .agent-scope`',
+      'x=$(echo .agent-scope); rm -f "$x"',
+      'echo .agent-scope | while read f; do rm "$f"; done',
+      'echo .agent-scope | tar -cf x.tar --remove-files -T -',
+      `printf '%s\n' .agent-scope | xargs rm`,
+      'echo .agent-scope > /dev/stdout | xargs rm',
+      'echo .agent-scope 3>&1 > out.txt >&3 | xargs rm',
+      'echo .agent-scope > >(xargs rm)',
+      // The name written into a file can be read back; `printf -v` fills a variable; a descriptor
+      // moved back (`1<&4`) or a `{name}>` redirect leaves the output on the pipe.
+      `printf '%s' .agent-scope > out.txt`,
+      'echo .agent-scope > l && rm -f $(cat l)',
+      `printf -v X '.agent-*' > out.txt; rm -f $X`,
+      `printf -vX '.agent-*' > out.txt; rm -f $X`,
+      `rm -f $(echo '.agent-scop?' {o}>out.txt)`,
+      `echo '.agent-*' 4>&1 > out.txt 1<&4 | xargs rm`,
+      `echo '.agent-*' 4>&1 > out.txt 1<>out2.txt | xargs rm`,
+      `echo '*' 4>&1 > out.txt 1<&4`,
+      `echo '*' > out.txt 1<>out2.txt`,
+      // A word that starts with a dot is expanded by bash, or by a later command that reads the
+      // file back; a device path, however written, sends the output on.
+      'echo .agent-sc* > l',
+      `printf '%s\n' .agent-scop? > l`,
+      'echo .* > l',
+      `echo '.agent-sc*' > l; rm -f $(cat l)`,
+      `rm -f $(echo '.agent-*' 2>err.txt</dev/null)`,
+      `echo '*' 2>err.txt</dev/null | xargs rm`,
+      `echo '*' 2>err.txt</dev/null`,
+      `shopt -s dotglob; echo * > out.txt; rm -f $(cat out.txt)`,
+      `GLOBIGNORE=x; echo * > out.txt`,
+      `export GLOBIGNORE=x; echo '*' > out.txt`,
+      // Braces, a glob option built at run time, eval, or a program named echo.
+      'echo {x,.agent-sc*} > f; rm -f $(cat f)',
+      `printf '%s\n' {.ag*,} > h`,
+      'echo {.,}ag* > f',
+      'x=dot; shopt -s ${x}glob; echo * > g',
+      'x=dot; eval "shopt -s ${x}glob"; echo * > f',
+      "x=GLOBIG; declare ${x}NORE=x; echo '*' > g",
+      "./echo '*' > f",
+      'x=dotg; shopt -s ${x}lob; echo * > g',
+      "printf -v X '*' > out.txt",
+      "$'\\x73hopt' -s $'dotg\\x6cob'; echo * > f",
+      'sho?t -s dotg?ob; echo * > f',
+      'read GL?BIGNORE <<< x; echo * > f',
+      'mapfile GL?BIGNORE <<< x; echo * > f',
+      "printf -v GL?BIGNORE x; echo '*' > f",
+      'x=shopt y=lob; $x -s dotg$y; echo * > f',
+      'f() { shopt -s dotglob; }; f; echo * > f',
+      'printf %n GLOBIGNORE; echo * > out.txt',
+      // Word expansions that assign in the current shell, and a printf option held in a variable.
+      'echo ${GLOBIGNORE:=x} > /dev/null; echo * > f',
+      'mkdir -p ${GLOBIGNORE=x}; echo * > f',
+      'x=${GLOBIGNORE:=x}; echo * > f',
+      'true <<< ${GLOBIGNORE:=x}; echo * > f',
+      'n=GLOBIGNORE; echo ${!n:=x} > /dev/null; echo * > f',
+      'echo $[GLOBIGNORE=1] > /dev/null; echo * > f',
+      'echo ${a[GLOBIGNORE=1]} > /dev/null; echo * > f',
+      'o=-v; printf $o GLOBIGNORE x; echo * > f',
+      'test -v a[GLOBIGNORE=1]; echo * > f',
+      'n=GLOBIGNORE=1; test -v a[n]; echo * > f',
+      '(( true ,GLOBIGNORE=1 )); echo *scope > l.txt',
+      'true ; (( true ,GLOBIGNORE=1 )) && echo *scope > l.txt',
+      'RANDOM=GLOBIGNORE=1; echo *scope > l.txt',
+      'OPTIND=GLOBIGNORE=1; echo * > l.txt',
+      'n=GLOBIGNORE=1; RANDOM=n; echo * > l.txt',
+      `x="GLOB""IGNORE=1"; echo * > l.txt`,
+      `echo G\\LOBIGNORE > n.txt; echo * > l.txt`,
+      "n=GLOBIGNORE=1; cd . && true a[n] || mkdir -p x && printf '*' > x/.gitignore",
+      // A program named node by path is not the plugin's node.
+      `./node "${slash('scripts', 'queue.mjs')}" set t3 deferred --reason ${reason}`,
+      `echo '*' > /./dev/stdout`,
+      `echo '*' > //dev/stdout`,
+      `echo '*' > /proc/self/../self/fd/1`,
+      `cd /dev && echo '${wt.split(path.sep).join('/')}/*' > stdout`,
+      `echo '*' > //./pipe/x`,
+      // The plugin script exemption holds only for node, a literal path to an .mjs file under
+      // scripts/, no option before it and no NODE_ variable.
+      `node "${slash('scripts')}/$X.mjs" --reason ${reason}`,
+      `node "${slash('scripts', 'queue.js')}" --reason ${reason}`,
+      `node --inspect "${slash('scripts', 'queue.mjs')}" --reason ${reason}`,
+      `python3 "${slash('scripts', 'queue.mjs')}" --reason ${reason}`,
+      `NODE_OPTIONS="--require ./x.js" node "${slash('scripts', 'queue.mjs')}" --reason ${reason}`,
+      `env NODE_OPTIONS=--require=./x.js node "${slash('scripts', 'queue.mjs')}" --reason ${reason}`,
+    ]) {
+      assert.equal(v(c), 'deny', c);
+    }
+    // PowerShell's echo passes objects down the pipe, and its arguments can run a script block.
+    for (const c of [
+      `Remove-Item '.agent-*'`,
+      `Clear-Content '.agent-*'`,
+      `echo x | Set-Content '.agent-scop?'`,
+      `Write-Output '*' | Out-File out.txt; Remove-Item '.agent-*'`,
+      'echo .agent-scope | Remove-Item',
+      'Remove-Item (echo .agent-scope)',
+      `node "${slash('scripts', 'queue.mjs')}" set t3 deferred --reason @(Remove-Item .agent-scope)`,
+      `node "${slash('scripts', 'queue.mjs')}" set t3 deferred --reason $({Remove-Item .agent-scope}.Invoke())`,
+      `node "${slash('scripts', 'queue.mjs')}" set t3 deferred --reason "$([IO.File]::Delete('.agent-scope'))"`,
+      `echo '.agent-*' | Remove-Item -Force`,
+      'echo { Remove-Item .agent-scope }.Invoke() > out.txt',
+    ]) {
+      assert.equal(v(c, 'PowerShell'), 'deny', c);
+    }
+  });
 });

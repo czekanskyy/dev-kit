@@ -75,6 +75,11 @@ Fixed from 0.5.
   `gh pr comment`, `gh pr review` and `gh issue comment` bodies; the Codex script runs only as the
   main module; `build` no longer has a doubled step number; the stage prefix of the linked-worktree
   exemption comes from `branches.work`; stop messages point to `/superflow:init`.
+- In a night task worktree the guard no longer reads a wildcard that bash's `printf` or `echo`
+  prints into a file as a name of `.agent-scope` (`printf '*' > <file>` was refused), and a
+  script of the plugin, run by its path, may carry that name as text: a deferral whose reason quoted
+  the refusal was refused in turn, and the session stopped without deferring the task or finishing
+  the run.
 - The guard lets a finished agent worktree go when its root `.claude/state/` holds only the gate's
   result records (`gate/<sha>.json`), so a night run removes its task worktrees again instead of
   leaving each one. `night`, `review`, `build`, `tweak` and `prove` write a PR body or comment with

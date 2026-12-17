@@ -1653,7 +1653,12 @@ function evalClaudeConfig(cmd, ctx, state, out) {
   for (const p of candidates) if (hit(p)) return ask(p);
 }
 
-/** A session tied to a night run never writes .agent-scope: any command naming it, except plain readers, is denied. */
+/**
+ * A session tied to a night run never writes .agent-scope: any command naming it is denied, except
+ * plain readers, a wildcard printed into a file, and text given to a script of the plugin.
+ */
+// Commands that print their arguments and open none of them.
+const TEXT_PRINTERS = new Set(['printf', 'echo']);
 const SCOPE_READERS = new Set(['cat', 'less', 'head', 'tail', 'more', 'bat', 'batcat', 'type', 'grep', 'egrep', 'fgrep', 'rg', 'get-content', 'gc', 'select-string', 'sls', 'ls', 'dir', 'wc', 'stat', 'test', '[']);
 // Known limit: interpreter writes that build the name at run time (heredoc scripts, string concatenation)
 // are not caught. This is a best-effort guard against a cooperative agent, not a sandbox.
@@ -1667,13 +1672,106 @@ function evalAgentScope(cmd, ctx, state, out) {
   }
   if (!cmd.argv.length) return;
   const b = baseName(cmd.argv[0]);
+  // Bash's printf and echo open no file they name: `printf '*' > <file>` writes only <file>, which
+  // the redirect check above reads, so a wildcard they print into a file is not taken as a name of
+  // .agent-scope. The exemption is narrow on purpose. Every word is plain text and wildcards with
+  // no dot, brace, bracket, `$` or backslash, so neither bash nor a later command that reads the
+  // file back can turn it into a dotfile name. No `printf -v` (it fills a variable). No command in
+  // the line may change how bash globs: every command in it is on a short list that sets no shell
+  // option or variable, no word expands with a side effect (see plainPrint), and no assignment
+  // names a glob setting; options set by startup files are beyond what the guard reads. The output
+  // must end in a file, not a pipe or a command substitution. PowerShell's echo can run a script
+  // block, so it keeps the check, as does any other command, quoted or not (PowerShell cmdlets, tar
+  // and rsync expand a quoted wildcard themselves).
+  if (TEXT_PRINTERS.has(cmd.argv[0]) && plainPrint(cmd, state)) return;
   // Option forms that carry a path: of=x, --output=x, PowerShell -LiteralPath:x
   const named = (a) => own(a.replace(/^(?:of=|-{1,2}[\w-]+[:=])/, ''));
   if (b === 'git' && cmd.argv.slice(1).some((a) => /^--output(?:=|$)/.test(a) && named(a))) return deny();
   if (SCOPE_READERS.has(b)) return;
   if (b === 'git' && cmd.argv.slice(1).some((a) => ['status', 'diff', 'log', 'show', 'check-ignore'].includes(a))) return;
   if (cmd.argv.slice(1).some(named)) return deny();
-  if (INTERPRETERS.has(b) && cmd.argv.some((a) => /\.agent-scope/i.test(a))) deny();
+  // No script of the plugin takes the file's path from its arguments: a deferral reason given to
+  // queue.mjs may quote this guard's message, which names it. Any other script or inline code that
+  // names it is refused.
+  if (INTERPRETERS.has(b) && !pluginScript(cmd, ctx, state) && cmd.argv.some((a) => /\.agent-scope/i.test(a))) deny();
+}
+
+/**
+ * `node <plugin root>/scripts/<file>.mjs ...`: node with no options of its own, running a script of
+ * this plugin by its path. Not through `$CLAUDE_PLUGIN_ROOT`: the session's shell can set that
+ * variable to any folder, and the guard cannot read the value the shell will use.
+ */
+function pluginScript(cmd, ctx, state) {
+  // In PowerShell an argument can run code the parser does not split out (`@(...)`, `$(...)`).
+  if (cmd.dialect !== 'bash') return false;
+  if (!ctx.pluginRoot || cmd.argv[0] !== 'node' || cmd.argv.length < 2) return false;
+  if (Object.keys(cmd.envAssignments ?? {}).some((k) => /^NODE_/i.test(k))) return false;
+  const script = cmd.argv[1];
+  if (script.startsWith('-') || script.includes('$') || !/\.mjs$/.test(script)) return false;
+  try {
+    return isInside(toAbsolute(script, state.cwd), toAbsolute('scripts', ctx.pluginRoot), { strict: true });
+  } catch {
+    return false;
+  }
+}
+
+// Plain text and wildcards: nothing that bash or a later reader can turn into a dotfile name.
+const PLAIN_WORD = /^[\w*?% /:=+#-]*$/;
+// The commands a line may hold next to the printer: programs run in a child process and builtins
+// that set no shell option or variable from plain words (`test -v a[...]` can, so `test` is not
+// here, and no `[` may appear in the line). Bash reaches `shopt`, `read`, `printf -v` and the like
+// through spellings the parser leaves as they are (`$'\x73hopt'`, `sho?t`, `$x`), so a name
+// outside this list, however written, turns the exemption off.
+const PLAIN_LINE_COMMANDS = new Set(['cd', 'pwd', 'mkdir', 'printf', 'echo', 'true', 'ls', 'cat', 'git', 'node']);
+
+/** Bash `printf` or `echo` printing plain words into a file, in a line that leaves globs alone. */
+function plainPrint(cmd, state) {
+  // `printf -v` and the `%n` conversion fill a variable instead of printing.
+  const setsVariable = (c) => ['printf', 'echo'].includes(c.argv[0]) && c.argv.slice(1).some((a) => /^-v/.test(a) || /%[-+ #0-9.*]*n/.test(a));
+  if (cmd.argv.slice(1).some((a) => !PLAIN_WORD.test(a)) || setsVariable(cmd)) return false;
+  const plainLine = (state.cmds ?? []).every((c) => {
+    // An integer variable of the shell (RANDOM, OPTIND) reads its value as arithmetic.
+    if (Object.keys(c.envAssignments ?? {}).some((k) => /glob|^(?:S?RANDOM|OPTIND|HISTCMD|BASHPID)$/i.test(k))) return false;
+    if (!c.argv.length) return true;
+    return PLAIN_LINE_COMMANDS.has(c.argv[0]) && !setsVariable(c);
+  });
+  // A word expansion can assign in the current shell (`${GLOBIGNORE:=x}`, `$[...]`, a subscript):
+  // past plain `$NAME` and `${NAME}` the line holds no `$`, backtick, brace, bracket or paren
+  // (`(( x, GLOBIGNORE=1 ))` is arithmetic), and no printf or echo takes a word from a variable
+  // (`printf $o ...` may be `printf -v`). Arithmetic reads a quoted name too (`"GLOB""IGNORE"`),
+  // so with quotes and backslashes taken out the line may not name GLOBIGNORE or dotglob at all.
+  const rest = String(state.text ?? '').replace(/\$(?:\{\w+\}|\w+)/g, '');
+  const companionVar = (state.cmds ?? []).some((c) => ['printf', 'echo'].includes(c.argv[0]) && c.argv.slice(1).some((a) => /[$`]/.test(a)));
+  const namesGlobSetting = /globignore|dotglob/i.test(String(state.text ?? '').replace(/["'\\]/g, ''));
+  return plainLine && !/[$`{}[\]()]/.test(rest) && !namesGlobSetting && !companionVar && printsToFile(cmd, state);
+}
+
+/**
+ * A bash command whose standard output ends in a file: the last redirect of descriptor 1 is `>`,
+ * `>>`, `>|`, `&>` or `&>>` to a path, not one under /dev or /proc and not a process
+ * substitution. Any other redirect of descriptor 1 after it (`>&`, `<&`, `<>`) moves the output
+ * elsewhere. A `{name}>file` redirect opens a new descriptor and leaves the output alone; the
+ * parser reads `{name}` as an argument, so such a command does not count. The path is read against
+ * the shell's folder with `.`, `..` and repeated slashes collapsed; a UNC or device path
+ * (`//./pipe/x`) does not count. A link to /dev/stdout is beyond what the guard reads.
+ */
+function printsToFile(cmd, state) {
+  if (cmd.dialect !== 'bash') return false;
+  if (cmd.argv.some((a) => /^\{[A-Za-z_]\w*\}$/.test(a))) return false;
+  let target = null;
+  for (const r of cmd.redirects ?? []) {
+    const stdout = r.fd === undefined ? !r.op.startsWith('<') : r.fd === 1;
+    if (r.op === '&>' || r.op === '&>>') target = r.target;
+    else if (!stdout) continue;
+    else if (['>', '>>', '>|'].includes(r.op)) target = r.target;
+    else target = null;
+  }
+  if (!target || /^[<>]\(/.test(target)) return false;
+  const t = target.replace(/\\/g, '/');
+  if (t.startsWith('//')) return false;
+  const abs = t.startsWith('/') ? t : `${String(state.cwd).replace(/\\/g, '/')}/${t}`;
+  // On Windows the guard reads `cd /dev` as a folder at the drive root; Git Bash maps it to /dev.
+  return !/^(?:[A-Za-z]:)?\/+(?:dev|proc)(?:\/|$)/i.test(path.posix.normalize(abs));
 }
 
 /** Night session: `night-lock.mjs release` is refused whatever runs it (node with any flags, bun, the file itself); finish releases the marker. */
@@ -2232,7 +2330,7 @@ export function evaluateBash(command, ctxOpts = {}) {
   const ctx = ctxOpts.config && ctxOpts.branchAt ? ctxOpts : makeContext(ctxOpts);
   const cmds = parseCommandLine(command, { dialect: ctxOpts.dialect });
   const out = [];
-  const state = { cwd: ctx.cwd, branch: undefined, cmds };
+  const state = { cwd: ctx.cwd, branch: undefined, cmds, text: command };
   if (/\b(iex|invoke-expression)\b/i.test(command) && /\b(irm|iwr|invoke-restmethod|invoke-webrequest|downloadstring|downloadfile)\b/i.test(command)) {
     out.push({ decision: 'deny', reason: 'Invoke-Expression of downloaded content refused: it runs unreviewed code. Download the file, read it, and ask the user.' });
   }

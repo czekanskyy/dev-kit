@@ -39,6 +39,8 @@ function lex(src, pos, stopAtParen, out, depth, state, ps = false) {
   let cmd = newCmd(i);
   let word = null;
   let awaiting = null;
+  // The file descriptor written before a redirect operator (`2>`), or null.
+  let awaitingFd = null;
   let parenDepth = 0;
   const pending = [];
   let pipeline = state.pipeline++;
@@ -54,7 +56,8 @@ function lex(src, pos, stopAtParen, out, depth, state, ps = false) {
     if (!word) return;
     const w = { value: word.value, raw: src.slice(word.start, i), quoted: word.quoted };
     if (awaiting) {
-      cmd.redirects.push({ op: awaiting, target: w.value });
+      cmd.redirects.push(awaitingFd === null ? { op: awaiting, target: w.value } : { op: awaiting, target: w.value, fd: awaitingFd });
+      awaitingFd = null;
       if (awaiting === '<<<') cmd.herestring = cmd.herestring == null ? w.value : `${cmd.herestring}\n${w.value}`;
       awaiting = null;
     } else {
@@ -336,6 +339,7 @@ function lex(src, pos, stopAtParen, out, depth, state, ps = false) {
         const op = src[i + 2] === '>' ? '&>>' : '&>';
         i += op.length;
         awaiting = op;
+        awaitingFd = null;
         continue;
       }
       endCmd('&');
@@ -388,8 +392,12 @@ function lex(src, pos, stopAtParen, out, depth, state, ps = false) {
     }
     if (c === '<' || c === '>') {
       const fdPrefix = word && !word.quoted && /^\d+$/.test(word.value) && src.slice(word.start, i) === word.value;
+      // A word right before the operator ends first: it may be the target of the redirect before
+      // this one (`2>err.txt</dev/null`), which keeps its own descriptor.
+      const fd = fdPrefix ? Number(word.value) : null;
       if (fdPrefix) word = null;
       else endWord();
+      awaitingFd = fd;
       let op;
       const rest = src.slice(i, i + 3);
       if (rest.startsWith('<<<')) op = '<<<';
@@ -405,7 +413,8 @@ function lex(src, pos, stopAtParen, out, depth, state, ps = false) {
       if (op === '<<' || op === '<<-') {
         const delim = readDelimiter();
         pending.push({ delim, strip: op === '<<-', cmd });
-        cmd.redirects.push({ op, target: delim });
+        cmd.redirects.push(awaitingFd === null ? { op, target: delim } : { op, target: delim, fd: awaitingFd });
+        awaitingFd = null;
         continue;
       }
       awaiting = op;
