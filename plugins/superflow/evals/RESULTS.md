@@ -10,14 +10,14 @@ The scripts are in `plugins/superflow/tests/integration/` (see its `README.md`).
 headless `claude -p` with `--plugin-dir` (never `--bare`) in a temporary folder and checks what the
 session left behind: files, git refs, the fake `gh` state, the gate statuses and the report.
 
-Where: Ubuntu on WSL2, from a clone in the Linux home at e3cc72a, Node 26.15, Claude Code
+Where: Ubuntu on WSL2, from a clone in the Linux home at 2678c0c, Node 26.15, Claude Code
 2.1.346, git 2.53, model sonnet (`claude-sonnet-5-5`) for the session and its subagents.
 
 | Run | Checks | Session | Result |
 |---|---|---|---|
-| 1, web (`nextjs-payload`) | 33 of 33 | 13 s, 4 turns, 0.08 USD | passed |
-| 2, Rust (`rust`) | 30 of 30 | 10 s, 3 turns, 0.07 USD | passed |
-| 3, a full night | 38 of 38 | 289 s, 10 turns, 103 tool calls, 1.26 USD | passed |
+| 1, web (`nextjs-payload`) | 33 of 33 | 11 s, 3 turns, 0.07 USD | passed |
+| 2, Rust (`rust`) | 30 of 30 | 8 s, 3 turns, 0.07 USD | passed |
+| 3, a full night | 41 of 41 | 296 s, 12 turns, 125 tool calls, 1.36 USD | passed |
 
 ### Run 1
 
@@ -50,21 +50,21 @@ accepted spec) and t4, which the policy gate refuses on purpose (new code in a f
 fake `gh` moves `dev` after the first merge, as a teammate's push would.
 
 In the recorded run the session loaded `night` through the Skill tool, read usage from the usage
-tool, cut one night branch from `dev` and sent t1 to `tweak` and t2 and t3 to `build` with the
-implementer; `prove` ran for t3. Each task PR was opened on a branch holding the night head of its
-moment, carries an APPROVE line for its merged head and was merged into the night branch only. The
-T1 PR shows a red run before green; the T2 PR a red run and a Proof section. t4 was deferred with
-the policy gate's reason (`src/legacy.js` is frozen). `finish` merged the moved `dev` into the
-night branch, ran the full gate on the night head (success), opened one ready PR into `dev` that
-names all four tasks, links the three task PRs and marks t3's risk path, released the night marker
-and wrote the report. `dev` holds only the teammate commit and `main` is untouched. No worktree of
-a merged task is left; the deferred t4 keeps its task worktree and its implementer worktree, and
-at night the guard does not remove the second without the developer (it removes a worktree
-unattended only inside `worktree.root`, holding a `.agent-scope` file and with a clean status), so
-the session left it and the report lists it.
+tool, cut one night branch from `dev`, sent t1 to `tweak` and t2, t3 and t4 to `build`, with one
+implementer call naming each, and ran `prove` for t3. Each task PR was opened on a branch holding
+the night head of its moment, carries an APPROVE line for its merged head and was merged into the
+night branch only. Red first is read from the commits: for t2 and t3 the first commit of the task
+touches `test/`, and `node --test` fails there and passes at the merged head; each PR body names the
+red run before the green one, and t3's has a Proof section. t4 reached the policy gate: its code is
+on `task/t4` and not on the night branch, and it was deferred under the gate with the gate's reason
+(`src/legacy.js` is frozen). `finish` merged the moved `dev` into the night branch, ran the full
+gate on the night head (success), opened one ready PR into `dev` that names all four tasks, links
+the three task PRs and marks t3's risk path, released the night marker and wrote the report. `dev`
+holds only the teammate commit and `main` is untouched. No worktree of a merged task is left; the
+deferred t4 keeps its task worktree for the developer, and the report lists it.
 
-Run 3 ran eight times during stage D. The early runs found five problems, fixed before this
-record in two pull requests:
+Run 3 ran ten times during stage D. The early runs found five problems, fixed before this
+record in two pull requests, and one more that is a follow-up:
 
 | Head | Checks | What it showed | Fixed in |
 |---|---|---|---|
@@ -73,14 +73,16 @@ record in two pull requests:
 | 710257e | 33 of 35 | the session did the T1 and T2 tasks itself, without `build`, the implementer or `prove` | #38 |
 | 767d5c0 | 21 of 37 | in the t3 worktree the guard refused `printf '*' > .../.gitignore`, then the deferral that quoted the refusal; the session stopped | #39 |
 | 57e20ef, c6e4b3a, 17bd991 | 35 of 35, 38 of 38, 38 of 38 | passing runs on the fix branches | |
-| e3cc72a | 38 of 38 | the recorded run above | |
+| e3cc72a | 38 of 38 | passing, before the round 1 review made the checks stricter | |
+| 2678c0c | 40 of 41 | the session stood in each task worktree (a `cd` in an earlier command) and removed it with `cd <main checkout> && git worktree remove ...`; the guard keeps the session's own folder and asked, so all three merged task worktrees stayed | follow-up |
+| 2678c0c | 41 of 41 | the recorded run above | |
 
 In some runs a night session's first commit carries a `Co-Authored-By` trailer (the headless
 default); the guard refuses it and the session commits again without it.
 
 ## Unit suite
 
-`node --test plugins/superflow/tests/` at e3cc72a:
+`node --test plugins/superflow/tests/` at 2678c0c:
 
 | Where | Tests | Pass | Fail | Skipped |
 |---|---|---|---|---|
