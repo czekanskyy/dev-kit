@@ -31,7 +31,8 @@ You make one small, cosmetic change and commit it. Nothing else.
   No tool or AI attribution (no `Co-Authored-By` trailer: the guard refuses the commit), no em-dash,
   no `--no-verify`.
 - Never push, merge, rebase, switch branches or touch a protected or integration branch.
-- Keep helper scripts and scratch files in your own temp or scratch directory, never a shared `/tmp`.
+- Keep helper scripts and scratch files in your own temp or scratch directory (a fresh directory you
+  create inside the system temp folder), never loose in a shared `/tmp`.
   Never run a script you did not write yourself. Never move a worktree.
 
 ## Report format

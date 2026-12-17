@@ -87,9 +87,9 @@ Fixed from 0.5.
   it, and `night` writes commands with literal paths and SHAs: at night the guard refuses a body
   file it cannot read yet and a merge whose branch it cannot resolve, which deferred every task of
   the night integration run. A link on that `.claude/state/` or on a folder above a gate record
-  still asks. `night` loads the routed skill, and every skill that one sends it to, with the Skill
-  tool: in one integration run it did a T1 and a T2 task itself, without `build`, the implementer or
-  `prove`.
+  still asks. `night` loads the routed skill, and every skill that one or `night` sends it to, with
+  the Skill tool: in one integration run it did a T1 and a T2 task itself, without `build`, the
+  implementer or `prove`.
 - `README.md`, `WORKFLOW.md` (from idea to release, with a diagram of every skill) and `guide`
   describe the whole set, and a docs test checks their names, keys, defaults and commands against
   the code.

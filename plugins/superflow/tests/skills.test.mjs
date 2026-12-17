@@ -662,6 +662,10 @@ describe('build and prove (criterion 25)', () => {
     assert.match(read('prove'), /write that body with the Write tool to an absolute path in the system temp folder \(what `node -p "require\('os'\)\.tmpdir\(\)"` prints, forward slashes; on Windows not a typed `\/tmp\/\.\.\.`\), then run `gh pr edit <n> --body-file <file>`/);
     const implementer = fs.readFileSync(path.join(PLUGIN, 'agents', 'implementer.md'), 'utf8').replace(/\s+/g, ' ');
     assert.match(implementer, /a file for `git commit -F` is written with the Write tool first, at an absolute path in a folder of your own inside the system temp folder \(`node -p "require\('os'\)\.tmpdir\(\)"` prints it\), with forward slashes \(on Windows never a typed `\/tmp\/\.\.\.`, which the Write tool and the shell read as two different folders\), never by `printf` or `echo` in the same command/);
+    // Both agents keep scratch files in a folder of their own inside the system temp folder, which is /tmp on Linux.
+    for (const agent of [implementer, fs.readFileSync(path.join(PLUGIN, 'agents', 'quick-fixer.md'), 'utf8').replace(/\s+/g, ' ')]) {
+      assert.match(agent, /a fresh directory you create inside the system temp folder\), never loose in a shared `\/tmp`/);
+    }
   });
 
   test('prove comments its table on the final night PR, whose body the guard would refuse to edit, and build never merges a failed row', () => {
