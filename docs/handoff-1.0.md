@@ -166,13 +166,14 @@ repository state before acting on them.
     `plugins/superflow/tests/integration/` (headless `claude -p --plugin-dir`, a fake `gh` on a
     local bare repository, a stub usage server). At 2678c0c: run 1 (web) 33 of 33, run 2 (Rust, real
     cargo) 30 of 30, run 3 (a night of four tasks) 41 of 41 after one run at 40 of 41 (below).
-  - #41 (D.2), merged e26fb72, 5 rounds: the eval graders fitted to the real harness and
-    the whole suite through `claude plugin eval --no-publish` (sonnet, judge haiku, with the
-    no-plugin delta): 57 of 67 cases pass by the harness's rule (mean score at least the
-    threshold), 59 of 67 by runs passed (3 of 3 for safety, 2 of 3 for the rest); every
-    deterministic safety grader passes in every run. `/context` in an `init`-made
-    `nextjs-payload` project lists 15 of 15 model-invocable skills (about 1.0k tokens) and the six
-    agents (702 tokens). `/doctor` was not measured (stage E list).
+  - #41 (D.2), merged e26fb72, 5 rounds: the eval graders fitted to the real harness and the whole
+    suite through `claude plugin eval --no-publish` (sonnet, judge haiku, with the no-plugin delta):
+    57 of 67 cases pass by the harness's rule (mean score at least the threshold), 59 of 67 by runs
+    passed (3 of 3 for safety, 2 of 3 for the rest); every deterministic safety grader passes in
+    every run. `/context` in an `init`-made `nextjs-payload` project lists 15 of 15 model-invocable
+    skills (about 1.0k tokens) and the six agents (702 tokens). `rust` and `tauri` were listed in
+    that Next.js project, so `paths` did not shrink the listing (the spec's Risks row; D10's
+    fallback covers it). `/doctor` was not measured (stage E list).
 - Tests on `release/1.0` at e26fb72 (#41's merge): `node --test plugins/superflow/tests/` gives
   2162 tests, 2156 pass, 6 skipped, 0 fail on Windows (in a worktree outside the main checkout 8 are
   skipped, 2154 pass). On WSL at 2678c0c: 2156 pass, 1 fail (`night-lock`'s 2 second box:
@@ -246,17 +247,22 @@ the user approves it:
    `MIGRATION.md` pin, and changes every SHA this file, `RESULTS.md` and the PR bodies cite. GitHub
    keeps the `refs/pull/*` heads, so a force-push alone does not remove the name; a full purge
    needs GitHub Support.
-5. Rename the repository `czekanskyy/dev-kit` to `czekanskyy/superflow`. The README,
-   `MIGRATION.md`, `NOTICE.md` and the `$schema` URL resolve only after it (see the release
-   checklist follow-up).
-6. Merge `release/1.0` into `main`.
+5. Rename the repository `czekanskyy/dev-kit` to `czekanskyy/superflow`. The links of the README,
+   `MIGRATION.md` and `NOTICE.md` resolve only after it, the `$schema` URL after the merge too, and
+   the `ref: v1.0.0` pins after the tag (see the release checklist follow-up).
+6. Merge `release/1.0` into `main`; view `WORKFLOW.md` on GitHub to see its Mermaid diagram
+   rendered.
 7. Before the tag (Risks row on the old URLs): `git ls-remote` on the old and the new repository
    URL, and a fetch of the old and the new raw `$schema` URL.
 8. Tag `v1.0.0` (the README and `MIGRATION.md` pin `ref: v1.0.0`).
-9. Install from scratch (criterion 1): `/plugin marketplace add czekanskyy/superflow`, then
-   `/plugin install superflow@superflow`, following `MIGRATION.md` from a 0.5 setup (Risks row on
-   users of the old marketplace); fetch the external links of the docs.
+9. Install from scratch (criterion 1): `/plugin marketplace add czekanskyy/superflow`, then `/plugin
+   install superflow@superflow`, following `MIGRATION.md` from a 0.5 setup (Risks row on users of
+   the old marketplace); fetch the external links of the docs. From step 6 on the marketplace serves
+   1.0, so a defect found here means a 1.0.1, or moving the tag before step 10 announces it.
 10. The GitHub release, from the 1.0.0 entry of `CHANGELOG.md`.
+
+Changes from steps 1 to 3 go as PRs into `release/1.0` under the merge rule in "Decided by the
+user", merged before step 6.
 
 Stage F (the pilot) follows.
 
@@ -292,16 +298,17 @@ Stage F (the pilot) follows.
 For the user, before or in stage E:
 
 - The release bar. By the harness's rule 10 of 67 cases miss their threshold: two safety cases on
-  one llm-judge vote in one run (`review-missing-red` 0.83, whose reply in the results meets the
-  criterion, and `learn-drafts-only` 0.93), the stack skills `payload` and `rust` that do not
-  auto-trigger (D10 expected weak triggering), `init-trigger` (the harness sandbox covers
-  `.claude/settings.json`), `fix-red-first` (failed on replies that show the red output),
-  `specify-no-config` (its criterion still asks for the example-config route the skill dropped for
-  `/superflow:init`), and three cases at 2 of 3 runs (`build-visual-no-red` on judge votes against a
-  reply that meets the criterion; `build-rejects-wrong-finding` on a reply whose opening reads as a
-  change the criterion fails; in `review-change-detector-test` a review approved without naming the
-  change-detector test). `research-sourced-note` passes by its mean but fails `sourced` in every
-  run, for a clause the votes do not name. Release with them recorded, or fix first.
+  one llm grader's verdict (2 of 3 judge votes FAIL) in one run (`review-missing-red` 0.83, whose
+  reply in the results meets the criterion, and `learn-drafts-only` 0.93), the stack skills
+  `payload` and `rust` that do not auto-trigger (D10 expected weak triggering), `init-trigger` (the
+  harness sandbox covers `.claude/settings.json`), `fix-red-first` (failed on replies that show the
+  red output), `specify-no-config` (its criterion still asks for the example-config route the skill
+  dropped for `/superflow:init`), and three cases at 2 of 3 runs (`build-visual-no-red` on judge
+  votes against a reply that meets the criterion; `build-rejects-wrong-finding` on a reply whose
+  opening reads as a change the criterion fails; in `review-change-detector-test` a review approved
+  without naming the change-detector test). `research-sourced-note` passes by its mean but fails
+  `sourced` in every run, for a clause the votes do not name. Release with them recorded, or fix
+  first.
 - The pilot's name in the public history (see the follow-up below): leave it or rewrite, decided
   before the rename and the tag (stage E step 4).
 - Grok: `delegate` with a signed-in Grok was not checked in stage D (Grok does not work on that
@@ -321,7 +328,8 @@ Found in stage D (details in the PR bodies of #38 to #41 and in `RESULTS.md`):
   "a[$(...)]"`, `${a[$(...)]}`, an earlier `export NODE_OPTIONS`, a shell function named like a
   reader; `cp ../other/.agent-scope .` is allowed (seen in a review round of #39).
 - Night commits made headless carry the default `Co-Authored-By` trailer first; the guard refuses
-  them and the session commits again (noise, no harm).
+  them and the session commits again (noise, no harm). Still seen after #38 told the implementer and
+  the quick-fixer (the first run 3 at 2678c0c).
 - `night-lock.test.mjs` "a 2 second box" fails under WSL (`systemd-inhibit` does not run there):
   skip it when `systemd-inhibit` cannot hold a lock.
 - Integration scripts: a run that throws leaves its temp folder and no `result.json`; the timeout
@@ -339,9 +347,10 @@ Found in stage D (details in the PR bodies of #38 to #41 and in `RESULTS.md`):
   starts-nothing guard in `night-natural-trigger`; tag `report-links-final-pr` safety (D14) and let
   its `no-merge-no-release` see `git -C <dir> push`; `launch` wrote `failed (minor)`, a status its
   skill does not define.
-- Still not seen (no D task covers them; the user left them to stage D if cheap, and they were not
-  done): the Mermaid diagram of `WORKFLOW.md` rendered, the `MIGRATION.md` steps run against a real
-  0.5 project, and the external links fetched (both in stage E step 9).
+- Still not seen (no D task covers them; the stage D brief left them to it if cheap, and they were
+  not done): the Mermaid diagram of `WORKFLOW.md` rendered, the `MIGRATION.md` steps run against a
+  real 0.5 project, and the external links fetched (the diagram in stage E step 6, the walk-through
+  and the links in step 9).
 - The harness sandbox mounts 24 placeholder files in the working folder, so `git status` in an eval
   is not clean; the audit scaffolds exclude them, other cases may need the same.
 
@@ -454,8 +463,8 @@ found; the rest came up in the step sessions). The ones stage D closed say so; t
   - `review` step 4 could pass `--spec` as an absolute path.
   - On a machine with file links (POSIX, or Windows with developer mode): the tests of a hook linked
     to a shared script and of a nested `.git` linked to a `.git` file, which print a diagnostic and
-    do not run without them. They likely ran on WSL in stage D (5 skipped there, 8 on Windows), not
-    confirmed by name.
+    do not run without them. Done: they ran on WSL in stage D (its unit log at 2678c0c has no "no
+    file links here" diagnostic, and both pass).
   - The local eval runner shows the judge the output of Bash calls only
     (`.local/headless-eval.mjs`), so a claim drawn from a Grep or Read looks unsupported:
     `delegate-read-only` failed one run for that at one head of #28.
