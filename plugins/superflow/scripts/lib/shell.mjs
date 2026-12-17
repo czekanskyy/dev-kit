@@ -39,6 +39,8 @@ function lex(src, pos, stopAtParen, out, depth, state, ps = false) {
   let cmd = newCmd(i);
   let word = null;
   let awaiting = null;
+  // The file descriptor written before a redirect operator (`2>`), or null.
+  let awaitingFd = null;
   let parenDepth = 0;
   const pending = [];
   let pipeline = state.pipeline++;
@@ -54,7 +56,8 @@ function lex(src, pos, stopAtParen, out, depth, state, ps = false) {
     if (!word) return;
     const w = { value: word.value, raw: src.slice(word.start, i), quoted: word.quoted };
     if (awaiting) {
-      cmd.redirects.push({ op: awaiting, target: w.value });
+      cmd.redirects.push(awaitingFd === null ? { op: awaiting, target: w.value } : { op: awaiting, target: w.value, fd: awaitingFd });
+      awaitingFd = null;
       if (awaiting === '<<<') cmd.herestring = cmd.herestring == null ? w.value : `${cmd.herestring}\n${w.value}`;
       awaiting = null;
     } else {
@@ -388,6 +391,7 @@ function lex(src, pos, stopAtParen, out, depth, state, ps = false) {
     }
     if (c === '<' || c === '>') {
       const fdPrefix = word && !word.quoted && /^\d+$/.test(word.value) && src.slice(word.start, i) === word.value;
+      awaitingFd = fdPrefix ? Number(word.value) : null;
       if (fdPrefix) word = null;
       else endWord();
       let op;

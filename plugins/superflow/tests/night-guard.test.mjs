@@ -849,7 +849,7 @@ describe('.agent-scope is protected for night sessions (review finding)', () => 
 
   // Integration run 3 of stage D: in a task worktree, `printf '*' > <evidence>/.gitignore` was refused, and so
   // was the deferral that followed, since its --reason quoted this refusal.
-  test('printf and echo open nothing they name, and a script of the plugin may carry the name as text; the rest is still refused', () => {
+  test('printf and echo printing into a file open nothing they name, and a script of the plugin may carry the name as text; the rest is still refused', () => {
     const { root, wt, config } = scopeSetup();
     const plugin = path.join(root, 'plugin');
     const v = (command, tool = 'Bash') => {
@@ -881,10 +881,38 @@ describe('.agent-scope is protected for night sessions (review finding)', () => 
       `node "${slash('scripts', '..', 'evil.mjs')}" --reason ${reason}`,
       `node "\${CLAUDE_PLUGIN_ROOT}/scripts/queue.mjs" set t3 deferred --reason ${reason}`,
       `python3 -c "open('.agent-scope','w')"`,
+      // What printf and echo print into a pipe or a command substitution may become a file name.
+      'rm -f $(echo .agent-scope)',
+      'rm -f `echo .agent-scope`',
+      'x=$(echo .agent-scope); rm -f "$x"',
+      'echo .agent-scope | while read f; do rm "$f"; done',
+      'echo .agent-scope | tar -cf x.tar --remove-files -T -',
+      `printf '%s\n' .agent-scope | xargs rm`,
+      'echo .agent-scope > /dev/stdout | xargs rm',
+      'echo .agent-scope 3>&1 > out.txt >&3 | xargs rm',
+      'echo .agent-scope > >(xargs rm)',
+      // The plugin script exemption holds only for node, a literal path to an .mjs file under
+      // scripts/, no option before it and no NODE_ variable.
+      `node "${slash('scripts')}/$X.mjs" --reason ${reason}`,
+      `node "${slash('scripts', 'queue.js')}" --reason ${reason}`,
+      `node --inspect "${slash('scripts', 'queue.mjs')}" --reason ${reason}`,
+      `python3 "${slash('scripts', 'queue.mjs')}" --reason ${reason}`,
+      `NODE_OPTIONS="--require ./x.js" node "${slash('scripts', 'queue.mjs')}" --reason ${reason}`,
+      `env NODE_OPTIONS=--require=./x.js node "${slash('scripts', 'queue.mjs')}" --reason ${reason}`,
     ]) {
       assert.equal(v(c), 'deny', c);
     }
-    for (const c of [`Remove-Item '.agent-*'`, `Clear-Content '.agent-*'`, `echo x | Set-Content '.agent-scop?'`, `Write-Output '*' | Out-File out.txt; Remove-Item '.agent-*'`]) {
+    // PowerShell's echo passes objects down the pipe, and its arguments can run a script block.
+    for (const c of [
+      `Remove-Item '.agent-*'`,
+      `Clear-Content '.agent-*'`,
+      `echo x | Set-Content '.agent-scop?'`,
+      `Write-Output '*' | Out-File out.txt; Remove-Item '.agent-*'`,
+      'echo .agent-scope | Remove-Item',
+      'Remove-Item (echo .agent-scope)',
+      `echo '.agent-*' | Remove-Item -Force`,
+      'echo { Remove-Item .agent-scope }.Invoke() > out.txt',
+    ]) {
       assert.equal(v(c, 'PowerShell'), 'deny', c);
     }
   });

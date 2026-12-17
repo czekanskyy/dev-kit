@@ -1669,19 +1669,21 @@ function evalAgentScope(cmd, ctx, state, out) {
   }
   if (!cmd.argv.length) return;
   const b = baseName(cmd.argv[0]);
-  // printf and echo only print their arguments (PowerShell's echo is Write-Output, which does the
-  // same): `printf '*' > <file>` writes <file>, which the redirect check above reads, and opens no
-  // file it names. Other commands keep the check, quoted or not: PowerShell cmdlets, tar and rsync
-  // expand a quoted wildcard themselves.
-  if (TEXT_PRINTERS.has(b)) return;
+  // Bash's printf and echo open no file they name. With their output sent to a file, what they print
+  // reaches no other command either: `printf '*' > <file>` only writes <file>, which the redirect
+  // check above reads. Printed into a pipe or a command substitution, it may become a file name, and
+  // PowerShell's echo can run a script block, so every other case keeps the check, as does any other
+  // command, quoted or not (PowerShell cmdlets, tar and rsync expand a quoted wildcard themselves).
+  if (TEXT_PRINTERS.has(b) && printsToFile(cmd)) return;
   // Option forms that carry a path: of=x, --output=x, PowerShell -LiteralPath:x
   const named = (a) => own(a.replace(/^(?:of=|-{1,2}[\w-]+[:=])/, ''));
   if (b === 'git' && cmd.argv.slice(1).some((a) => /^--output(?:=|$)/.test(a) && named(a))) return deny();
   if (SCOPE_READERS.has(b)) return;
   if (b === 'git' && cmd.argv.slice(1).some((a) => ['status', 'diff', 'log', 'show', 'check-ignore'].includes(a))) return;
   if (cmd.argv.slice(1).some(named)) return deny();
-  // The plugin's own scripts never write the file: a deferral reason given to queue.mjs may quote
-  // this guard's message, which names it. Any other script or inline code that names it is refused.
+  // No script of the plugin takes the file's path from its arguments: a deferral reason given to
+  // queue.mjs may quote this guard's message, which names it. Any other script or inline code that
+  // names it is refused.
   if (INTERPRETERS.has(b) && !pluginScript(cmd, ctx, state) && cmd.argv.some((a) => /\.agent-scope/i.test(a))) deny();
 }
 
@@ -1692,6 +1694,7 @@ function evalAgentScope(cmd, ctx, state, out) {
  */
 function pluginScript(cmd, ctx, state) {
   if (!ctx.pluginRoot || baseName(cmd.argv[0]) !== 'node' || cmd.argv.length < 2) return false;
+  if (Object.keys(cmd.envAssignments ?? {}).some((k) => /^NODE_/i.test(k))) return false;
   const script = cmd.argv[1];
   if (script.startsWith('-') || script.includes('$') || !/\.mjs$/.test(script)) return false;
   try {
@@ -1699,6 +1702,24 @@ function pluginScript(cmd, ctx, state) {
   } catch {
     return false;
   }
+}
+
+/**
+ * A bash command whose standard output ends in a file: the last redirect of descriptor 1 (`>`,
+ * `>>`, `>|`, `&>`, `&>>`) names a path, not one under /dev or /proc and not a process substitution,
+ * and no `>&` on descriptor 1 comes after it.
+ */
+function printsToFile(cmd) {
+  if (cmd.dialect !== 'bash') return false;
+  let target = null;
+  for (const r of cmd.redirects ?? []) {
+    const stdout = r.fd === undefined || r.fd === 1;
+    if (['>', '>>', '>|'].includes(r.op) && stdout) target = r.target;
+    else if (r.op === '&>' || r.op === '&>>') target = r.target;
+    else if (r.op === '>&' && stdout) target = null;
+  }
+  if (!target || /^[<>]\(/.test(target)) return false;
+  return !/^\/(?:dev|proc)(?:\/|$)/.test(normalizePath(target));
 }
 
 /** Night session: `night-lock.mjs release` is refused whatever runs it (node with any flags, bun, the file itself); finish releases the marker. */
