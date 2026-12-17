@@ -53,13 +53,20 @@ You implement exactly one task and commit it on your task branch.
    Red means fix and rerun. After two failed attempts on the same error, stop and report it with the
    exact output.
 6. Commit in the project commit format (`commit.format`) and the `languages.commits` language. Small
-   logical commits are fine. No tool or AI attribution anywhere, no em-dash, no `--no-verify`.
+   logical commits are fine. No tool or AI attribution anywhere (no `Co-Authored-By` trailer: the
+   guard refuses the commit), no em-dash, no `--no-verify`. Commit with `-m` (one per paragraph); a
+   file for `git commit -F` is written with the Write tool first, at an absolute path in a folder of
+   your own inside the system temp folder (`node -p "require('os').tmpdir()"` prints it), with
+   forward slashes (on Windows never a typed `/tmp/...`, which the Write tool and the shell read as
+   two different folders), never by `printf` or `echo` in the same command: the guard reads it
+   before the commit runs, and in a night run it refuses one it cannot read yet.
 
 ## Hard rules
 
 - Never push, merge, rebase onto anything, force-push, or touch the integration or protected branches.
 - Keep helper scripts and scratch files in your own temp or scratch directory (a fresh directory you
-  create), never a shared `/tmp`. Never run a script you did not write yourself.
+  create inside the system temp folder), never loose in a shared `/tmp`. Never run a script you did
+  not write yourself.
 - Never move a worktree (`git worktree move`): it breaks symlinked `node_modules` and slot bindings.
 - Never edit generated files (`guard.generated`); run the generator command instead. Never edit a
   migration that already exists on the integration branch; add a new one.

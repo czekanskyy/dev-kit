@@ -621,7 +621,9 @@ function evalGit(cmd, ctx, state, out) {
  *   current checkout, and not an ancestor of either;
  * - it holds a `.agent-scope` file (made by the project's setup);
  * - `git status --porcelain --ignored` shows nothing but `.agent-scope`, ignored build output
- *   (a directory named in guard.removableDirs) and root-level `.env*` files the setup recreates.
+ *   (a directory named in guard.removableDirs), root-level `.env*` files the setup recreates and
+ *   the gate's result records, `.claude/state/gate/<sha>.json` (read on disk: nothing else may
+ *   sit under the root `.claude/state/`).
  *   Any other ignored file (local databases, uploads, media) makes it ask.
  */
 export function worktreeRemovable(target, ctx, cwd) {
@@ -663,10 +665,40 @@ export function worktreeRemovable(target, ctx, cwd) {
       if (file === '.agent-scope') continue;
       // The root-level .env exception is for files only: an ignored directory named .env.x is not derived.
       if (!isDir && !file.includes('/') && /^\.env($|\.)/.test(file)) continue;
+      // A task worktree that ran the gate holds its result records; any other state file asks.
+      if (file === '.claude/state' || file.startsWith('.claude/state/')) {
+        if (onlyGateRecords(abs, file)) continue;
+        return false;
+      }
       if (file.split('/').some((s) => removable.has(s.toLowerCase()))) continue;
       return false;
     }
     return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * True when `rel` (an ignored entry under the root `.claude/state/` of `worktree`) holds nothing but
+ * the gate's result records, `.claude/state/gate/<sha>.json` (gate.mjs), which the next gate run
+ * writes again. A link (on the entry or on a folder above it), another file or another folder makes
+ * it false.
+ */
+function onlyGateRecords(worktree, rel) {
+  const stateRoot = path.join(worktree, '.claude', 'state');
+  const walk = (p) => {
+    const st = fs.lstatSync(p);
+    const r = path.relative(stateRoot, p).split(path.sep).join('/');
+    if (st.isDirectory()) return (r === '' || r === 'gate') && fs.readdirSync(p).every((n) => walk(path.join(p, n)));
+    return st.isFile() && /^gate\/(?:[0-9a-f]{40}|[0-9a-f]{64})\.json$/.test(r);
+  };
+  try {
+    const parts = rel.split('/');
+    for (let i = 1; i < parts.length; i++) {
+      if (!fs.lstatSync(path.join(worktree, ...parts.slice(0, i))).isDirectory()) return false;
+    }
+    return walk(path.join(worktree, ...parts));
   } catch {
     return false;
   }

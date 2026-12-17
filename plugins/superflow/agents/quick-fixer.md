@@ -28,7 +28,8 @@ You make one small, cosmetic change and commit it. Nothing else.
 - Run every command the brief names. If one fails and the cause is your edit, fix it once; a second
   failure means stop and report.
 - Commit with exactly the message from the brief: `git add <files>` then `git commit -m "<message>"`.
-  No tool or AI attribution, no em-dash, no `--no-verify`.
+  No tool or AI attribution (no `Co-Authored-By` trailer: the guard refuses the commit), no em-dash,
+  no `--no-verify`.
 - Never push, merge, rebase, switch branches or touch a protected or integration branch.
 - Keep helper scripts and scratch files in your own temp or scratch directory, never a shared `/tmp`.
   Never run a script you did not write yourself. Never move a worktree.
