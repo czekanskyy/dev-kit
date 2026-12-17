@@ -621,7 +621,8 @@ function evalGit(cmd, ctx, state, out) {
  *   current checkout, and not an ancestor of either;
  * - it holds a `.agent-scope` file (made by the project's setup);
  * - `git status --porcelain --ignored` shows nothing but `.agent-scope`, ignored build output
- *   (a directory named in guard.removableDirs) and root-level `.env*` files the setup recreates.
+ *   (a directory named in guard.removableDirs), root-level `.env*` files the setup recreates and
+ *   the root `.claude/state/` folder the gate writes its result records to.
  *   Any other ignored file (local databases, uploads, media) makes it ask.
  */
 export function worktreeRemovable(target, ctx, cwd) {
@@ -663,6 +664,8 @@ export function worktreeRemovable(target, ctx, cwd) {
       if (file === '.agent-scope') continue;
       // The root-level .env exception is for files only: an ignored directory named .env.x is not derived.
       if (!isDir && !file.includes('/') && /^\.env($|\.)/.test(file)) continue;
+      // The gate's result records (gate.mjs), rewritten by the next gate run: a task worktree that ran the gate holds them.
+      if ((isDir && file === '.claude/state') || file.startsWith('.claude/state/')) continue;
       if (file.split('/').some((s) => removable.has(s.toLowerCase()))) continue;
       return false;
     }

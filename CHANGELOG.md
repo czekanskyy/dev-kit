@@ -75,6 +75,12 @@ Fixed from 0.5.
   `gh pr comment`, `gh pr review` and `gh issue comment` bodies; the Codex script runs only as the
   main module; `build` no longer has a doubled step number; the stage prefix of the linked-worktree
   exemption comes from `branches.work`; stop messages point to `/superflow:init`.
+- The guard lets a finished agent worktree go when its root `.claude/state/` holds the gate's
+  result records, so a night run removes its task worktrees again instead of leaving each one.
+  `night`, `review`, `build`, `tweak` and `prove` write a PR body or comment with the Write
+  tool before the `gh` command that reads it, and `night` writes commands with literal paths and
+  SHAs: at night the guard refuses a body file it cannot read yet and a merge whose branch it
+  cannot resolve, which deferred every task of the night integration run.
 - `README.md`, `WORKFLOW.md` (from idea to release, with a diagram of every skill) and `guide`
   describe the whole set, and a docs test checks their names, keys, defaults and commands against
   the code.

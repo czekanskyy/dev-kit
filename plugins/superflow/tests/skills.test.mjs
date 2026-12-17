@@ -639,7 +639,21 @@ describe('build and prove (criterion 25)', () => {
     assert.match(prove, /In the checkout chosen, run step 0 again and use its config, spec and brief \(no config there: keep this one's\)/);
     assert.match(prove, /Requests to a local server only \(a host in `guard\.localHosts`\) that runs from this checkout, as for the browser below/);
     assert.match(prove, /Beyond `worktree\.setup` in a worktree this skill adds \(step 1\), never install a tool, a browser or a package to get evidence/);
-    assert.match(prove, /`git worktree remove --force <path>` only when `git -C <path> status --porcelain --ignored` lists nothing but `\.agent-scope`, `guard\.removableDirs` folders and root `\.env\*` files \(the guard's own rule\); else leave it and name it in the report/);
+    assert.match(prove, /`git worktree remove --force <path>` only when `git -C <path> status --porcelain --ignored` lists nothing but `\.agent-scope`, `guard\.removableDirs` folders, root `\.env\*` files and the root `\.claude\/state\/` folder \(the guard's own rule\); else leave it and name it in the report/);
+  });
+
+  test('night writes literal commands and every PR body or comment goes through the Write tool first', () => {
+    // The guard checks a command before it runs: at night it refuses a merge whose branch it cannot
+    // resolve and a body file it cannot read yet, so either deferred every task of the night run.
+    const read = (s) => fs.readFileSync(path.join(SKILLS, s, 'SKILL.md'), 'utf8').replace(/\s+/g, ' ');
+    const night = read('night');
+    assert.match(night, /Write every command with literal values: paths, branch names, PR numbers and SHAs as text, never shell variables or command substitutions \(`\$W`, `\$\(git rev-parse HEAD\)`\)/);
+    assert.match(night, /A message or body file \(`--body-file`, `git commit -F`\) is written with the Write tool before the command that reads it, never by `printf` or `echo` in the same command/);
+    assert.match(night, /`git -C "<worktree>" merge --ff-only <its last commit>` \(the literal path and SHA\)/);
+    assert.match(read('review'), /For a PR, write one comment to a temp file outside the repo with the Write tool, then post it with `gh pr comment <n> --body-file <temp file>` as a command of its own/);
+    assert.match(read('build'), /Write the body to a temp file outside the repo with the Write tool before `gh pr create --body-file <file>`/);
+    assert.match(read('tweak'), /with the body written to that temp file with the Write tool first/);
+    assert.match(read('prove'), /write that body to a temp file outside the repo with the Write tool, then run `gh pr edit <n> --body-file <file>`/);
   });
 
   test('prove comments its table on the final night PR, whose body the guard would refuse to edit, and build never merges a failed row', () => {
@@ -866,7 +880,7 @@ describe('night skills on one night branch (criteria 18, 19, 23)', () => {
     assert.match(report, /Leftovers: `git worktree list`\. The run's leftovers are the linked worktrees whose `\.agent-scope` holds a `run:` line/);
     assert.match(report, /give its worktree, its local branch, its remote branch and the commits each tip holds beyond the night branch: `git log --oneline <remote>\/<night>\.\.<branch>` and `<remote>\/<night>\.\.<remote>\/<branch>` after `git fetch <remote> \+<night>:refs\/remotes\/<remote>\/<night> \+<branch>:refs\/remotes\/<remote>\/<branch>` \(the `<night>` part alone when `git ls-remote --exit-code <remote> refs\/heads\/<branch>` exits 2: no remote tip\), where any other failure stops the clean-up and a range git cannot read counts as holding commits/);
     assert.match(report, /Advise queueing it again under a new id/);
-    assert.match(report, /keep first each tip that holds commits, the local one as `<new name>` and the remote one, when it differs, as `<new name>-remote` \(`git branch`, then `git push <remote> <name>:<name>` for each\); a tip that cannot be read or kept stops the clean-up\. Only then delete the worktree \(what `git -C <worktree> status --porcelain --ignored` lists past `\.agent-scope`, root `\.env\*` and `guard\.removableDirs` goes to the user first; never `--force`\), then the local and the remote branch/);
+    assert.match(report, /keep first each tip that holds commits, the local one as `<new name>` and the remote one, when it differs, as `<new name>-remote` \(`git branch`, then `git push <remote> <name>:<name>` for each\); a tip that cannot be read or kept stops the clean-up\. Only then delete the worktree \(what `git -C <worktree> status --porcelain --ignored` lists past `\.agent-scope`, root `\.env\*`, `\.claude\/state\/` and `guard\.removableDirs` goes to the user first; never `--force`\), then the local and the remote branch/);
     // The delete leases the tip kept above, so a push made after the backup is never deleted.
     assert.match(report, /`git push --force-with-lease=<branch>:<remote tip read above> <remote> --delete <branch>` also closes its PR; none without a remote tip; a refused lease means a new push: fetch it, keep it as `<new name>-remote`, delete with a lease on it\)/);
     // The check comes before the set, so the reason can name the branch that holds the only copy.

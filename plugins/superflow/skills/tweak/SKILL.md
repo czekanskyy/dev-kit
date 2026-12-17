@@ -53,7 +53,8 @@ stop and notify (`notify.mjs --priority high --title "<project>: quick fix block
 
 ## 5. Pull request
 
-`gh pr create --base <integration> --head <branch> --title "<title>" --body-file <tmp file>`
+`gh pr create --base <integration> --head <branch> --title "<title>" --body-file <tmp file>`, with the
+body written to that temp file with the Write tool first (the guard reads it before the command runs).
 
 - Title: `pullRequest.titleFormat` with the same summary, in the `languages.pullRequests` language.
 - Body: one `## <heading>` per entry of `pullRequest.sections`, in that order and language. Fill

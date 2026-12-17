@@ -338,8 +338,8 @@ Hooks run on every tool call in the project. Summary:
   `git worktree list`, is not the main worktree, the current checkout or an ancestor of either, holds
   a `.agent-scope` file (made by the project's `worktree.setup`) and has a clean
   `git status --porcelain --ignored`. Ignored entries are accepted only inside a
-  `guard.removableDirs` folder, as `.agent-scope`, or as a root-level `.env*` file (derived, recreated
-  by setup). Any other ignored file (local databases, uploads, media) makes the guard ask;
+  `guard.removableDirs` folder, as `.agent-scope`, as a root-level `.env*` file (derived, recreated
+  by setup) or in the root `.claude/state/` folder (the gate's result records). Any other ignored file (local databases, uploads, media) makes the guard ask;
 - `git push <remote> --delete <task-branch>` for non-protected branches.
 
 A stop check runs `stopCheck.commands` when an agent tries to finish with uncommitted code changes

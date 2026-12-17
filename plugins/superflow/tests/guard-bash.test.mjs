@@ -1386,6 +1386,15 @@ describe('git worktree', () => {
     assert.equal(run('git worktree remove .claude/worktrees/s1', ign('.env/')), 'ask');
     assert.equal(run('git worktree remove .claude/worktrees/s1', ign('.env.local')), 'allow');
   });
+  test('the gate records in the root .claude/state/ are fine, a state folder elsewhere asks', () => {
+    // A task worktree that ran the gate holds .claude/state/gate/<sha>.json, ignored by init's lines.
+    assert.equal(run('git worktree remove .claude/worktrees/s1', ign('.agent-scope', '.claude/state/')), 'allow');
+    assert.equal(run('git worktree remove .claude/worktrees/s1', ign('.claude/state/gate/0a1b.json')), 'allow');
+    for (const f of ['.claude/', '.claude/stateful/', 'sub/.claude/state/', '.claude/states.db']) {
+      assert.equal(run('git worktree remove .claude/worktrees/s1', ign(f)), 'ask', f);
+    }
+    assert.equal(run('git worktree remove .claude/worktrees/s1', gitStatus('?? .claude/state/\n')), 'ask');
+  });
   test('an ignored directory named .env.x inside a removable dir is fine', () => {
     assert.equal(run('git worktree remove .claude/worktrees/s1', ign('node_modules/.env.cache/')), 'allow');
   });

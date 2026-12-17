@@ -117,11 +117,13 @@ Take the findings in this order:
 
 ## 6. Post
 
-For a PR, post one comment with `gh pr comment <n> --body-file <temp file>` in the
-`languages.pullRequests` language: verdict, numbered findings (`file:line`, severity, problem,
-suggested fix), rejected findings with their evidence, and "single-family review" when applicable.
-No tool or model attribution, no em-dash, no praise. For a branch without a PR, post nothing; the
-clean-up below still applies.
+For a PR, write one comment to a temp file outside the repo with the Write tool, then post it with
+`gh pr comment <n> --body-file <temp file>` as a command of its own: the guard reads the file before
+the command runs to check it for attribution, and refuses one it cannot read yet (written by
+`printf` or `echo` in the same command). The comment is in the `languages.pullRequests` language:
+verdict, numbered findings (`file:line`, severity, problem, suggested fix), rejected findings with
+their evidence, and "single-family review" when applicable. No tool or model attribution, no
+em-dash, no praise. For a branch without a PR, post nothing; the clean-up below still applies.
 
 Before posting, read `headRefOid` and `baseRefName` again: when either differs from step 1, the PR
 moved or was retargeted during the review, so post nothing, collect again and review it anew. End

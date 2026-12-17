@@ -53,7 +53,8 @@ You implement exactly one task and commit it on your task branch.
    Red means fix and rerun. After two failed attempts on the same error, stop and report it with the
    exact output.
 6. Commit in the project commit format (`commit.format`) and the `languages.commits` language. Small
-   logical commits are fine. No tool or AI attribution anywhere, no em-dash, no `--no-verify`.
+   logical commits are fine. No tool or AI attribution anywhere (no `Co-Authored-By` trailer: the guard
+   refuses the commit), no em-dash, no `--no-verify`.
 
 ## Hard rules
 

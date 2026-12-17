@@ -22,6 +22,12 @@ Session id for every call below: `${CLAUDE_SESSION_ID}`. Plugin root: `${CLAUDE_
 `<nb>` below is `node "${CLAUDE_PLUGIN_ROOT}/scripts/night-branch.mjs"`; `<q>` is
 `node "${CLAUDE_PLUGIN_ROOT}/scripts/queue.mjs"`.
 
+Write every command with literal values: paths, branch names, PR numbers and SHAs as text, never
+shell variables or command substitutions (`$W`, `$(git rev-parse HEAD)`). The guard checks a command
+before it runs, and at night it refuses a git or gh command whose branch or file it cannot resolve,
+which defers the task. A message or body file (`--body-file`, `git commit -F`) is written with the
+Write tool before the command that reads it, never by `printf` or `echo` in the same command.
+
 ## 0. Load the config first
 
 Run `node "${CLAUDE_PLUGIN_ROOT}/scripts/config.mjs"`.
@@ -155,13 +161,13 @@ into the night branch ("depends on <id>"), and turned a stale `running` task int
      test first) on its own commits, `git log --oneline <remote>/<night>..<its last commit>`, before
      anything comes over: a send-back at that point skips the reset below, so it can rewrite its
      commits. Then bring them onto the task branch with
-     `git -C "<worktree>" merge --ff-only <its last commit>`; anything but a fast-forward: defer
-     (category blocked). A later round sent to the same implementer (SendMessage: a red gate, review
-     findings) starts with `git reset --hard <branch>` only, since the task branch may have moved
-     (the docs step, a merge of the night branch); its `.agent-scope` stays, and the guard refuses a
-     second write. A new implementer (the escalation model) does the whole start. Its commits come
-     over the same way. Keep its worktree until the task ends: step 7 removes it, and so does a
-     deferral when its last commit is on the task branch (step 6.5).
+     `git -C "<worktree>" merge --ff-only <its last commit>` (the literal path and SHA); anything
+     but a fast-forward: defer (category blocked). A later round sent to the same implementer
+     (SendMessage: a red gate, review findings) starts with `git reset --hard <branch>` only, since
+     the task branch may have moved (the docs step, a merge of the night branch); its `.agent-scope`
+     stays, and the guard refuses a second write. A new implementer (the escalation model) does the
+     whole start. Its commits come over the same way. Keep its worktree until the task ends: step 7
+     removes it, and so does a deferral when its last commit is on the task branch (step 6.5).
    - Push the task branch with its destination spelled out, `git push -u <remote> <branch>:<branch>`
      (a push without one may be refused while a night is live). The PR base is `<night>`:
      `gh pr create --base <night>`. Never a PR into the target, the integration branch or a
