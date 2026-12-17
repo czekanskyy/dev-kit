@@ -119,12 +119,12 @@ Take the findings in this order:
 
 For a PR, write one comment with the Write tool to a file in the system temp folder
 (`node -p "require('os').tmpdir()"` prints it), by its absolute path with forward slashes and named
-for the PR and its head (never `/tmp/...`: on Windows the Write tool and the shell read it as two
-different folders), then post it with `gh pr comment <n> --body-file <that path>` as a command of
-its own: the guard reads the file before the command runs to check it for attribution, and asks
-about one it cannot read yet (written by `printf` or `echo` in the same command), which at night
-is a refusal. The comment is in the `languages.pullRequests` language: verdict, numbered findings
-(`file:line`, severity, problem, suggested fix), rejected findings with their evidence, and
+for the PR and its head (on Windows never a typed `/tmp/...`: the Write tool and the shell read it
+as two different folders), then post it with `gh pr comment <n> --body-file <that path>` as a
+command of its own: the guard reads the file before the command runs to check it for attribution,
+and asks about one it cannot read yet (written by `printf` or `echo` in the same command), which at
+night is a refusal. The comment is in the `languages.pullRequests` language: verdict, numbered
+findings (`file:line`, severity, problem, suggested fix), rejected findings with their evidence, and
 "single-family review" when applicable. No tool or model attribution, no em-dash, no praise. For a
 branch without a PR, post nothing; the clean-up below still applies.
 

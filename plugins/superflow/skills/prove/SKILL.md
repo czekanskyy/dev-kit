@@ -128,12 +128,12 @@ table to `proof.md` in the evidence folder, in the `languages.pullRequests` lang
 - run by `build`: hand the table back; `build` puts it into the PR body;
 - a PR: read `body` and `headRefOid` again now (another head: post nothing, prove it again), replace
   only the Proof section (a `## Proof` heading in `languages.pullRequests`) or add it at the end,
-  and write that body with the Write tool to an absolute path in the system temp folder
-  (`node -p "require('os').tmpdir()"`, forward slashes, never `/tmp/...`), then run
-  `gh pr edit <n> --body-file <file>`. No tool attribution, no em dash. The final night PR instead
-  gets the table as one comment headed `## Proof` (`gh pr comment <n> --body-file <file>`): `finish`
-  writes and rewrites its body, and that body names the review families, which the guard refuses in
-  an edited body. Any other refused edit falls back to the same comment;
+  and write that body with the Write tool to an absolute path in the system temp folder (what
+  `node -p "require('os').tmpdir()"` prints, forward slashes; on Windows not a typed `/tmp/...`),
+  then run `gh pr edit <n> --body-file <file>`. No tool attribution, no em dash. The final night PR
+  instead gets the table as one comment headed `## Proof` (`gh pr comment <n> --body-file <file>`):
+  `finish` writes and rewrites its body, and that body names the review families, which the guard
+  refuses in an edited body. Any other refused edit falls back to the same comment;
 - anything else: print it.
 
 ## 6. Clean up and report

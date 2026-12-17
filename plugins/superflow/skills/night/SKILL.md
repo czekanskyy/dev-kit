@@ -28,9 +28,10 @@ before it runs, and at night it refuses a git or gh command whose branch or file
 which defers the task. A message or body file (`--body-file`, `git commit -F`) is written with the
 Write tool before the command that reads it, never by `printf` or `echo` in the same command. Give
 it one absolute path in the system temp folder (`node -p "require('os').tmpdir()"` prints it),
-written with forward slashes (`C:/Users/...`, as a backslash path loses its backslashes in the shell)
-and the same in both tools, named for the task and its head (`<task id>-<short head>-<what>.md`):
-never `/tmp/...`, which on Windows the Write tool and the shell read as two different folders.
+written with forward slashes (`C:/Users/...`, as a backslash path loses its backslashes in the
+shell) and the same in both tools, named for the task and its head
+(`<task id>-<short head>-<what>.md`). Use the path that command prints: on Windows never a typed
+`/tmp/...`, which the Write tool and the shell read as two different folders.
 
 ## 0. Load the config first
 
@@ -149,10 +150,11 @@ into the night branch ("depends on <id>"), and turned a stale `running` task int
    `blocked`) with the message.
 3. Route: a brief that starts with `Bug:` follows `/superflow:fix`; any other T0 task follows
    `/superflow:tweak`; T1 to T3 follow `/superflow:build` with the spec path and task id, or the
-   brief. Load the routed skill with the Skill tool and follow its steps; never do its work without
-   it: `build` hands the code to the implementer and runs `prove` for T2 and T3, and the PR, the
-   review and the merge below rely on what they leave. The queue's `decisions` lines are settled; do not reopen them. Pass the plugin root and
-   the run's effort level to every subagent.
+   brief. Load the routed skill with the Skill tool, and every skill it or this skill sends you to
+   (`build` from `fix`, `prove`, `review`), and follow their steps; never do their work without
+   them: `build` hands the code to the implementer and runs `prove` for T2 and T3, and the PR, the
+   review and the merge below rely on what they leave. The queue's `decisions` lines are settled; do
+   not reopen them. Pass the plugin root and the run's effort level to every subagent.
 4. Night overrides (they win over those skills):
    - Use the prepared branch and worktree; skip the skill's own branch step. A subagent without a
      worktree of its own (the quick-fixer, an explorer) gets the task worktree's path and works only
