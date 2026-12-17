@@ -1674,16 +1674,15 @@ function evalAgentScope(cmd, ctx, state, out) {
   const b = baseName(cmd.argv[0]);
   // Bash's printf and echo open no file they name: `printf '*' > <file>` writes only <file>, which
   // the redirect check above reads, so a wildcard they print into a file is not taken as a name of
-  // .agent-scope. A word with a part that starts with a dot (`.agent-sc*`, `.*`) or holds the name
-  // stays refused: bash expands it, or a later command that reads the file back does. So does every
-  // word in a command line that turns on dotglob (`shopt -s dotglob`, `GLOBIGNORE`), with which
-  // `*` matches a dotfile too (dotglob set by startup files is beyond what the guard reads), and a
-  // wildcard printed into a pipe, a command substitution or a variable (`printf -v`). PowerShell's
-  // echo can run a script block, so it keeps the check, as does any other command, quoted or not
-  // (PowerShell cmdlets, tar and rsync expand a quoted wildcard themselves).
-  const dotted = (a) => /agent-scope/i.test(a) || /^-v/.test(a) || /(?:^|[\\/])\./.test(a);
-  const dotglob = (state.cmds ?? []).some((c) => /dotglob|GLOBIGNORE/i.test(JSON.stringify([c.argv, c.envAssignments ?? {}])));
-  if (TEXT_PRINTERS.has(b) && !dotglob && printsToFile(cmd, state) && !cmd.argv.slice(1).some(dotted)) return;
+  // .agent-scope. The exemption is narrow on purpose. Every word is plain text and wildcards with
+  // no dot, brace, bracket, `$` or backslash, so neither bash nor a later command that reads the
+  // file back can turn it into a dotfile name. No `printf -v` (it fills a variable). No command in
+  // the line may change how bash globs (`shopt`, `eval`, `declare` and the like, a nested
+  // shell, or any word naming dotglob or GLOBIGNORE); options set by startup files are beyond what
+  // the guard reads. The output must end in a file, not a pipe or a command substitution.
+  // PowerShell's echo can run a script block, so it keeps the check, as does any other command,
+  // quoted or not (PowerShell cmdlets, tar and rsync expand a quoted wildcard themselves).
+  if (TEXT_PRINTERS.has(cmd.argv[0]) && plainPrint(cmd, state)) return;
   // Option forms that carry a path: of=x, --output=x, PowerShell -LiteralPath:x
   const named = (a) => own(a.replace(/^(?:of=|-{1,2}[\w-]+[:=])/, ''));
   if (b === 'git' && cmd.argv.slice(1).some((a) => /^--output(?:=|$)/.test(a) && named(a))) return deny();
@@ -1713,6 +1712,18 @@ function pluginScript(cmd, ctx, state) {
   } catch {
     return false;
   }
+}
+
+// Plain text and wildcards: nothing that bash or a later reader can turn into a dotfile name.
+const PLAIN_WORD = /^[\w*?% /:=+#-]*$/;
+// Commands that can change how bash globs, or run text as commands.
+const GLOB_CHANGERS = new Set(['shopt', 'eval', 'declare', 'typeset', 'export', 'local', 'readonly', 'set', 'source', '.', 'alias', 'enable', 'sh', 'bash', 'zsh', 'dash', 'ksh', 'env', 'exec', 'command', 'builtin']);
+
+/** `printf` or `echo` in bash printing plain words into a file, in a line that leaves globs alone. */
+function plainPrint(cmd, state) {
+  if (cmd.argv.slice(1).some((a) => !PLAIN_WORD.test(a) || /^-v/.test(a))) return false;
+  const lineChangesGlobbing = (state.cmds ?? []).some((c) => GLOB_CHANGERS.has(baseName(c.argv[0] ?? '')) || /glob|GLOBIGNORE/i.test(JSON.stringify([c.argv, c.envAssignments ?? {}])));
+  return !lineChangesGlobbing && printsToFile(cmd, state);
 }
 
 /**

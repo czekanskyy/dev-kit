@@ -863,6 +863,7 @@ describe('.agent-scope is protected for night sessions (review finding)', () => 
       'printf "*" > out.txt',
       'echo * > out.txt',
       'printf "%s\n" "*.log" >> out.txt',
+      "M=/x/main; mkdir -p $M/reports/proof/t3 && printf '*' > $M/reports/proof/.gitignore",
       `node "${slash('scripts', 'queue.mjs')}" set t3 deferred --category guard --reason ${reason}`,
     ]) {
       assert.equal(v(c), 'allow', c);
@@ -914,6 +915,16 @@ describe('.agent-scope is protected for night sessions (review finding)', () => 
       `shopt -s dotglob; echo * > out.txt; rm -f $(cat out.txt)`,
       `GLOBIGNORE=x; echo * > out.txt`,
       `export GLOBIGNORE=x; echo '*' > out.txt`,
+      // Braces, a glob option built at run time, eval, or a program named echo.
+      'echo {x,.agent-sc*} > f; rm -f $(cat f)',
+      `printf '%s\n' {.ag*,} > h`,
+      'echo {.,}ag* > f',
+      'x=dot; shopt -s ${x}glob; echo * > g',
+      'x=dot; eval "shopt -s ${x}glob"; echo * > f',
+      "x=GLOBIG; declare ${x}NORE=x; echo '*' > g",
+      "./echo '*' > f",
+      'x=dotg; shopt -s ${x}lob; echo * > g',
+      "printf -v X '*' > out.txt",
       `echo '*' > /./dev/stdout`,
       `echo '*' > //dev/stdout`,
       `echo '*' > /proc/self/../self/fd/1`,
