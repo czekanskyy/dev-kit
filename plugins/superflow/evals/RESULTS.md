@@ -367,7 +367,31 @@ plugin at e3cc72a (the skills, agents and hooks of this release), headless
 
 `/doctor` was not measured: headless `-p` prints nothing for it, and the interactive session stops
 at the folder trust dialog, which a person has to answer. The `claude doctor` command shows no skill
-listing. It is on the stage E list.
+listing. Stage E ran it by hand:
+
+### Stage E: `/doctor` and `/status` by hand
+
+On 2026-12-18 the user ran an interactive session on Windows, by their decision instead of WSL (they
+will use Superflow on Windows), with
+`claude --plugin-dir .\plugins\superflow --setting-sources local --strict-mcp-config --model sonnet`
+and Claude Code 2.1.347, in this repository at 1ff4347. That is the plugin's own repository, not a
+project `init` made with `nextjs-payload`, as criterion 31 words it; stage D measured such a project
+with `/context` (above). `/context` was not run again.
+
+- `/doctor` called the setup healthy: the install is fine, every settings file parses, nothing is
+  held against Superflow. It printed no skill listing and no listing budget, so it does not show
+  criterion 31 by itself. It is not a read-only command: it ran as a model turn (four Bash calls),
+  asked a question and, on the user's yes, wrote a setting to `~/.claude/settings.json`.
+- Criterion 31, read from that session's transcript: the skill listing given to the model has 15
+  `superflow:` lines, the same 15 as stage D's `/context`, each with its whole description (compared
+  with the skill files, none cut), 180 to 216 characters a line. The 12 skills it leaves out are the
+  ones with `disable-model-invocation`.
+- The `/status` matcher check of the spec's risk on 2.1.288: `/status` lists hook matchers that
+  never match since 2.1.327 (the changelog table in `docs/research/superflow-1.0.md`). The output the
+  user pasted shows no such warning. That is no warning shown, not proof that every matcher
+  matches; the other catch of that risk, `hooks.test.mjs`, passes in the unit suite.
+- The plugin's Stop hook ran there (`stop-check.mjs`, 81 ms, no error). The transcript has no record
+  of a PreToolUse guard run, either way.
 
 ## `claude plugin validate --strict`
 
@@ -384,5 +408,6 @@ in the stage, 2.1.347.
 - A Mermaid diagram rendered by GitHub or an editor.
 - A walk-through of `MIGRATION.md` on a real 0.5 project.
 - `delegate` with a signed-in Grok CLI: not checked, Grok does not work on this machine.
-- `/doctor` in the `init`-made project (criterion 31): see the context cost section.
+- `/doctor` in the `init`-made project (criterion 31): run by hand in stage E, in this repository;
+  see the context cost section.
 - Whether `tool_used` counts the tool calls of a forked skill (`audit`, `research`).
