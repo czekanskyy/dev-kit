@@ -17,7 +17,8 @@ fails.
 - Give a project on your machine that stays on 0.5 for now its own install, pinned to the 0.5 tag:
   without a ref the marketplace follows the default branch, which holds only Superflow from 1.0.0
   on. If your user settings name the marketplace (`extraKnownMarketplaces["dev-kit"]`), first add
-  `"ref": "v0.5.0"` to the source of that entry. Then run in the folder of that project:
+  `"ref": "v0.5.0"` to the source of that entry. Then run in the folder of that project (both
+  commands write its `.claude/settings.json`):
 
   ```text
   claude plugin marketplace add czekanskyy/dev-kit#v0.5.0 --scope project
@@ -68,9 +69,13 @@ settings are your administrator's):
    The first command is needed: `claude plugin install` does not add the marketplace the settings
    file names, and fails with `Plugin "superflow" not found in marketplace "superflow"`.
 
-If you installed 0.5 for yourself (your user settings enable it), use `--scope user` in place of
-`--scope project` in steps 3 and 4. That moves every project on your machine at once, except one
-that has its own install as above.
+If you installed 0.5 for yourself (your user settings enable it), choose one:
+
+- Every project moves: do steps 1 and 2 in your user settings, and use `--scope user` in place of
+  `--scope project` in steps 3 and 4.
+- One project stays on 0.5: leave your user settings out of steps 1 and 2. In step 3 run only
+  `claude plugin uninstall dev-kit@dev-kit --scope user`. Do steps 1, 2 and 4 for each project that
+  moves, in its own settings file and folder.
 
 `/superflow:init` is for a project without a config. A dev-kit project already has one, so make
 these changes by hand.

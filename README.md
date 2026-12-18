@@ -65,7 +65,8 @@ settings and the steps to take by hand. Changes per release are in [CHANGELOG.md
 
    Updating the plugin is then a normal pull request in your project that moves the `ref`. Once it is
    merged, each teammate repeats the first command of step 3 with the new ref and runs
-   `claude plugin update superflow@superflow --scope project`.
+   `claude plugin update superflow@superflow --scope project`. If your user settings name the
+   marketplace too, move the `ref` there first.
 
 3. **Each teammate installs it once,** in the project folder, with the ref of step 2:
 
@@ -75,7 +76,7 @@ settings and the steps to take by hand. Changes per release are in [CHANGELOG.md
    ```
 
    If you added the marketplace as in "Install" above, your user settings name it without a ref, and
-   the first command fails. Add `"ref": "v1.0.0"` to the source of that entry in
+   the first command fails. Set the `ref` of step 2 in the source of that entry in
    `~/.claude/settings.json` and run it again.
 
 4. Optional: set `NTFY_TOPIC` (and `NTFY_TOKEN`) in your environment and `notify.ntfy.server` in the

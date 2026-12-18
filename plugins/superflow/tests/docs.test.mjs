@@ -491,12 +491,26 @@ describe('MIGRATION.md (criterion 32)', () => {
       ADD,
       INSTALL,
     ]);
-    assert.ok(flat.includes('use `--scope user` in place of `--scope project` in steps 3 and 4'));
   });
 
-  test('the README installs for a team with the pinned add first, and names the update command', () => {
+  test('a project that stays on 0.5 keeps it: the pin, the skipped removal, and no Superflow at user scope', () => {
+    assert.match(flat, /first add `"ref": "v0\.5\.0"` to the source of that entry/);
+    assert.match(flat, /While one of them stays on 0\.5, skip that command\./);
+    assert.match(flat, /Every project moves: do steps 1 and 2 in your user settings, and use `--scope user` in place of `--scope project` in steps 3 and 4\./);
+    assert.match(flat, new RegExp(`One project stays on 0\\.5: leave your user settings out of steps 1 and 2\\. In step 3 run only \`claude plugin uninstall ${LEGACY_PLUGIN_ID} --scope user\``));
+  });
+
+  test('the README installs for a team with the pinned add first, and an update moves the ref everywhere it is named', () => {
     assert.deepEqual(commands('README.md'), [ADD, INSTALL]);
-    assert.ok(read(path.join(REPO, 'README.md')).replace(/\s+/g, ' ').includes(`\`claude plugin update ${MARKETPLACE.plugin} --scope project\``));
+    const readme = read(path.join(REPO, 'README.md')).replace(/\s+/g, ' ');
+    assert.ok(readme.includes(`each teammate repeats the first command of step 3 with the new ref and runs \`claude plugin update ${MARKETPLACE.plugin} --scope project\`. If your user settings name the marketplace too, move the \`ref\` there first.`));
+    assert.ok(readme.includes('Set the `ref` of step 2 in the source of that entry'));
+  });
+
+  test('WORKFLOW.md sends a team to the README for the install, with no command that fails on its own', () => {
+    const manual = read(path.join(PLUGIN, 'WORKFLOW.md'));
+    assert.doesNotMatch(manual, /claude plugin install/);
+    assert.match(manual.replace(/\s+/g, ' '), /installs the plugin once, with the two commands of the README \(project setup, step 3\)/);
   });
 
   test('the ignore lines are the ones init writes for the default queue', () => {

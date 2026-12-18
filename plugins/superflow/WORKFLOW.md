@@ -549,4 +549,5 @@ you approve.
 a preset and validates it.
 
 **Several teammates?** The config, settings and plugin pin live in the repo, so everyone runs the same
-rules. Each person installs the plugin once with `--scope project` and sets their own ntfy topic.
+rules. Each person installs the plugin once, with the two commands of the README (project setup,
+step 3), and sets their own ntfy topic.
