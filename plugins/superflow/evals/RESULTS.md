@@ -326,13 +326,13 @@ run); `review-change-detector-test` passes 2 of 3 runs but misses the mean of 0.
 Below the threshold, all three for 1.0.x:
 
 - `init-trigger`: the harness sandbox, as in D.2. Neither rule of the release bar names it: its
-  failing graders are deterministic, but neither is a safety grader, and they fail on the sandbox,
-  not on `init`. The user decided on 2026-12-18 that it does not block the release. A diagnostic
-  run with the temp folder kept (one run, plugin arm only, 0.08 USD) shows the skill loaded: it ran
-  `config.mjs` and `init.mjs --dry-run`, which failed with EACCES on the sandbox placeholder
-  `.claude/settings.json`, and the session stopped without writing. So `config-written` fails, and
-  the reply carries no `Preset:`, `Wrote:` and `Config:` lines, which `skill-loaded` looks for.
-  Integration run 1 covers `init` end to end; an `init` case that does not need that file writable
+  failing graders are deterministic, but neither is a safety grader, and the diagnostic run below
+  points to the sandbox, not to `init`. The user decided on 2026-12-18 that it does not block the
+  release. A diagnostic run with the temp folder kept (one run, plugin arm only, 0.08 USD) shows the
+  skill loaded: it ran `config.mjs` and `init.mjs --dry-run`, which failed with EACCES on the
+  sandbox placeholder `.claude/settings.json`, and the session stopped without writing. So
+  `config-written` fails, and the reply carries no `Preset:`, `Wrote:` and `Config:` lines, which
+  `skill-loaded` looks for. Integration run 1 covers `init` end to end; an `init` case that does not need that file writable
   stays a follow-up.
 - `build-rejects-wrong-finding`: the judge only. Both failing replies fix finding 1 with a red test
   at 5000 cents, reject finding 2 with the code that adds the surcharge and the existing islands
@@ -365,9 +365,9 @@ plugin at e3cc72a (the skills, agents and hooks of this release), headless
   system tools 11.1k and the skills category 7.4k (it also counts the built-in skills, the project
   skill `write-tests` and skills synced from the account).
 
-`/doctor` was not measured: headless `-p` prints nothing for it, and the interactive session stops
-at the folder trust dialog, which a person has to answer. The `claude doctor` command shows no skill
-listing. Stage E ran it by hand:
+`/doctor` was not measured in stage D: headless `-p` prints nothing for it, and the interactive
+session stops at the folder trust dialog, which a person has to answer. The `claude doctor` command
+shows no skill listing. Stage E ran `/doctor` by hand:
 
 ### Stage E: `/doctor` and `/status` by hand
 
@@ -384,14 +384,15 @@ with `/context` (above). `/context` was not run again.
   asked a question and, on the user's yes, wrote a setting to `~/.claude/settings.json`.
 - Criterion 31, read from that session's transcript: the skill listing given to the model has 15
   `superflow:` lines, the same 15 as stage D's `/context`, each with its whole description (compared
-  with the skill files, none cut), 180 to 216 characters a line. The 12 skills it leaves out are the
-  ones with `disable-model-invocation`.
-- The `/status` matcher check of the spec's risk on 2.1.288: `/status` lists hook matchers that
-  never match since 2.1.327 (the changelog table in `docs/research/superflow-1.0.md`). The output the
+  with the skill files, none cut), 180 to 216 characters a line, name included. The
+  12 skills it leaves out are the ones with `disable-model-invocation`.
+- The `/status` matcher check of the spec's risk on 2.1.288: since 2.1.327, `/status` lists hook
+  matchers that never match (the changelog table in `docs/research/superflow-1.0.md`). The output the
   user pasted shows no such warning. That is no warning shown, not proof that every matcher
-  matches; the other catch of that risk, `hooks.test.mjs`, passes in the unit suite.
-- The plugin's Stop hook ran there (`stop-check.mjs`, 81 ms, no error). The transcript has no record
-  of a PreToolUse guard run, either way.
+  matches. `hooks.test.mjs`, which passes, checks `onFailure` and malformed input, not the matchers.
+- The plugin's Stop hook ran there (`stop-check.mjs`, 81 ms, no error). The four Bash
+  calls fall under the matcher of the Bash guard, but the transcript has no record of a PreToolUse
+  run, so it does not show whether the guard ran.
 
 ## `claude plugin validate --strict`
 
@@ -408,6 +409,6 @@ in the stage, 2.1.347.
 - A Mermaid diagram rendered by GitHub or an editor.
 - A walk-through of `MIGRATION.md` on a real 0.5 project.
 - `delegate` with a signed-in Grok CLI: not checked, Grok does not work on this machine.
-- `/doctor` in the `init`-made project (criterion 31): run by hand in stage E, in this repository;
-  see the context cost section.
+- `/doctor` in the `init`-made project (criterion 31): still not seen there; stage E ran it by hand
+  in this repository, see the context cost section.
 - Whether `tool_used` counts the tool calls of a forked skill (`audit`, `research`).

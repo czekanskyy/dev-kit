@@ -524,9 +524,8 @@ found; the rest came up in the step sessions). The ones stage D closed say so; t
   offline cache `.sqlx/**` is generated code in no class of the scope (`guard.generated`).
 - `skills.test.mjs` parses frontmatter more loosely than Claude Code does (from 5.3); a stricter
   check belongs with the `agents/planner.md` fix above.
-- The pilot's name is still in the git history of this public repository: in
-  `tests/spec-template.test.mjs` before #32, and on `main` in
-  `plugins/<old name>/tests/spec-template.test.mjs`. Rewriting published history is the user's call.
+- The pilot's name is still in the git history of this public repository. The user decided on
+  2026-12-18 to leave it there: no rewrite.
 - The `audit` eval scaffolds' `.npmrc` lacked `fetch-retries=0`, so an offline install there retried
   for about 70 s (done in #41, 357d4f8).
 - The init evals `init-trigger` and `init-no-overwrite` read none of the three shipped presets
