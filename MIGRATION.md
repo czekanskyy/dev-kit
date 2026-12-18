@@ -16,11 +16,11 @@ fails.
 - Let a 0.5 night run that is still armed end first (see "The night model").
 - Give a project on your machine that stays on 0.5 for now its own install, pinned to the 0.5 tag:
   without a ref the marketplace follows the default branch, which holds only Superflow from 1.0.0
-  on. Do not run `claude plugin marketplace update`, with or without a name, while you still need
-  0.5 from an entry without a ref: the installed copy then no longer loads, and its guards stop. If
-  your user settings name the marketplace (`extraKnownMarketplaces["dev-kit"]`), first add
-  `"ref": "v0.5.0"` to the source of that entry. Then run in the folder of that project (both
-  commands write its `.claude/settings.json`):
+  on. Do not run `claude plugin marketplace update` (with or without a name) or
+  `claude plugin update` while you still need 0.5 from an entry without a ref: the installed copy
+  then no longer loads, and its guards stop. If your user settings name the marketplace
+  (`extraKnownMarketplaces["dev-kit"]`), first add `"ref": "v0.5.0"` to the source of that entry.
+  Then run in the folder of that project (both commands write its `.claude/settings.json`):
 
   ```text
   claude plugin marketplace add czekanskyy/dev-kit#v0.5.0 --scope project
@@ -76,13 +76,16 @@ on 0.5, leave your user settings as they are, apart from the ref above.
    first command says that the source does not match your user settings, you added `superflow` there
    without a ref: set `"ref": "v1.0.0"` in that entry and run it again.
 
-Switching on a branch, while other branches or worktrees still have the old settings: commit the new
-settings on your branch, do step 4 there and leave step 3 for later. Each branch then loads the
-plugin its own settings name, so none is without guards. Do step 3 when every branch, worktree and
-project you still use has the new settings, and run it on such a branch: where the settings still
-name 0.5, the uninstall changes the settings file.
+Switching on a branch, while other branches or worktrees still have the old settings: change and
+commit the settings first and do step 4 right after it: until then a new session on your branch has
+no guards. Leave step 3 for later. Each branch then loads the plugin its own settings name. If your
+user settings enable 0.5, also set `"dev-kit@dev-kit": false` in `enabledPlugins` on your branch, or
+it loads both. Do step 3 when every branch, worktree and project you still use has the new settings,
+and run it on such a branch: where the settings still name 0.5, the uninstall changes the settings
+file.
 
-If you installed 0.5 for yourself (your user settings enable it), choose one:
+If you installed 0.5 for yourself (your user settings enable it), step 3 takes `--scope user`. If no
+other branch needs the old settings, choose one:
 
 - Every project moves: do steps 1 and 2 in your user settings as well, and use `--scope user` in
   place of `--scope project` in steps 3 and 4.

@@ -9,7 +9,7 @@ at that time; re-check the repository state before acting on them.
 - Stage B (spec, checkpoint 1): `specs/superflow-1.0.md`, accepted by the user, commit d6699a9. The
   user's answers N1 to N4 are recorded in its Decisions table (N3: planning records stay on the naming
   test's allow-list; N4: old gate lock first, then `superflow-gate.lock`, for the whole 1.x line).
-- `release/1.0` is pushed to `origin` (D29); task PRs target it.
+- `release/1.0` is pushed to `origin` (D29); task PRs targeted it until the release.
 - Stage C step 1, the rename (spec tasks 1.1 and 1.2), merged into `release/1.0`: task 1.1 in PR #8
   (merge c7bcb78), task 1.2 in PR #9 (merge bd22cbc). Details are in those PRs and their comments.
 - Stage C step 2, test policy and invocation (spec tasks 2.1, 2.2 and 2.3), merged into `release/1.0`:
@@ -251,18 +251,19 @@ fresh `main` first: it stood on `release/1.0`, whose copy of this file still des
 
 1. Before: no night run is live or waits for its report, the checkout is on a clean integration
    branch, no other agent works there. Until 0.5 is removed (step 7), do not run
-   `claude plugin marketplace update` on that machine, with or without a name: the old marketplace's
-   entry in the user settings has no ref, so a refresh takes 1.0 and the installed 0.5 stops
-   loading, guards included (seen in a test config). 0.5 itself is installed at project scope; the
-   user settings name only its marketplace.
+   `claude plugin marketplace update`, with or without a name, or `claude plugin update` for 0.5 on
+   that machine: the old marketplace's entry in the user settings has no ref, so a refresh takes 1.0
+   and the installed 0.5 stops loading, guards included (seen in a test config). 0.5 itself is
+   installed at project scope; the user settings name only its marketplace.
 2. On a branch from the fresh integration branch, by the project's own rules, follow `MIGRATION.md`,
-   "Switching on a branch": first every file, then a commit, then step 4 (the new plugin) just
-   before the checks. Leave step 3 and the user settings alone for now. The integration branch and
-   open worktrees then keep 0.5 and its guards, and the new branch loads 1.0.0 (rehearsed in a test
-   config set up like this machine, `RESULTS.md`, "Stage E: the release"). `git status` has to be
-   clean before every switch between the two branches, or the new settings travel along. The
-   project's gate wrapper and its test read the plugin key, the marketplace key and an environment
-   variable of 0.5; they change with the settings.
+   "Switching on a branch". First only the settings file: change it, commit it and do step 4 (the
+   new plugin) at once, because until then a new session on this branch has no guards. Then every
+   other file. Leave step 3 and the user settings alone for now. The integration branch and open
+   worktrees keep 0.5 and its guards, and the new branch loads 1.0.0 (rehearsed in a test config set
+   up like this machine, `RESULTS.md`, "Stage E: the release"). `git status` has to be clean before
+   every switch between the two branches, or the new settings travel along. The project's gate
+   wrapper and its test read the plugin key, the marketplace key and an environment variable of 0.5:
+   the gate fails on this branch until they are changed.
 3. The night: `night.merge` goes, `night.target` is the integration branch, and the trial runbook
    gets the criterion of N2 (no tier gate; the trials check the trigger, permissions, the pause
    before a limit and the report). Trigger prompts are plain words, not slash commands.
@@ -272,8 +273,9 @@ fresh `main` first: it stood on `release/1.0`, whose copy of this file still des
    name. Then in a new session on the new branch (the one that did the switch started with 0.5):
    `/superflow:guide` on the real state, `/superflow:triage` on a sample request, and the guard in a
    live session, which stage E did not see: `git push --dry-run origin HEAD:<a protected branch>`
-   has to be refused by the guard. Always with `--dry-run`: without a live guard the push would go
-   through.
+   has to be refused with the guard's words, "git push to protected branch ... refused" (git has a
+   refusal of its own for a diverged branch). Always with `--dry-run`: without a live guard the push
+   would go through.
 6. From that new session, open the PR into the integration branch and stop. The user merges.
 7. After the merge, with the user's yes: on the pulled integration branch do step 3 of
    `MIGRATION.md`. First list every open branch, worktree and other project on the machine whose

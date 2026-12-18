@@ -450,8 +450,15 @@ Ubuntu with Claude Code 2.1.346:
   step 3 removes 0.5, and the worktree that still has the old settings is left with neither plugin.
   The settings were committed before each switch; no command changed the project's files, and
   `marketplace remove` took the entry out of the user settings.
-- A 0.5 marketplace entry without a ref, refreshed after the merge: the installed 0.5 copy no longer
-  loads ("not found in marketplace"). Not refreshed, it keeps working.
+- The same switch with 0.5 enabled in the user settings instead, and a `false` entry for it on the
+  new branch: each branch enables one plugin, its own. Step 3 at user scope then takes the `false`
+  entry out of the project's settings file.
+- Between the commit of the new settings and step 4, a new headless session on the branch registers
+  no hook, and a push to a protected branch reaches git (seen by the reviewer of #47 against a stub
+  API).
+- A 0.5 marketplace entry without a ref, refreshed after the merge (`marketplace update`, or
+  `plugin update` when the record of the marketplace is some days old): the installed 0.5 copy no
+  longer loads ("not found in marketplace"). Not refreshed, it keeps working.
 
 Not seen: an interactive install with `/plugin`, what a session adds by itself after the trust
 dialog, managed settings, and the migration of a real project (stage F).
