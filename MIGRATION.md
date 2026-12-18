@@ -14,9 +14,15 @@ fails.
 
 - Update Claude Code to 2.1.329 or later.
 - Let a 0.5 night run that is still armed end first (see "The night model").
-- A project that stays on 0.5 for now needs `"ref": "v0.5.0"` in the source of its
-  `extraKnownMarketplaces["dev-kit"]` entry. Without a ref the entry follows the default branch,
-  which holds only Superflow from 1.0.0 on, so 0.5 can no longer be installed from it.
+- Give a project on your machine that stays on 0.5 for now its own install, pinned to the 0.5 tag:
+  without a ref the marketplace follows the default branch, which holds only Superflow from 1.0.0
+  on. If your user settings name the marketplace (`extraKnownMarketplaces["dev-kit"]`), first add
+  `"ref": "v0.5.0"` to the source of that entry. Then run in the folder of that project:
+
+  ```text
+  claude plugin marketplace add czekanskyy/dev-kit#v0.5.0 --scope project
+  claude plugin install dev-kit@dev-kit --scope project
+  ```
 
 Do the steps in this order: settings first (so the new plugin loads), then the config, the queue
 and the triggers, then your docs.
@@ -42,8 +48,7 @@ settings are your administrator's):
 2. Replace the plugin key `enabledPlugins["dev-kit@dev-kit"]` with
    `enabledPlugins["superflow@superflow"]`, and a `pluginConfigs["dev-kit@dev-kit"]` entry, if you
    have one, with `pluginConfigs["superflow@superflow"]`.
-3. Each teammate removes the old plugin and marketplace once, in the project folder. If you
-   installed the plugin for yourself only, use `--scope user` or `--scope local` instead:
+3. Each teammate removes the old plugin and marketplace once, in the project folder:
 
    ```text
    claude plugin uninstall dev-kit@dev-kit --scope project
@@ -51,8 +56,7 @@ settings are your administrator's):
    ```
 
    The second command works on the whole machine: it also uninstalls `dev-kit` in your other
-   projects, and their guards stop. While one of them stays on 0.5, skip that command until the last
-   one has moved.
+   projects, and their guards stop. While one of them stays on 0.5, skip that command.
 
 4. Each teammate adds the new marketplace and installs the new plugin once, in the project folder:
 
@@ -63,6 +67,10 @@ settings are your administrator's):
 
    The first command is needed: `claude plugin install` does not add the marketplace the settings
    file names, and fails with `Plugin "superflow" not found in marketplace "superflow"`.
+
+If you installed 0.5 for yourself (your user settings enable it), use `--scope user` in place of
+`--scope project` in steps 3 and 4. That moves every project on your machine at once, except one
+that has its own install as above.
 
 `/superflow:init` is for a project without a config. A dev-kit project already has one, so make
 these changes by hand.

@@ -477,14 +477,26 @@ describe('MIGRATION.md (criterion 32)', () => {
     assert.match(text, new RegExp(`^\\s*claude plugin marketplace remove ${LEGACY_PLUGIN}$`, 'm'));
   });
 
-  test('the team install adds the marketplace at the pin before it installs the plugin', () => {
-    const add = `claude plugin marketplace add ${MARKETPLACE.repo}#v${MANIFEST.version} --scope project`;
-    const install = `claude plugin install ${MARKETPLACE.plugin} --scope project`;
-    for (const doc of ['MIGRATION.md', 'README.md']) {
-      const lines = read(path.join(REPO, doc)).split(/\r?\n/).map((l) => l.trim());
-      assert.ok(lines.includes(add), `${doc}: no "${add}"`);
-      assert.equal(lines.indexOf(install), lines.indexOf(add) + 1, `${doc}: the install does not follow the add`);
-    }
+  // The order and the scopes were measured in isolated config folders (see the pull request).
+  const ADD = `claude plugin marketplace add ${MARKETPLACE.repo}#v${MANIFEST.version} --scope project`;
+  const INSTALL = `claude plugin install ${MARKETPLACE.plugin} --scope project`;
+  const commands = (doc) => read(path.join(REPO, doc)).split(/\r?\n/).map((l) => l.trim()).filter((l) => /^claude plugin /.test(l));
+
+  test('the commands come in the order that works: a project that stays on 0.5, the removal, the pinned add, the install', () => {
+    assert.deepEqual(commands('MIGRATION.md'), [
+      `claude plugin marketplace add czekanskyy/${LEGACY_PLUGIN}#v0.5.0 --scope project`,
+      `claude plugin install ${LEGACY_PLUGIN_ID} --scope project`,
+      `claude plugin uninstall ${LEGACY_PLUGIN_ID} --scope project`,
+      `claude plugin marketplace remove ${LEGACY_PLUGIN}`,
+      ADD,
+      INSTALL,
+    ]);
+    assert.ok(flat.includes('use `--scope user` in place of `--scope project` in steps 3 and 4'));
+  });
+
+  test('the README installs for a team with the pinned add first, and names the update command', () => {
+    assert.deepEqual(commands('README.md'), [ADD, INSTALL]);
+    assert.ok(read(path.join(REPO, 'README.md')).replace(/\s+/g, ' ').includes(`\`claude plugin update ${MARKETPLACE.plugin} --scope project\``));
   });
 
   test('the ignore lines are the ones init writes for the default queue', () => {
