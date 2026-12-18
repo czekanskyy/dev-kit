@@ -495,9 +495,14 @@ describe('MIGRATION.md (criterion 32)', () => {
 
   test('a project that stays on 0.5 keeps it: the pin, the skipped removal, and no Superflow at user scope', () => {
     assert.match(flat, /first add `"ref": "v0\.5\.0"` to the source of that entry/);
-    assert.match(flat, /While one of them stays on 0\.5, skip that command\./);
-    assert.match(flat, /Every project moves: do steps 1 and 2 in your user settings, and use `--scope user` in place of `--scope project` in steps 3 and 4\./);
-    assert.match(flat, new RegExp(`One project stays on 0\\.5: leave your user settings out of steps 1 and 2\\. In step 3 run only \`claude plugin uninstall ${LEGACY_PLUGIN_ID} --scope user\``));
+    assert.match(flat, /Do not run `claude plugin marketplace update` \(with or without a name\) or `claude plugin update` while you still need 0\.5 from an entry without a ref/);
+    assert.match(flat, /While one of your projects or branches stays on 0\.5, leave your user settings as they are/);
+    assert.match(flat, /While one of them, or a branch you still use, needs 0\.5, skip that command\./);
+    assert.match(flat, /change and commit the settings first and do step 4 right after it: until then a new session on your branch has no guards\. Leave step 3 for later/);
+    assert.match(flat, new RegExp(`If your user settings enable 0\\.5, also set \`"${LEGACY_PLUGIN_ID}": false\` in \`enabledPlugins\` on your branch`));
+    assert.match(flat, /Do step 3 when every branch, worktree and project you still use has the new settings/);
+    assert.match(flat, /Every project moves: do steps 1 and 2 in your user settings as well, and use `--scope user` in place of `--scope project` in steps 3 and 4\./);
+    assert.match(flat, new RegExp(`One project stays on 0\\.5: leave your user settings out of steps 1 and 2\\. In step 3 run only \`claude plugin uninstall ${LEGACY_PLUGIN_ID} --scope user\`\\. Do steps 1, 2 and 4 for each project that moves, in its own settings file and folder\\.`));
   });
 
   test('the README installs for a team with the pinned add first, and an update moves the ref everywhere it is named', () => {
@@ -510,7 +515,7 @@ describe('MIGRATION.md (criterion 32)', () => {
   test('WORKFLOW.md sends a team to the README for the install, with no command that fails on its own', () => {
     const manual = read(path.join(PLUGIN, 'WORKFLOW.md'));
     assert.doesNotMatch(manual, /claude plugin install/);
-    assert.match(manual.replace(/\s+/g, ' '), /installs the plugin once, with the two commands of the README \(project setup, step 3\)/);
+    assert.match(manual.replace(/\s+/g, ' '), /installs the plugin once, with the two commands of the repository README \(project setup, step 3\)/);
   });
 
   test('the ignore lines are the ones init writes for the default queue', () => {
