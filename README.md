@@ -65,9 +65,10 @@ settings and the steps to take by hand. Changes per release are in [CHANGELOG.md
 
    Updating the plugin is then a normal pull request in your project that moves the `ref`.
 
-3. **Each teammate installs it once:**
+3. **Each teammate installs it once,** in the project folder, with the ref of step 2:
 
    ```text
+   claude plugin marketplace add czekanskyy/superflow#v1.0.0 --scope project
    claude plugin install superflow@superflow --scope project
    ```
 
@@ -76,7 +77,8 @@ settings and the steps to take by hand. Changes per release are in [CHANGELOG.md
 
 Requirements: Claude Code 2.1.329 or later, Node 20 or newer, git, and the GitHub CLI (`gh`) logged
 in for pull requests and commit statuses. A second opinion from Codex or Grok is optional: `review`
-uses the Codex CLI when it is installed and says "single-family review" when it is not.
+uses the Codex plugin for Claude Code when it is installed and says "single-family review" when it
+is not.
 
 ## Skills
 

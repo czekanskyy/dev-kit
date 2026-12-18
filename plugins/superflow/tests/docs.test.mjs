@@ -473,9 +473,18 @@ describe('MIGRATION.md (criterion 32)', () => {
     assert.match(flat, new RegExp(`\`enabledPlugins\\["${LEGACY_PLUGIN_ID}"\\]\``));
     assert.match(flat, new RegExp(`\`enabledPlugins\\["${MARKETPLACE.plugin}"\\]\``));
     assert.match(flat, new RegExp(`"repo": "${MARKETPLACE.repo}", "ref": "v${MANIFEST.version.replace(/\./g, '\\.')}"`));
-    assert.match(text, new RegExp(`^\\s*claude plugin uninstall ${LEGACY_PLUGIN_ID}$`, 'm'));
+    assert.match(text, new RegExp(`^\\s*claude plugin uninstall ${LEGACY_PLUGIN_ID} --scope project$`, 'm'));
     assert.match(text, new RegExp(`^\\s*claude plugin marketplace remove ${LEGACY_PLUGIN}$`, 'm'));
-    assert.match(text, new RegExp(`^\\s*claude plugin install ${MARKETPLACE.plugin} --scope project$`, 'm'));
+  });
+
+  test('the team install adds the marketplace at the pin before it installs the plugin', () => {
+    const add = `claude plugin marketplace add ${MARKETPLACE.repo}#v${MANIFEST.version} --scope project`;
+    const install = `claude plugin install ${MARKETPLACE.plugin} --scope project`;
+    for (const doc of ['MIGRATION.md', 'README.md']) {
+      const lines = read(path.join(REPO, doc)).split(/\r?\n/).map((l) => l.trim());
+      assert.ok(lines.includes(add), `${doc}: no "${add}"`);
+      assert.equal(lines.indexOf(install), lines.indexOf(add) + 1, `${doc}: the install does not follow the add`);
+    }
   });
 
   test('the ignore lines are the ones init writes for the default queue', () => {
