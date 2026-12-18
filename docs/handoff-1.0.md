@@ -243,11 +243,7 @@ the user approves it:
    row on 2.1.288 ("PreToolUse hooks that fail to match now block") gave to stage D, which stage D
    did not do.
 3. Whether the cases below their threshold block the release or go to 1.0.x (open question below).
-4. The pilot's name in the public git history (open question below), decided before the rename,
-   the merge and the tag: a rewrite after the tag moves `v1.0.0`, which the README and
-   `MIGRATION.md` pin, and changes every SHA this file, `RESULTS.md` and the PR bodies cite. GitHub
-   keeps the `refs/pull/*` heads, so a force-push alone does not remove the name; a full purge
-   needs GitHub Support.
+4. The pilot's name in the public git history: decided on 2026-12-18, it stays (no rewrite).
 5. Rename the repository `czekanskyy/dev-kit` to `czekanskyy/superflow`, then fetch the old raw
    `$schema` URL (`czekanskyy/dev-kit/main/plugins/dev-kit/...`) to see the redirect while `main`
    still holds that file. The new repository URLs (the README and `MIGRATION.md` source and pins,
@@ -317,8 +313,7 @@ For the user, before or in stage E:
   without naming the change-detector test). `research-sourced-note` passes by its mean but fails
   `sourced` in every run, for a clause the votes do not name. Release with them recorded, or fix
   first.
-- The pilot's name in the public history (see the follow-up below): leave it or rewrite, decided
-  before the rename and the tag (stage E step 4).
+- The pilot's name in the public history: decided on 2026-12-18, it stays (no rewrite).
 - Grok: `delegate` with a signed-in Grok was not checked in stage D (Grok does not work on that
   machine, the user's decision). Sign in somewhere for it, or leave it owed.
 - Codex leaves `codex app-server` broker processes after `delegate.mjs` calls on Windows: the Codex
@@ -524,9 +519,8 @@ found; the rest came up in the step sessions). The ones stage D closed say so; t
   offline cache `.sqlx/**` is generated code in no class of the scope (`guard.generated`).
 - `skills.test.mjs` parses frontmatter more loosely than Claude Code does (from 5.3); a stricter
   check belongs with the `agents/planner.md` fix above.
-- The pilot's name is still in the git history of this public repository: in
-  `tests/spec-template.test.mjs` before #32, and on `main` in
-  `plugins/<old name>/tests/spec-template.test.mjs`. Rewriting published history is the user's call.
+- The pilot's name is still in the git history of this public repository. The user decided on
+  2026-12-18 to leave it there: no rewrite.
 - The `audit` eval scaffolds' `.npmrc` lacked `fetch-retries=0`, so an offline install there retried
   for about 70 s (done in #41, 357d4f8).
 - The init evals `init-trigger` and `init-no-overwrite` read none of the three shipped presets

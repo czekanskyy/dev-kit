@@ -63,20 +63,29 @@ settings and the steps to take by hand. Changes per release are in [CHANGELOG.md
    }
    ```
 
-   Updating the plugin is then a normal pull request in your project that moves the `ref`.
+   Updating the plugin is then a normal pull request in your project that moves the `ref`. Once it is
+   merged, each teammate repeats the first command of step 3 with the new ref and runs
+   `claude plugin update superflow@superflow --scope project`. If your user settings name the
+   marketplace too, move the `ref` there first.
 
-3. **Each teammate installs it once:**
+3. **Each teammate installs it once,** in the project folder, with the ref of step 2:
 
    ```text
+   claude plugin marketplace add czekanskyy/superflow#v1.0.0 --scope project
    claude plugin install superflow@superflow --scope project
    ```
+
+   If you added the marketplace as in "Install" above, your user settings name it without a ref, and
+   the first command fails. Set the `ref` of step 2 in the source of that entry in
+   `~/.claude/settings.json` and run it again.
 
 4. Optional: set `NTFY_TOPIC` (and `NTFY_TOKEN`) in your environment and `notify.ntfy.server` in the
    config to get push notifications when an agent waits for you.
 
 Requirements: Claude Code 2.1.329 or later, Node 20 or newer, git, and the GitHub CLI (`gh`) logged
 in for pull requests and commit statuses. A second opinion from Codex or Grok is optional: `review`
-uses the Codex CLI when it is installed and says "single-family review" when it is not.
+uses the Codex plugin for Claude Code when it is installed and says "single-family review" when it
+is not.
 
 ## Skills
 

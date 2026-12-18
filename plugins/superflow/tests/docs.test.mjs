@@ -473,9 +473,44 @@ describe('MIGRATION.md (criterion 32)', () => {
     assert.match(flat, new RegExp(`\`enabledPlugins\\["${LEGACY_PLUGIN_ID}"\\]\``));
     assert.match(flat, new RegExp(`\`enabledPlugins\\["${MARKETPLACE.plugin}"\\]\``));
     assert.match(flat, new RegExp(`"repo": "${MARKETPLACE.repo}", "ref": "v${MANIFEST.version.replace(/\./g, '\\.')}"`));
-    assert.match(text, new RegExp(`^\\s*claude plugin uninstall ${LEGACY_PLUGIN_ID}$`, 'm'));
+    assert.match(text, new RegExp(`^\\s*claude plugin uninstall ${LEGACY_PLUGIN_ID} --scope project$`, 'm'));
     assert.match(text, new RegExp(`^\\s*claude plugin marketplace remove ${LEGACY_PLUGIN}$`, 'm'));
-    assert.match(text, new RegExp(`^\\s*claude plugin install ${MARKETPLACE.plugin} --scope project$`, 'm'));
+  });
+
+  // The order and the scopes were measured in isolated config folders (see the pull request).
+  const ADD = `claude plugin marketplace add ${MARKETPLACE.repo}#v${MANIFEST.version} --scope project`;
+  const INSTALL = `claude plugin install ${MARKETPLACE.plugin} --scope project`;
+  const commands = (doc) => read(path.join(REPO, doc)).split(/\r?\n/).map((l) => l.trim()).filter((l) => /^claude plugin /.test(l));
+
+  test('the commands come in the order that works: a project that stays on 0.5, the removal, the pinned add, the install', () => {
+    assert.deepEqual(commands('MIGRATION.md'), [
+      `claude plugin marketplace add czekanskyy/${LEGACY_PLUGIN}#v0.5.0 --scope project`,
+      `claude plugin install ${LEGACY_PLUGIN_ID} --scope project`,
+      `claude plugin uninstall ${LEGACY_PLUGIN_ID} --scope project`,
+      `claude plugin marketplace remove ${LEGACY_PLUGIN}`,
+      ADD,
+      INSTALL,
+    ]);
+  });
+
+  test('a project that stays on 0.5 keeps it: the pin, the skipped removal, and no Superflow at user scope', () => {
+    assert.match(flat, /first add `"ref": "v0\.5\.0"` to the source of that entry/);
+    assert.match(flat, /While one of them stays on 0\.5, skip that command\./);
+    assert.match(flat, /Every project moves: do steps 1 and 2 in your user settings, and use `--scope user` in place of `--scope project` in steps 3 and 4\./);
+    assert.match(flat, new RegExp(`One project stays on 0\\.5: leave your user settings out of steps 1 and 2\\. In step 3 run only \`claude plugin uninstall ${LEGACY_PLUGIN_ID} --scope user\``));
+  });
+
+  test('the README installs for a team with the pinned add first, and an update moves the ref everywhere it is named', () => {
+    assert.deepEqual(commands('README.md'), [ADD, INSTALL]);
+    const readme = read(path.join(REPO, 'README.md')).replace(/\s+/g, ' ');
+    assert.ok(readme.includes(`each teammate repeats the first command of step 3 with the new ref and runs \`claude plugin update ${MARKETPLACE.plugin} --scope project\`. If your user settings name the marketplace too, move the \`ref\` there first.`));
+    assert.ok(readme.includes('Set the `ref` of step 2 in the source of that entry'));
+  });
+
+  test('WORKFLOW.md sends a team to the README for the install, with no command that fails on its own', () => {
+    const manual = read(path.join(PLUGIN, 'WORKFLOW.md'));
+    assert.doesNotMatch(manual, /claude plugin install/);
+    assert.match(manual.replace(/\s+/g, ' '), /installs the plugin once, with the two commands of the README \(project setup, step 3\)/);
   });
 
   test('the ignore lines are the ones init writes for the default queue', () => {
