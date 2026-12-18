@@ -16,10 +16,11 @@ fails.
 - Let a 0.5 night run that is still armed end first (see "The night model").
 - Give a project on your machine that stays on 0.5 for now its own install, pinned to the 0.5 tag:
   without a ref the marketplace follows the default branch, which holds only Superflow from 1.0.0
-  on. Do not refresh a marketplace entry without a ref while you still need 0.5: the installed copy
-  then no longer loads, and its guards stop. If your user settings name the marketplace
-  (`extraKnownMarketplaces["dev-kit"]`), first add `"ref": "v0.5.0"` to the source of that entry.
-  Then run in the folder of that project (both commands write its `.claude/settings.json`):
+  on. Do not run `claude plugin marketplace update`, with or without a name, while you still need
+  0.5 from an entry without a ref: the installed copy then no longer loads, and its guards stop. If
+  your user settings name the marketplace (`extraKnownMarketplaces["dev-kit"]`), first add
+  `"ref": "v0.5.0"` to the source of that entry. Then run in the folder of that project (both
+  commands write its `.claude/settings.json`):
 
   ```text
   claude plugin marketplace add czekanskyy/dev-kit#v0.5.0 --scope project
@@ -31,10 +32,11 @@ and the triggers, then your docs.
 
 ## Marketplace and settings keys
 
-Claude Code moves a renamed plugin only inside one marketplace, and the marketplace was renamed
-too, so `dev-kit@dev-kit` does not become `superflow@superflow` by itself. In every settings file
-that names it (`.claude/settings.json`, `.claude/settings.local.json`, your user settings; managed
-settings are your administrator's):
+Claude Code moves a renamed plugin only inside one marketplace, and the marketplace was renamed too,
+so `dev-kit@dev-kit` does not become `superflow@superflow` by itself. Steps 1 and 2 are for every
+settings file that names it (`.claude/settings.json`, `.claude/settings.local.json`, your user
+settings; managed settings are your administrator's). While one of your projects stays on 0.5, leave
+your user settings as they are, apart from the ref above.
 
 1. Replace the marketplace key `extraKnownMarketplaces["dev-kit"]` with
    `extraKnownMarketplaces["superflow"]`, and its source with the new repository:
@@ -61,6 +63,11 @@ settings are your administrator's):
    projects, and their guards stop. While one of them stays on 0.5, skip that command. If they all
    move, do this step once: in the next project it fails, because 0.5 is already gone, and you go on
    with step 4.
+
+   Do steps 3 and 4 one after the other, when the branch you work on has the new settings: on a
+   branch that still has the old settings the project then has neither plugin, so no guards. To keep
+   0.5 there until you merge, run the two commands of "Before you start" on that branch after step
+   4: each branch then loads the plugin its settings name.
 
 4. Each teammate adds the new marketplace and installs the new plugin once, in the project folder:
 

@@ -419,8 +419,9 @@ both `claude plugin validate --strict` pass (Claude Code 2.1.353).
 | `MIGRATION_URL` with its anchor | 404 | 200 | 200 |
 
 Links: 58 external URLs in the README, `MIGRATION.md`, `CHANGELOG.md`, `NOTICE.md`, the plugin's
-docs, skills and scripts at `v1.0.0`; 57 answer 200. The other is the `$id` of the config schema, a
-name and not a link (`https://github.com/czekanskyy/superflow/schema/workflow.schema.json`, 404).
+docs, skills, scripts and config schema at `v1.0.0`; 57 answer 200. The other is the `$id` of the
+config schema, a name and not a link
+(`https://github.com/czekanskyy/superflow/schema/workflow.schema.json`, 404).
 
 `WORKFLOW.md` on GitHub renders its Mermaid diagram. The last group (Release) is cut at the frame's
 lower edge; GitHub's pan buttons move the view.
@@ -443,6 +444,10 @@ Ubuntu with Claude Code 2.1.346:
   the right plugin in the right projects, every command at exit 0. The project-scope route also
   passes on Windows with 2.1.353. The first rehearsal, before the merge, found two commands that
   failed as written; #45 fixed them.
+- A project switched on a branch, with a marketplace entry without a ref in the user settings and
+  0.5 at project scope: after step 4 that branch loads 1.0.0 and the old branch neither plugin. With
+  0.5 installed again at its pin, each branch loads the plugin its settings name. No command left a
+  change in the project's files; `marketplace remove` took the entry out of the user settings.
 - A 0.5 marketplace entry without a ref, refreshed after the merge: the installed 0.5 copy no longer
   loads ("not found in marketplace"). Not refreshed, it keeps working.
 

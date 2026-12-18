@@ -496,7 +496,9 @@ describe('MIGRATION.md (criterion 32)', () => {
   test('a project that stays on 0.5 keeps it: the pin, the skipped removal, and no Superflow at user scope', () => {
     assert.match(flat, /first add `"ref": "v0\.5\.0"` to the source of that entry/);
     assert.match(flat, /While one of them stays on 0\.5, skip that command\./);
-    assert.match(flat, /Do not refresh a marketplace entry without a ref/);
+    assert.match(flat, /Do not run `claude plugin marketplace update`, with or without a name, while you still need 0\.5 from an entry without a ref/);
+    assert.match(flat, /While one of your projects stays on 0\.5, leave your user settings as they are/);
+    assert.match(flat, /on a branch that still has the old settings the project then has neither plugin, so no guards\. To keep 0\.5 there until you merge, run the two commands of "Before you start" on that branch after step 4/);
     assert.match(flat, /Every project moves: do steps 1 and 2 in your user settings as well, and use `--scope user` in place of `--scope project` in steps 3 and 4\./);
     assert.match(flat, new RegExp(`One project stays on 0\\.5: leave your user settings out of steps 1 and 2\\. In step 3 run only \`claude plugin uninstall ${LEGACY_PLUGIN_ID} --scope user\`\\. Do steps 1, 2 and 4 for each project that moves, in its own settings file and folder\\.`));
   });

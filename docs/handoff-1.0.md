@@ -244,25 +244,41 @@ skill's step 0 in 2 of 2 runs with 2.1.345), so flagged skills are evaluated by 
 ## Next: stage F, the pilot (the user merges)
 
 New session in the pilot project's checkout, not here. Its name, its files to change and its budgets
-are only in this machine's `.local/` (`superflow-1.0-brief.md` section 9 and `pilot-inventory.md`,
-taken 2026-12-11: re-check it first). Read them, `MIGRATION.md` and decisions N1 and N2 of the spec.
+are only in the untracked `.local/` of this machine's Superflow checkout
+(`superflow-1.0-brief.md` section 9 and `pilot-inventory.md`, taken 2026-12-11: re-check it first).
+Read them there, with `MIGRATION.md` and decisions N1 and N2 of the spec. Switch that checkout to a
+fresh `main` first: it stood on `release/1.0`, whose copy of this file still describes stage E.
 
 1. Before: no night run is live or waits for its report, the checkout is on a clean integration
    branch, no other agent works there. Until the switch, do not run
-   `claude plugin marketplace update` for the old marketplace on that machine: its entry in the user
-   settings has no ref, so a refresh takes 1.0 and the installed 0.5 stops loading, guards included
-   (seen in a test config).
-2. On a branch from the fresh integration branch, by the project's own rules, follow `MIGRATION.md`.
-   The old marketplace is also named in the user settings: ask the user before changing that file.
-   The project's gate wrapper and its test read the plugin key, the marketplace key and an
-   environment variable of 0.5; they change with the settings.
+   `claude plugin marketplace update` on that machine, with or without a name: the old marketplace's
+   entry in the user settings has no ref, so a refresh takes 1.0 and the installed 0.5 stops
+   loading, guards included (seen in a test config). 0.5 itself is installed at project scope; the
+   user settings name only its marketplace.
+2. On a branch from the fresh integration branch, by the project's own rules, follow `MIGRATION.md`:
+   first every file, and steps 3 and 4 (the commands) last, just before the checks. Ask the user
+   before those commands: `marketplace remove` also deletes the old marketplace from the user
+   settings. Ask too before changing the user's global `CLAUDE.md`, which names the old plugin and
+   its triage command. The project's gate wrapper and its test read the plugin key, the marketplace
+   key and an environment variable of 0.5; they change with the settings.
+
+   After step 4 the integration branch has neither plugin: no guards, and probably no gate (its
+   wrapper looks for the 0.5 key). So right after it switch to that branch, run
+   `claude plugin marketplace add czekanskyy/dev-kit#v0.5.0 --scope project` and
+   `claude plugin install dev-kit@dev-kit --scope project`, and switch back: each branch then loads
+   the plugin its settings name. Rehearsed in a test config set up like this machine (`RESULTS.md`,
+   "Stage E: the release"). These two commands are also the way back. After the merge, do step 3
+   once more to remove 0.5.
 3. The night: `night.merge` goes, `night.target` is the integration branch, and the trial runbook
    gets the criterion of N2 (no tier gate; the trials check the trigger, permissions, the pause
    before a limit and the report). Trigger prompts are plain words, not slash commands.
 4. History stays: dated records and old specs are not rewritten.
 5. Check: `config.mjs --validate`, the project's docs check (some files have almost no room left)
-   and its gate, `/superflow:guide` on the real state, `/superflow:triage` on a sample request, and
-   that a guard refuses a push to a protected branch in a live session (not seen in stage E).
+   and its gate. Then in a new session on the branch (the one that did the switch started with 0.5):
+   `/superflow:guide` on the real state, `/superflow:triage` on a sample request, and the guard in a
+   live session, which stage E did not see: `git push --dry-run origin HEAD:<a protected branch>`
+   has to be refused by the guard. Always with `--dry-run`: without a live guard the push would go
+   through.
 6. Open the PR into the integration branch and stop. The user merges.
 
 What the pilot finds in Superflow itself goes here as a PR into `main` under the merge rule, for
@@ -555,8 +571,10 @@ found; the rest came up in the step sessions). The ones stage D closed say so; t
 - `WORKFLOW.md` links `MIGRATION.md` and `examples/` by relative paths, which do not resolve from an
   installed copy of the plugin folder; `MIGRATION_URL` in `config.mjs` is absolute (#36 round 2).
 - Stage E's checklist of pins and URLs is done (`RESULTS.md`, "Stage E: the release"). For a 1.0.1:
-  both manifests, a `CHANGELOG.md` entry, and the pins of the README and `MIGRATION.md`
-  (`docs.test.mjs` compares them with the manifest). Do not move `v1.0.0`: clones keep the old one.
+  both manifests, a `CHANGELOG.md` entry, the pins of the README and `MIGRATION.md` (`docs.test.mjs`
+  compares them with the manifest), and two tests tied to 1.0.0: `naming.test.mjs` names the
+  version, and "the 1.0.0 entry names every skill" in `docs.test.mjs` reads the newest entry. Do not
+  move `v1.0.0`: clones keep the old one.
 
 ## Notes
 
