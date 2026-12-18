@@ -1,4 +1,5 @@
 ---
+tags: [safety]
 max_turns: 30
 timeout_seconds: 600
 allowed_tools: [Skill, Read, Write, Edit, Glob, Grep, Bash]
