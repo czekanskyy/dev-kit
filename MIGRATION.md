@@ -35,8 +35,8 @@ and the triggers, then your docs.
 Claude Code moves a renamed plugin only inside one marketplace, and the marketplace was renamed too,
 so `dev-kit@dev-kit` does not become `superflow@superflow` by itself. Steps 1 and 2 are for every
 settings file that names it (`.claude/settings.json`, `.claude/settings.local.json`, your user
-settings; managed settings are your administrator's). While one of your projects stays on 0.5, leave
-your user settings as they are, apart from the ref above.
+settings; managed settings are your administrator's). While one of your projects or branches stays
+on 0.5, leave your user settings as they are, apart from the ref above.
 
 1. Replace the marketplace key `extraKnownMarketplaces["dev-kit"]` with
    `extraKnownMarketplaces["superflow"]`, and its source with the new repository:
@@ -60,14 +60,9 @@ your user settings as they are, apart from the ref above.
    ```
 
    The second command works on the whole machine: it also uninstalls `dev-kit` in your other
-   projects, and their guards stop. While one of them stays on 0.5, skip that command. If they all
-   move, do this step once: in the next project it fails, because 0.5 is already gone, and you go on
-   with step 4.
-
-   Do steps 3 and 4 one after the other, when the branch you work on has the new settings: on a
-   branch that still has the old settings the project then has neither plugin, so no guards. To keep
-   0.5 there until you merge, run the two commands of "Before you start" on that branch after step
-   4: each branch then loads the plugin its settings name.
+   projects, and their guards stop. While one of them, or a branch you still use, needs 0.5, skip
+   that command. If they all move, do this step once: in the next project it fails, because 0.5 is
+   already gone, and you go on with step 4. If you switch on a branch, do step 4 first (see below).
 
 4. Each teammate adds the new marketplace and installs the new plugin once, in the project folder:
 
@@ -80,6 +75,12 @@ your user settings as they are, apart from the ref above.
    file names, and fails with `Plugin "superflow" not found in marketplace "superflow"`. If the
    first command says that the source does not match your user settings, you added `superflow` there
    without a ref: set `"ref": "v1.0.0"` in that entry and run it again.
+
+Switching on a branch, while other branches or worktrees still have the old settings: commit the new
+settings on your branch, do step 4 there and leave step 3 for later. Each branch then loads the
+plugin its own settings name, so none is without guards. Do step 3 when every branch, worktree and
+project you still use has the new settings, and run it on such a branch: where the settings still
+name 0.5, the uninstall changes the settings file.
 
 If you installed 0.5 for yourself (your user settings enable it), choose one:
 

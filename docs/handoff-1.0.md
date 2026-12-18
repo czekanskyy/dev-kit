@@ -250,36 +250,37 @@ Read them there, with `MIGRATION.md` and decisions N1 and N2 of the spec. Switch
 fresh `main` first: it stood on `release/1.0`, whose copy of this file still describes stage E.
 
 1. Before: no night run is live or waits for its report, the checkout is on a clean integration
-   branch, no other agent works there. Until the switch, do not run
+   branch, no other agent works there. Until 0.5 is removed (step 7), do not run
    `claude plugin marketplace update` on that machine, with or without a name: the old marketplace's
    entry in the user settings has no ref, so a refresh takes 1.0 and the installed 0.5 stops
    loading, guards included (seen in a test config). 0.5 itself is installed at project scope; the
    user settings name only its marketplace.
-2. On a branch from the fresh integration branch, by the project's own rules, follow `MIGRATION.md`:
-   first every file, and steps 3 and 4 (the commands) last, just before the checks. Ask the user
-   before those commands: `marketplace remove` also deletes the old marketplace from the user
-   settings. Ask too before changing the user's global `CLAUDE.md`, which names the old plugin and
-   its triage command. The project's gate wrapper and its test read the plugin key, the marketplace
-   key and an environment variable of 0.5; they change with the settings.
-
-   After step 4 the integration branch has neither plugin: no guards, and probably no gate (its
-   wrapper looks for the 0.5 key). So right after it switch to that branch, run
-   `claude plugin marketplace add czekanskyy/dev-kit#v0.5.0 --scope project` and
-   `claude plugin install dev-kit@dev-kit --scope project`, and switch back: each branch then loads
-   the plugin its settings name. Rehearsed in a test config set up like this machine (`RESULTS.md`,
-   "Stage E: the release"). These two commands are also the way back. After the merge, do step 3
-   once more to remove 0.5.
+2. On a branch from the fresh integration branch, by the project's own rules, follow `MIGRATION.md`,
+   "Switching on a branch": first every file, then a commit, then step 4 (the new plugin) just
+   before the checks. Leave step 3 and the user settings alone for now. The integration branch and
+   open worktrees then keep 0.5 and its guards, and the new branch loads 1.0.0 (rehearsed in a test
+   config set up like this machine, `RESULTS.md`, "Stage E: the release"). `git status` has to be
+   clean before every switch between the two branches, or the new settings travel along. The
+   project's gate wrapper and its test read the plugin key, the marketplace key and an environment
+   variable of 0.5; they change with the settings.
 3. The night: `night.merge` goes, `night.target` is the integration branch, and the trial runbook
    gets the criterion of N2 (no tier gate; the trials check the trigger, permissions, the pause
    before a limit and the report). Trigger prompts are plain words, not slash commands.
 4. History stays: dated records and old specs are not rewritten.
-5. Check: `config.mjs --validate`, the project's docs check (some files have almost no room left)
-   and its gate. Then in a new session on the branch (the one that did the switch started with 0.5):
+5. Check: `config.mjs --validate`, the project's docs check (some files have almost no room left),
+   its gate, and `claude plugin list` on both branches: each enables only the plugin its settings
+   name. Then in a new session on the new branch (the one that did the switch started with 0.5):
    `/superflow:guide` on the real state, `/superflow:triage` on a sample request, and the guard in a
    live session, which stage E did not see: `git push --dry-run origin HEAD:<a protected branch>`
    has to be refused by the guard. Always with `--dry-run`: without a live guard the push would go
    through.
-6. Open the PR into the integration branch and stop. The user merges.
+6. From that new session, open the PR into the integration branch and stop. The user merges.
+7. After the merge, with the user's yes: on the pulled integration branch do step 3 of
+   `MIGRATION.md`. First list every open branch, worktree and other project on the machine whose
+   settings still name 0.5, and show it to the user: `marketplace remove` uninstalls 0.5 for all of
+   them and deletes its entry from the user settings. While one of them needs 0.5, leave this step.
+   The user's global `CLAUDE.md` names the old plugin and its triage command for every project:
+   propose that change in the same question.
 
 What the pilot finds in Superflow itself goes here as a PR into `main` under the merge rule, for
 1.0.x.

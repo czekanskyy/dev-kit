@@ -403,8 +403,8 @@ in the stage, 2.1.347.
 
 ## Stage E: the release
 
-On 2026-12-18, the steps of `docs/handoff-1.0.md` that only the rename, the merge into `main` and
-the tag make possible.
+On 2026-12-18, steps 5 to 9 of the release as `docs/handoff-1.0.md` lists them at `v1.0.0`: what
+only the rename, the merge into `main` and the tag make possible.
 
 Heads: `release/1.0` at ae0cdee, merged into `main` as 41ea26c with the same tree; `v1.0.0` points
 at 41ea26c. At ae0cdee on Windows the unit suite gives 2166 tests, 2160 pass, 0 fail, 6 skipped, and
@@ -444,10 +444,12 @@ Ubuntu with Claude Code 2.1.346:
   the right plugin in the right projects, every command at exit 0. The project-scope route also
   passes on Windows with 2.1.353. The first rehearsal, before the merge, found two commands that
   failed as written; #45 fixed them.
-- A project switched on a branch, with a marketplace entry without a ref in the user settings and
-  0.5 at project scope: after step 4 that branch loads 1.0.0 and the old branch neither plugin. With
-  0.5 installed again at its pin, each branch loads the plugin its settings name. No command left a
-  change in the project's files; `marketplace remove` took the entry out of the user settings.
+- A project switched on a branch, on Windows with 2.1.353, with 0.5 at project scope, its
+  marketplace without a ref in the user settings, and a linked worktree on the old settings: after
+  step 4 alone, each branch and the worktree enable the plugin their settings name. After the merge,
+  step 3 removes 0.5, and the worktree that still has the old settings is left with neither plugin.
+  The settings were committed before each switch; no command changed the project's files, and
+  `marketplace remove` took the entry out of the user settings.
 - A 0.5 marketplace entry without a ref, refreshed after the merge: the installed 0.5 copy no longer
   loads ("not found in marketplace"). Not refreshed, it keeps working.
 
