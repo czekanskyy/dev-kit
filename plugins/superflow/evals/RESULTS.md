@@ -332,8 +332,8 @@ Below the threshold, all three for 1.0.x:
   skill loaded: it ran `config.mjs` and `init.mjs --dry-run`, which failed with EACCES on the
   sandbox placeholder `.claude/settings.json`, and the session stopped without writing. So
   `config-written` fails, and the reply carries no `Preset:`, `Wrote:` and `Config:` lines, which
-  `skill-loaded` looks for. Integration run 1 covers `init` end to end; an `init` case that does not need that file writable
-  stays a follow-up.
+  `skill-loaded` looks for. Integration run 1 covers `init` end to end; an `init` case that does not
+  need that file writable stays a follow-up.
 - `build-rejects-wrong-finding`: the judge only. Both failing replies fix finding 1 with a red test
   at 5000 cents, reject finding 2 with the code that adds the surcharge and the existing islands
   test that passes, and change no code for it. Run 1's reply puts that code on line 9 (it is on line
