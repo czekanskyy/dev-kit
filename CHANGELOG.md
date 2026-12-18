@@ -94,6 +94,13 @@ Fixed from 0.5.
   describe the whole set, and a docs test checks their names, keys, defaults and commands against
   the code.
 
+Known issue, to be fixed in 1.0.x.
+
+- With the session working inside a linked worktree (after a `cd` into a task worktree), the guard
+  resolves `worktree.root` against that worktree instead of the main checkout, so every
+  `git worktree remove` asks, and a night run leaves the worktrees of its merged tasks. Remove them
+  from the main checkout with `git worktree remove <path>`.
+
 ## 0.5.0
 
 Parallel gate steps.
