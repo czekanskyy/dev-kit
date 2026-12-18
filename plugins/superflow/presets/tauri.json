@@ -1,0 +1,96 @@
+{
+  "name": "tauri",
+  "description": "A Tauri 2 desktop app: a web frontend on npm and a Rust core in src-tauri/ with a committed Cargo.lock, released as draft GitHub releases.",
+  "config": {
+    "branches": { "integration": "dev", "protected": ["main"], "remote": "origin" },
+    "commands": {
+      "install": "npm ci",
+      "lint": "npm run lint",
+      "test": "npm test",
+      "build": "npm run build",
+      "dev": "npm run tauri dev",
+      "rustFormat": "cargo fmt --manifest-path src-tauri/Cargo.toml --all --check",
+      "rustLint": "cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets --locked -- -D warnings",
+      "rustTest": "cargo test --manifest-path src-tauri/Cargo.toml --locked",
+      "outdated": "npm outdated --json",
+      "audit": "npm audit --json"
+    },
+    "gate": {
+      "steps": [
+        "install",
+        "lint",
+        "test",
+        { "name": "build the frontend (src-tauri compiles against it)", "run": "build" },
+        { "name": "rust format", "run": "rustFormat" },
+        { "name": "rust lint", "run": "rustLint" },
+        { "name": "rust test", "run": "rustTest" }
+      ],
+      "maxParallel": 1
+    },
+    "stopCheck": {
+      "commands": ["cargo fmt --manifest-path src-tauri/Cargo.toml --all --check"],
+      "codeGlobs": ["src-tauri/**/*.rs"]
+    },
+    "riskPaths": {
+      "globs": [
+        ".claude/**",
+        ".github/**",
+        ".gitattributes",
+        ".gitmodules",
+        ".husky/**",
+        ".env.example",
+        "package.json",
+        "package-lock.json",
+        ".npmrc",
+        ".nvmrc",
+        ".node-version",
+        "tsconfig*.json",
+        "eslint.config.*",
+        ".eslintrc*",
+        "vitest.config.*",
+        "vite.config.*",
+        "**/Cargo.toml",
+        "**/Cargo.lock",
+        "**/build.rs",
+        "**/rust-toolchain",
+        "**/rust-toolchain.toml",
+        "**/.cargo/**",
+        "**/clippy.toml",
+        "**/.clippy.toml",
+        "**/deny.toml",
+        "src-tauri/tauri.conf.{json,json5}",
+        "src-tauri/tauri.*.conf.{json,json5}",
+        "src-tauri/Tauri.toml",
+        "src-tauri/Tauri.*.toml",
+        "src-tauri/capabilities/**",
+        "src-tauri/permissions/**",
+        "src-tauri/*.plist",
+        "src-tauri/*.entitlements",
+        "src-tauri/windows/**",
+        "src-tauri/wix/**",
+        "src-tauri/nsis/**",
+        "src-tauri/gen/android/**",
+        "src-tauri/gen/apple/**",
+        "src-tauri/src/lib.rs",
+        "src-tauri/src/main.rs",
+        "src-tauri/src/commands.rs",
+        "src-tauri/src/commands/**",
+        "**/migrations/**"
+      ],
+      "contentPatterns": ["\\bunsafe\\b", "std::process::Command", "#\\[tauri::command", "generate_handler!"],
+      "alwaysT3": [
+        "a capability or permission beyond core:default",
+        "a change to the updater, its signing key or the release workflow"
+      ]
+    },
+    "guard": {
+      "generated": ["src-tauri/gen/schemas/**"],
+      "immutableOnceMerged": ["**/migrations/**/*.sql"],
+      "removableDirs": ["node_modules", ".next", "dist", "build", "coverage", ".turbo", "tmp", ".cache", "target"]
+    },
+    "worktree": { "root": ".claude/worktrees" }
+  },
+  "skills": ["release", "release-stage", "write-tests"],
+  "runners": ["vitest", "cargo"],
+  "recommend": []
+}

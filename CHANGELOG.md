@@ -1,5 +1,108 @@
 # Changelog
 
+## 1.0.0
+
+dev-kit is now Superflow: plugin and marketplace `superflow`, installed as `superflow@superflow`.
+`MIGRATION.md` lists every change a 0.5 project makes by hand. Third-party sources and the tools
+Superflow recommends are in `NOTICE.md`.
+
+Rename.
+
+- Skills answer as `/superflow:<name>`, and every 0.5 skill has a new name: `triage`, `tweak`,
+  `fix`, `specify`, `build`, `review`, `align`, `upgrade`, `guide`, `queue`, `night`, `report`.
+  Agents keep their names as `superflow:<agent>`.
+- The night marker moved to `<git-common-dir>/superflow/night.json`; a live 0.5 run in the old
+  folder makes a 1.0 run refuse until it expires. The environment variables are `SUPERFLOW_DEBUG`,
+  `SUPERFLOW_NIGHT_LOCK_STALE_MS` and `SUPERFLOW_NIGHT_LOCK_WAIT_MS`; an old name is ignored with
+  one warning. With `gate.exclusive` the gate takes the 0.5 lock first, then `superflow-gate.lock`.
+- The config stays `.claude/workflow.json` with a new `$schema` URL; the status context stays
+  `local-gate`. Claude Code 2.1.329 or later.
+- The manifest carries an icon and lists GitHub and the docs sites of the stack skills in
+  `network.hosts`.
+
+Test policy.
+
+- Every acceptance criterion of a spec ends with its proof (unit, integration, e2e or `prove`), and
+  the Tests column names the same proof.
+- `build` and the implementer apply a test rule per tier: T1 tests with the code; T2 and T3 logic
+  test first, with the red output in the PR; visual work by e2e or snapshots; Rust test first for
+  library and app-core code. `fix` is red first in every tier and stops after three failed fixes.
+- Implementer and reviewer share one set of test quality rules, every new logic test is checked by
+  breaking the code on purpose, and the reviewer returns CHANGES for a logic task without
+  red-to-green evidence. `build` and `review` take findings in a fixed order and record every
+  rejection with its evidence.
+
+Invocation.
+
+- `disable-model-invocation` only on skills that nothing else invokes and that write something:
+  12 flagged, 15 listed. No skill that runs at night declares `allowed-tools` or `hooks`.
+  Descriptions are at most 200 characters, main use first.
+- `triage` prints the `specify` command for T2 and T3 and sends bugs to `fix`. Trigger prompts are
+  written in plain words.
+
+Night mode.
+
+- A run cuts its own night branch from `night.target`, runs each task in a worktree on a task
+  branch from the night head, merges a task into the night branch only through
+  `night-branch.mjs merge` (live night branch as base, green `local-gate`, an APPROVE review for the
+  head, the head containing the night head), and ends with one pull request into the target:
+  ready, or a draft when `night.finalPr` is `draft`, the gate is red or the target merge conflicted.
+- New keys `night.branch`, `night.target`, `night.finalPr`, `night.tiers`. `night.merge` and the
+  queue's `merge:` line are removed and fail with a migration message.
+- The queue refuses a task outside `night.tiers` and a base other than the target; a
+  deferred task defers its dependents, and a task whose dependency merged into the night branch
+  runs.
+- The guard at night allows merges into the night branch only through that command, and refuses
+  merges and pushes into the target or a protected branch, a force push or deletion of the night
+  branch, `night-lock.mjs release` and writes to the queue, the marker and the night state. An
+  internal guard error denies at night. In a day session a push or merge into a live night branch is
+  refused. The PreToolUse guards carry `onFailure: "block"`.
+- `report` links the final pull request and repeats its table.
+
+New skills.
+
+- `prove` (evidence per criterion, run by `build` for T2 and T3; when no dev server runs it starts
+  the one the new optional key `commands.dev` names), `audit`, `init`, `grill`,
+  `research`, `decide`, `design`, `launch`, `handoff`, `learn`, and `delegate` with
+  `delegate.mjs`, which replaces `codex-review.mjs` and fails when the other CLI changed a file.
+- Stack skills `nextjs`, `payload`, `rust` and `tauri`, loaded on matching files and named by
+  `build`, `fix` and `specify`.
+- Presets `nextjs-payload`, `rust` and `tauri` for `init`, and the project skill templates
+  `deploy`, `release`, `release-stage` and `write-tests` (runner sections `vitest`, `playwright`,
+  `node-test`, `cargo`) that `init` fills in.
+
+Fixed from 0.5.
+
+- The `notify-hook` night state write takes the state lock; the attribution check covers
+  `gh pr comment`, `gh pr review` and `gh issue comment` bodies; the Codex script runs only as the
+  main module; `build` no longer has a doubled step number; the stage prefix of the linked-worktree
+  exemption comes from `branches.work`; stop messages point to `/superflow:init`.
+- In a night task worktree the guard no longer reads a wildcard that bash's `printf` or `echo`
+  prints into a file as a name of `.agent-scope` (`printf '*' > <file>` was refused), and a
+  script of the plugin, run by its path, may carry that name as text: a deferral whose reason quoted
+  the refusal was refused in turn, and the session stopped without deferring the task or finishing
+  the run.
+- The guard lets a finished agent worktree go when its root `.claude/state/` holds only the gate's
+  result records (`gate/<sha>.json`), so a night run removes its task worktrees again instead of
+  leaving each one. `night`, `review`, `build`, `tweak` and `prove` write a PR body or comment with
+  the Write tool, at an absolute path in the system temp folder, before the `gh` command that reads
+  it, and `night` writes commands with literal paths and SHAs: at night the guard refuses a body
+  file it cannot read yet and a merge whose branch it cannot resolve, which deferred every task of
+  the night integration run. A link on that `.claude/state/` or on a folder above a gate record
+  still asks. `night` loads the routed skill, and every skill that one or `night` sends it to, with
+  the Skill tool: in one integration run it did a T1 and a T2 task itself, without `build`, the
+  implementer or `prove`.
+- `README.md`, `WORKFLOW.md` (from idea to release, with a diagram of every skill) and `guide`
+  describe the whole set, and a docs test checks their names, keys, defaults and commands against
+  the code.
+
+Known issue, to be fixed in 1.0.x.
+
+- With the session working inside a linked worktree (after a `cd` into a task worktree), the guard
+  resolves `worktree.root` against that worktree instead of the main checkout, so every
+  `git worktree remove` asks, and a night run leaves the worktrees of its merged tasks. Remove them
+  with `git worktree remove <path>` from a terminal or a new session started in the main checkout.
+
 ## 0.5.0
 
 Parallel gate steps.
@@ -115,11 +218,12 @@ Fewer interruptions where the agent can fix the problem itself, plus fixes from 
 - Agents `implementer` and `quick-fixer`: scratch files in their own temp directory, never run
   foreign scripts, never move a worktree.
 
-Known gaps, planned for 0.1.2: the guard inspects command text and cannot see every reader. Not covered
-yet: `find ... | xargs grep` and `find -exec grep`, PowerShell `Get-ChildItem -Recurse | Select-String`,
+Known gaps: the guard inspects command text and cannot see every reader. Not covered:
+`find ... | xargs grep` and `find -exec grep`, PowerShell `Get-ChildItem -Recurse | Select-String`,
 `grep -d recurse` and abbreviated long options, `rg --unrestricted`, positive `-g`/`--glob` rules,
 secrets in directories the scan skips or beyond its limits, and secret files that are neither hidden
 nor git-ignored. The primary control is the Claude Code permission deny rules for reading secret files.
+The plugin README keeps the current list of known limitations.
 
 ## 0.1.0
 

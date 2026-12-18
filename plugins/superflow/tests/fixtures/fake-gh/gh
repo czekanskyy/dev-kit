@@ -1,0 +1,3 @@
+#!/bin/sh
+# Fake gh on PATH for the night-branch tests (POSIX only). See gh.mjs.
+exec node "$(dirname "$0")/gh.mjs" "$@"

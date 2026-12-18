@@ -1,0 +1,85 @@
+---
+name: align
+description: Checks a repo's docs and agent setup against the code, branches, CI and config, reports what is stale, wrong or missing, and applies the fixes you pick as a T0 or T1 task with a PR.
+argument-hint: "[focus area or folder]"
+disable-model-invocation: true
+---
+
+# Audit docs
+
+Focus: $ARGUMENTS (empty means the whole repo)
+
+## 0. Load the config first
+
+Run `node "${CLAUDE_PLUGIN_ROOT}/scripts/config.mjs" --validate`, then
+`node "${CLAUDE_PLUGIN_ROOT}/scripts/config.mjs"`. If it fails or reports that
+`.claude/workflow.json` is missing, stop and tell the user: "This project has no
+`.claude/workflow.json`. Run `/superflow:init` to set it up, then run this again." Validation errors in
+the config are themselves findings: list them in the report.
+
+## Phase 1: read-only report
+
+Nothing is edited in this phase.
+
+1. **Inventory.** List the doc and orchestration files: `CLAUDE.md`, `AGENTS.md`, `README*`,
+   `.claude/` (agents, skills, commands, settings, hooks, `workflow.json`), `docs/`, `paths.specs`,
+   `.github/` workflows. Note sizes.
+2. **Ground truth.** Collect what is actually true: `package.json` scripts and dependencies, folder
+   layout, `git branch -a`, recent `git log`, CI workflow triggers and jobs, recent runs
+   (`gh run list --limit 10`), the merged config, which commands in `commands` exist.
+3. **Fan out.** Split the doc set into 3 to 6 areas and spawn `superflow:explorer` subagents in
+   parallel (model from `models.explorer`, plugin root `${CLAUDE_PLUGIN_ROOT}` in the brief). Each
+   checks every factual claim in its area (paths, commands, branch names, versions, counts, rules,
+   status statements) against the repo and returns `doc:line | claim | reality`.
+4. **Run the project's docs check** if `docs.check` or `commands.docs` is set, and include its output.
+5. **Report** in the `languages.chat` language:
+
+```
+## Current
+- <doc>: <one line on what it gets right>
+## Stale or contradicting
+| # | Doc:line | Claim | Reality | Fix |
+|---|---|---|---|---|
+## Missing
+| # | What | Where it should go | Why it matters |
+|---|---|---|---|
+## Rules worth revisiting
+| # | Rule (doc:line) | Observation | Suggestion |
+|---|---|---|---|
+## Config
+- <validation errors, commands that do not exist, riskPaths that match nothing>
+## Docs check
+<command, result>
+```
+
+Only list a contradiction with evidence (`file:line` or command output). If unsure, put it under
+"Rules worth revisiting" with a question, not under "Stale".
+
+## Phase 2: choose
+
+Ask the user which fixes to apply with `AskUserQuestion`, grouped (for example: stale facts, missing
+docs, rule changes, config). One question per group, multi-select, with "all" and "none" options.
+Rule changes and anything that alters a project decision are never applied without an explicit yes.
+
+## Phase 3: apply
+
+Apply the chosen fixes as one task through the `/superflow:build` conventions:
+- Pure text corrections: T0. Restructured docs, rule changes, config or `.claude/` changes: T1, or
+  T2 when they touch a risk path (every preset marks `.claude/**`); the config and hook files will
+  trigger the guard's ask prompt, which is expected.
+- Fresh branch from the integration branch per `branches.work`, edits in the `languages.docs`
+  language, docs check, `gate.mjs --tier <Tn> --post-status`, pull request into the integration
+  branch with the configured sections, merge per tier policy.
+- Respect the project's doc budgets and the generated-file rules. Never edit files under the plugin.
+
+## Report
+
+```
+Audit: <n> stale, <n> missing, <n> rules to revisit, config <ok/errors>
+Applied: <groups>   PR: <url>   Merged: yes/no
+Deferred: <items the user skipped>
+```
+
+**Next step:** apply the deferred items later or move on to regular work.
+Prompt: `/superflow:align <folder or area to re-check>`
+Prompt: `/superflow:triage <next request>`

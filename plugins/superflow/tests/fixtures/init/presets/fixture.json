@@ -1,0 +1,12 @@
+{
+  "name": "fixture",
+  "description": "Test preset: a Node project integrating on develop.",
+  "config": {
+    "branches": { "integration": "develop", "protected": ["main"], "remote": "origin" },
+    "commands": { "test": "npm test", "lint": "npm run lint" },
+    "gate": { "steps": ["lint", "test"] },
+    "paths": { "queue": "queue/night.md" }
+  },
+  "skills": ["write-tests"],
+  "recommend": []
+}
