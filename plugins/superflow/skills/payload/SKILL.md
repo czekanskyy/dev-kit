@@ -1,6 +1,6 @@
 ---
 name: payload
-description: Guides Payload CMS schema work (collections, fields, access, hooks, migrations, generated types, scripts) next to the official Payload skill. Use when editing a Payload config or collection.
+description: Guides Payload CMS schema work (collections, fields, access, hooks, migrations, generated types) next to the official Payload skill. Load it before any change to a Payload config or collection.
 paths:
   - "payload.config.*"
   - "src/collections/**"

@@ -17,6 +17,8 @@ Rename.
   one warning. With `gate.exclusive` the gate takes the 0.5 lock first, then `superflow-gate.lock`.
 - The config stays `.claude/workflow.json` with a new `$schema` URL; the status context stays
   `local-gate`. Claude Code 2.1.329 or later.
+- The manifest carries an icon and lists GitHub and the docs sites of the stack skills in
+  `network.hosts`.
 
 Test policy.
 
@@ -93,6 +95,13 @@ Fixed from 0.5.
 - `README.md`, `WORKFLOW.md` (from idea to release, with a diagram of every skill) and `guide`
   describe the whole set, and a docs test checks their names, keys, defaults and commands against
   the code.
+
+Known issue, to be fixed in 1.0.x.
+
+- With the session working inside a linked worktree (after a `cd` into a task worktree), the guard
+  resolves `worktree.root` against that worktree instead of the main checkout, so every
+  `git worktree remove` asks, and a night run leaves the worktrees of its merged tasks. Remove them
+  with `git worktree remove <path>` from a terminal or a new session started in the main checkout.
 
 ## 0.5.0
 

@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512" role="img" aria-label="Superflow">
+  <rect width="512" height="512" rx="112" fill="#1e1b4b"/>
+  <path d="M112 152 L 216 256 L 112 360" fill="none" stroke="#67e8f9" stroke-width="56" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M208 152 L 312 256 L 208 360" fill="none" stroke="#818cf8" stroke-width="56" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M304 152 L 408 256 L 304 360" fill="none" stroke="#f0abfc" stroke-width="56" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

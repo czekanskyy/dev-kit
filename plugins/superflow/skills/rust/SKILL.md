@@ -1,6 +1,6 @@
 ---
 name: rust
-description: Guides Rust work in this project (errors, lints, unit, integration and doc tests, the cargo gate steps) from the docs of the toolchain in use. Use when editing .rs files or Cargo.toml.
+description: Guides Rust work in this project (errors, lints, tests, the cargo gate steps) from the docs of the toolchain in use. Load it before any change to a .rs file or Cargo.toml, even a small fix.
 paths:
   - "**/*.rs"
   - "**/Cargo.toml"
