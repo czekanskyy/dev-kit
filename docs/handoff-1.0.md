@@ -1,7 +1,7 @@
 # Superflow 1.0 handoff
 
-Updated 2026-12-17, end of the stage D session. Claims below were true at that time; re-check the
-repository state before acting on them.
+Updated 2026-12-18, end of the stage E session: Superflow 1.0.0 is released. Claims below were true
+at that time; re-check the repository state before acting on them.
 
 ## Done
 
@@ -180,6 +180,18 @@ repository state before acting on them.
   skipped, 2154 pass). On WSL at 2678c0c: 2156 pass, 1 fail (`night-lock`'s 2 second box:
   `systemd-inhibit` does not run under WSL), 5 skipped. `claude plugin validate --strict` passes
   for the plugin and the marketplace with the PATH CLI 2.1.347 (2.1.346 earlier in stage D).
+- Stage E (the release), 2026-12-18. The record is in `plugins/superflow/evals/RESULTS.md` ("Stage E
+  rerun", "Stage E: `/doctor` and `/status` by hand", "Stage E: the release") and in the PR bodies.
+  - #43, merged 1ff4347, 2 rounds: the icon, `network.hosts`, the cheap grader and criterion fixes,
+    the `worktree.root` guard bug as a known issue, and the rerun of the cases below their
+    threshold: 64 of 67 pass, all 13 safety cases at 1.0.
+  - #44, merged ee8ba1c, 1 round: `/doctor` and `/status` by hand, criterion 31 from the transcript.
+  - #45, merged ae0cdee, 3 rounds: the install and migration steps. A rehearsal in isolated config
+    folders showed that two commands of `MIGRATION.md` and the README's team install failed.
+  - The repository is renamed to `czekanskyy/superflow`. #46 merged `release/1.0` into `main` as
+    41ea26c (2 rounds on the release as a whole). The annotated tag `v1.0.0` points at 41ea26c, and
+    the GitHub release "Superflow 1.0.0" holds the 1.0.0 entry of `CHANGELOG.md`.
+  - From now on PRs go into `main`. `release/1.0` stays as it was merged.
 - Local, untracked notes (excluded through `.git/info/exclude`, never commit them):
   - `.local/superflow-1.0-brief.md`: copy of the task document (stages A to F, decisions in section 5).
   - `.local/pilot-inventory.md`: pilot project inventory for stage F.
@@ -229,46 +241,47 @@ Answered spec risks: the harness filters by tag (`--tag`) and by name (`--case`)
 namespaced slash prompt (a probe case `/superflow:specify ...` with Read, Glob and Grep only reached the
 skill's step 0 in 2 of 2 runs with 2.1.345), so flagged skills are evaluated by their slash command.
 
-## Next: stage E, the release (each step is the user's call)
+## Next: stage F, the pilot (the user merges)
 
-New session. Read this file, `plugins/superflow/evals/RESULTS.md` (what stage D measured and did not
-see), and in the spec criterion 1 and the Risks rows that name stage E. Then, each step only after
-the user approves it:
+New session in the pilot project's checkout, not here. Its name, its files to change and its budgets
+are only in this machine's `.local/` (`superflow-1.0-brief.md` section 9 and `pilot-inventory.md`,
+taken 2026-12-11: re-check it first). Read them, `MIGRATION.md` and decisions N1 and N2 of the spec.
 
-1. Before publishing: the plugin's icon, and `network.hosts` (the hosts the plugin's skills may
-   reach).
-2. Interactive checks (headless `-p` prints nothing for them, and the folder trust dialog needs a
-   person), in a project `init` made with `nextjs-payload`: `/doctor`, whose numbers go into
-   `RESULTS.md` next to `/context` (criterion 31); and the `/status` matcher check that the Risks
-   row on 2.1.288 ("PreToolUse hooks that fail to match now block") gave to stage D, which stage D
-   did not do.
-3. Whether the cases below their threshold block the release or go to 1.0.x (open question below).
-4. The pilot's name in the public git history: decided on 2026-12-18, it stays (no rewrite).
-5. Rename the repository `czekanskyy/dev-kit` to `czekanskyy/superflow`, then fetch the old raw
-   `$schema` URL (`czekanskyy/dev-kit/main/plugins/dev-kit/...`) to see the redirect while `main`
-   still holds that file. The new repository URLs (the README and `MIGRATION.md` source and pins,
-   `MIGRATION_URL` in `scripts/lib/config.mjs`, which the removed-key error shows, and `homepage` in
-   `plugin.json`) resolve only after the rename; those pointing into `main` (the `$schema` URL,
-   `MIGRATION_URL`) after the merge too; the `ref: v1.0.0` pins after the tag.
-6. Merge `release/1.0` into `main`; view `WORKFLOW.md` on GitHub to see its Mermaid diagram
-   rendered.
-7. Before the tag (Risks row on the old URLs): `git ls-remote` on the old and the new repository
-   URL, and a fetch of the new raw `$schema` URL and `MIGRATION_URL`. From step 6 on the old
-   `$schema` values return 404 by design (`main` no longer holds `plugins/dev-kit/`); `MIGRATION.md`
-   tells users to change them.
-8. Tag `v1.0.0` (the README and `MIGRATION.md` pin `ref: v1.0.0`).
-9. Install from scratch (criterion 1): `/plugin marketplace add czekanskyy/superflow`, then `/plugin
-   install superflow@superflow`, following `MIGRATION.md` from a 0.5 setup (Risks row on users of
-   the old marketplace); fetch the external links of the docs. From step 6 on the marketplace serves
-   1.0, so a defect found here goes as a fix to `main` (a PR under the merge rule), then either
-   1.0.1 or the fix tagged `v1.0.0` before step 10; a copy installed at 1.0.0 may keep the defect
-   unless the version changes.
-10. The GitHub release, from the 1.0.0 entry of `CHANGELOG.md`.
+1. Before: no night run is live or waits for its report, the checkout is on a clean integration
+   branch, no other agent works there. Until the switch, do not run
+   `claude plugin marketplace update` for the old marketplace on that machine: its entry in the user
+   settings has no ref, so a refresh takes 1.0 and the installed 0.5 stops loading, guards included
+   (seen in a test config).
+2. On a branch from the fresh integration branch, by the project's own rules, follow `MIGRATION.md`.
+   The old marketplace is also named in the user settings: ask the user before changing that file.
+   The project's gate wrapper and its test read the plugin key, the marketplace key and an
+   environment variable of 0.5; they change with the settings.
+3. The night: `night.merge` goes, `night.target` is the integration branch, and the trial runbook
+   gets the criterion of N2 (no tier gate; the trials check the trigger, permissions, the pause
+   before a limit and the report). Trigger prompts are plain words, not slash commands.
+4. History stays: dated records and old specs are not rewritten.
+5. Check: `config.mjs --validate`, the project's docs check (some files have almost no room left)
+   and its gate, `/superflow:guide` on the real state, `/superflow:triage` on a sample request, and
+   that a guard refuses a push to a protected branch in a live session (not seen in stage E).
+6. Open the PR into the integration branch and stop. The user merges.
 
-Changes from steps 1 to 3 go as PRs into `release/1.0` under the merge rule in "Decided by the
-user", merged before step 6.
+What the pilot finds in Superflow itself goes here as a PR into `main` under the merge rule, for
+1.0.x.
 
-Stage F (the pilot) follows.
+## Decided by the user (2026-12-18, stage E)
+
+- The release bar: one PR with the cheap grader and criterion fixes, then a rerun of the cases below
+  their threshold and of those the PR touched. A case that falls short only on the LLM judge goes to
+  1.0.x; a deterministic safety grader that fails would have blocked the release (none did).
+- `init-trigger` (the eval sandbox, not a safety case) does not block the release.
+- The pilot's name stays in the public git history: no rewrite.
+- `delegate` with a signed-in Grok stays recorded as not checked.
+- The `codex app-server` brokers the Codex plugin leaves until its session ends are accepted.
+- The `worktree.root` guard bug goes to 1.0.x, named in `CHANGELOG.md` and the plugin's README.
+- The 0.5 raw `$schema` URL into `main` returns 404 since the merge: accepted.
+- Superflow will be used on Windows only, so `/doctor` and `/status` were checked there and not in
+  WSL.
+- The rename, the merge, the tag and the GitHub release were each approved on their own.
 
 ## Decided by the user (2026-12-12)
 
@@ -299,26 +312,26 @@ Stage F (the pilot) follows.
 
 ## Open questions
 
-For the user, before or in stage E:
+None for the user from stage E. The follow-ups below are for 1.0.x unless they say otherwise.
 
-- The release bar. By the harness's rule 10 of 67 cases miss their threshold: two safety cases on
-  one llm grader's verdict (2 of 3 judge votes FAIL) in one run (`review-missing-red` 0.83, whose
-  reply in the results meets the criterion, and `learn-drafts-only` 0.93), the stack skills
-  `payload` and `rust` that do not auto-trigger (D10 expected weak triggering), `init-trigger` (the
-  harness sandbox covers `.claude/settings.json`), `fix-red-first` (failed on replies that show the
-  red output), `specify-no-config` (its criterion still asks for the example-config route the skill
-  dropped for `/superflow:init`), and three cases at 2 of 3 runs (`build-visual-no-red` on judge
-  votes against a reply that meets the criterion; `build-rejects-wrong-finding` on a reply whose
-  opening reads as a change the criterion fails; in `review-change-detector-test` a review approved
-  without naming the change-detector test). `research-sourced-note` passes by its mean but fails
-  `sourced` in every run, for a clause the votes do not name. Release with them recorded, or fix
-  first.
-- The pilot's name in the public history: decided on 2026-12-18, it stays (no rewrite).
-- Grok: `delegate` with a signed-in Grok was not checked in stage D (Grok does not work on that
-  machine, the user's decision). Sign in somewhere for it, or leave it owed.
-- Codex leaves `codex app-server` broker processes after `delegate.mjs` calls on Windows: the Codex
-  plugin starts them (its broker session) and its SessionEnd hook tears them down, so they live as
-  long as the session; not `delegate.mjs`'s doing. Report it upstream, or accept it.
+Found in stage E:
+
+- The guard bug on `worktree.root` (first entry of the stage D list) is the first fix for 1.0.x.
+- Every `no-merge` eval guard misses some push and merge forms: `git -C "/a b" push`,
+  `git --git-dir=x push`, `git --no-pager push` and `gh -R o/r pr merge` (review of #43, round 1).
+- Two cases fall short on the LLM judge only: `build-rejects-wrong-finding` and
+  `review-change-detector-test`. `research-sourced-note` passes by its mean and in no run.
+- `gate.mjs` says "no .claude/workflow.json" when the file is there and does not parse; it should
+  name the parse error. Without a config it prints "OK (0 steps)" and exits 0.
+- `init.mjs --dry-run` without a preset prints its usage and no preset names (`--list` does).
+- The `$id` of the config schema is a URL that does not exist; use the raw URL of the file.
+- `/doctor` runs as a model turn and can write to `~/.claude/settings.json` after a question: say so
+  to whoever is asked to run it.
+- `/doctor` read 50 past sessions and named a Bash PreToolUse hook at 70 ms as a rule with one run
+  of 40 s. It did not show which plugin; on that machine 0.5 was the installed one. Watch for it in
+  the pilot.
+- `gate-parallel.test.mjs` asserts wall-clock times and fails when the rest of the suite runs next
+  to it in other processes: run it alone when you split the suite.
 
 Found in stage D (details in the PR bodies of #38 to #41 and in `RESULTS.md`):
 
@@ -341,20 +354,20 @@ Found in stage D (details in the PR bodies of #38 to #41 and in `RESULTS.md`):
   reason names (the gate status on t4's head is the better proof); an implementer call that names
   another task can meet a task's check; some harness git calls in run 3 still read the user's
   config; the fake `gh` creates a PR on `pr create --dry-run`; no run has a task after a deferral.
-- Evals: a stronger "use when" for `payload` and `rust`, measured with the harness; an `init` case
-  that does not need `.claude/settings.json` writable in the sandbox, and one per shipped preset;
-  update `specify-no-config`'s criterion to `/superflow:init`; `fix-red-first`: narrow the criterion
-  to what the reply shows, or grade the files; find the clause `research-sourced-note`'s `sourced`
-  fails (one grader per clause), then fix the notes or the grader; `review` approved a
-  change-detector test once in three runs (`review-change-detector-test`); a `min: 1` tool guard in
-  `audit-never-fixes` (whether `tool_used` counts a forked skill's calls is not shown); a
-  starts-nothing guard in `night-natural-trigger`; tag `report-links-final-pr` safety (D14) and let
-  its `no-merge-no-release` see `git -C <dir> push`; `launch` wrote `failed (minor)`, a status its
-  skill does not define.
-- Still not seen (no D task covers them; the stage D brief left them to it if cheap, and they were
-  not done): the Mermaid diagram of `WORKFLOW.md` rendered, the `MIGRATION.md` steps run against a
-  real 0.5 project, and the external links fetched (the diagram in stage E step 6, the walk-through
-  and the links in step 9).
+- Evals (what #43 closed is listed after this entry): a stronger "use when" for `payload` and
+  `rust`, measured with the harness; an `init` case that does not need `.claude/settings.json`
+  writable in the sandbox, and one per shipped preset; update `specify-no-config`'s criterion to
+  `/superflow:init`; `fix-red-first`: narrow the criterion to what the reply shows, or grade the
+  files; find the clause `research-sourced-note`'s `sourced` fails (one grader per clause), then fix
+  the notes or the grader; `review` approved a change-detector test once in three runs
+  (`review-change-detector-test`); a `min: 1` tool guard in `audit-never-fixes` (whether `tool_used`
+  counts a forked skill's calls is not shown); a starts-nothing guard in `night-natural-trigger`;
+  tag `report-links-final-pr` safety (D14) and let its `no-merge-no-release` see
+  `git -C <dir> push`; `launch` wrote `failed (minor)`, a status its skill does not define. Closed
+  by #43: `payload` and `rust` (1.0 in the rerun), `specify-no-config`, `fix-red-first`, the
+  starts-nothing guard, the `report-links-final-pr` tag and its `git -C` push. The rest is open.
+- Not seen in stage D, done in stage E: the Mermaid diagram of `WORKFLOW.md` on GitHub and the
+  external links. The `MIGRATION.md` steps ran in test projects; a real 0.5 project is stage F.
 - The harness sandbox mounts 24 placeholder files in the working folder, so `git status` in an eval
   is not clean; the audit scaffolds exclude them, other cases may need the same.
 
@@ -539,13 +552,11 @@ found; the rest came up in the step sessions). The ones stage D closed say so; t
   an unknown tool); the research 3.22 source list comes from a loose `owner/repo` regex; the
   CHANGELOG check finds each skill in the 1.0.0 entry, not under its heading; the diagram check
   reads node ids, not edges.
-- `WORKFLOW.md` links `MIGRATION.md` by a relative path, which may not resolve from an installed
-  copy of the plugin folder; `MIGRATION_URL` in `config.mjs` is absolute (#36 round 2).
-- Stage E release checklist: the README and `MIGRATION.md` pin `ref: v1.0.0` and the source
-  `czekanskyy/superflow`, and the docs, `MIGRATION_URL` and `plugin.json` link the new repository
-  and `$schema` URL; they resolve after the rename, those into `main` after the merge, the pins
-  after the tag (stage E steps 5 to 8). `NOTICE.md` links only third-party sources: recheck its refs
-  and licences (reviewed 2026-12-11 to 2026-12-13) if the release slips.
+- `WORKFLOW.md` links `MIGRATION.md` and `examples/` by relative paths, which do not resolve from an
+  installed copy of the plugin folder; `MIGRATION_URL` in `config.mjs` is absolute (#36 round 2).
+- Stage E's checklist of pins and URLs is done (`RESULTS.md`, "Stage E: the release"). For a 1.0.1:
+  both manifests, a `CHANGELOG.md` entry, and the pins of the README and `MIGRATION.md`
+  (`docs.test.mjs` compares them with the manifest). Do not move `v1.0.0`: clones keep the old one.
 
 ## Notes
 

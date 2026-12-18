@@ -16,9 +16,10 @@ fails.
 - Let a 0.5 night run that is still armed end first (see "The night model").
 - Give a project on your machine that stays on 0.5 for now its own install, pinned to the 0.5 tag:
   without a ref the marketplace follows the default branch, which holds only Superflow from 1.0.0
-  on. If your user settings name the marketplace (`extraKnownMarketplaces["dev-kit"]`), first add
-  `"ref": "v0.5.0"` to the source of that entry. Then run in the folder of that project (both
-  commands write its `.claude/settings.json`):
+  on. Do not refresh a marketplace entry without a ref while you still need 0.5: the installed copy
+  then no longer loads, and its guards stop. If your user settings name the marketplace
+  (`extraKnownMarketplaces["dev-kit"]`), first add `"ref": "v0.5.0"` to the source of that entry.
+  Then run in the folder of that project (both commands write its `.claude/settings.json`):
 
   ```text
   claude plugin marketplace add czekanskyy/dev-kit#v0.5.0 --scope project
@@ -57,7 +58,9 @@ settings are your administrator's):
    ```
 
    The second command works on the whole machine: it also uninstalls `dev-kit` in your other
-   projects, and their guards stop. While one of them stays on 0.5, skip that command.
+   projects, and their guards stop. While one of them stays on 0.5, skip that command. If they all
+   move, do this step once: in the next project it fails, because 0.5 is already gone, and you go on
+   with step 4.
 
 4. Each teammate adds the new marketplace and installs the new plugin once, in the project folder:
 
@@ -67,12 +70,14 @@ settings are your administrator's):
    ```
 
    The first command is needed: `claude plugin install` does not add the marketplace the settings
-   file names, and fails with `Plugin "superflow" not found in marketplace "superflow"`.
+   file names, and fails with `Plugin "superflow" not found in marketplace "superflow"`. If the
+   first command says that the source does not match your user settings, you added `superflow` there
+   without a ref: set `"ref": "v1.0.0"` in that entry and run it again.
 
 If you installed 0.5 for yourself (your user settings enable it), choose one:
 
-- Every project moves: do steps 1 and 2 in your user settings, and use `--scope user` in place of
-  `--scope project` in steps 3 and 4.
+- Every project moves: do steps 1 and 2 in your user settings as well, and use `--scope user` in
+  place of `--scope project` in steps 3 and 4.
 - One project stays on 0.5: leave your user settings out of steps 1 and 2. In step 3 run only
   `claude plugin uninstall dev-kit@dev-kit --scope user`. Do steps 1, 2 and 4 for each project that
   moves, in its own settings file and folder.
@@ -189,6 +194,7 @@ With `worktree.root` set to a folder inside the repository, ignore that folder t
 - New optional key `commands.dev`: the command that starts your dev server. `prove` runs it for
   browser checks when no dev server from this checkout is running.
 - The three PreToolUse guard hooks now block when they fail (`onFailure: "block"`), so a guard that
-  crashes in a day session blocks the tool call instead of letting it through. If that stops your
-  work, switch the plugin off for yourself with
-  `claude plugin disable superflow@superflow --scope local`, and report the crash.
+  cannot start or finish in a day session blocks the tool call instead of letting it through. An
+  error the guard catches itself still lets most calls through by day, as in 0.5, and refuses them
+  at night. If a block stops your work, switch the plugin off for yourself with
+  `claude plugin disable superflow@superflow --scope local`, and report it.

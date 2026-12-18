@@ -3,7 +3,8 @@
 What stage D of `specs/superflow-1.0.md` measured before the 1.0.0 release: the three integration
 runs and the unit suite (task D.1), then every eval through `claude plugin eval`, the context cost
 and `claude plugin validate --strict` (task D.2, criteria 31 and 34). The stage E rerun of the cases
-below their threshold and of the cases its fixes touched follows the D.2 section.
+below their threshold and of the cases its fixes touched follows the D.2 section; the checks of the
+release itself (the rename, the URLs, the install) are in "Stage E: the release".
 
 ## Integration runs (D.1)
 
@@ -400,14 +401,63 @@ with `/context` (above). `/context` was not run again.
 plugins/superflow` pass at every head of stage D, on Windows with Claude Code 2.1.346 and, later
 in the stage, 2.1.347.
 
+## Stage E: the release
+
+On 2026-12-18, the steps of `docs/handoff-1.0.md` that only the rename, the merge into `main` and
+the tag make possible.
+
+Heads: `release/1.0` at ae0cdee, merged into `main` as 41ea26c with the same tree; `v1.0.0` points
+at 41ea26c. At ae0cdee on Windows the unit suite gives 2166 tests, 2160 pass, 0 fail, 6 skipped, and
+both `claude plugin validate --strict` pass (Claude Code 2.1.353).
+
+| Check | After the rename, before the merge | After the merge | After the tag |
+|---|---|---|---|
+| `git ls-remote`, old and new repository URL | both answer, same refs | same refs | same refs, `v1.0.0` on both |
+| The 0.5 raw `$schema` URL into `main` | 200, served under the old name, no HTTP redirect | 200 from the cache for some minutes, then 404 (accepted by the user) | 404 |
+| The same file at the tag `v0.5.0`, old name | 200 | 200 | 200 |
+| The new raw `$schema` URL | 404 | 404 from the cache, then 200, the file equals the checkout | 200 |
+| `MIGRATION_URL` with its anchor | 404 | 200 | 200 |
+
+Links: 58 external URLs in the README, `MIGRATION.md`, `CHANGELOG.md`, `NOTICE.md`, the plugin's
+docs, skills and scripts at `v1.0.0`; 57 answer 200. The other is the `$id` of the config schema, a
+name and not a link (`https://github.com/czekanskyy/superflow/schema/workflow.schema.json`, 404).
+
+`WORKFLOW.md` on GitHub renders its Mermaid diagram. The last group (Release) is cut at the frame's
+lower edge; GitHub's pan buttons move the view.
+
+Install from scratch (criterion 1), each in an isolated config folder (`CLAUDE_CONFIG_DIR`), on
+Ubuntu with Claude Code 2.1.346:
+
+- `marketplace add czekanskyy/superflow` and `install superflow@superflow` (the README's commands in
+  their `claude plugin` form) install 1.0.0; the copy passes `validate --strict`. `init.mjs` with
+  the preset `nextjs-payload` in an empty project and `config.mjs --validate` pass.
+- The README's team install at the pin `init` writes: both commands exit 0, the copy comes from
+  41ea26c and equals the tag's folder apart from an `.in_use` marker of the CLI, and the settings
+  file stays as `init` wrote it.
+- The installed plugin offers 27 commands, all `/superflow:<name>`. `/superflow:guide`, run headless
+  from the installed copy (`--plugin-dir` on that folder, because the isolated config has no
+  sign-in; `node`, `git` and read tools allowed), read the config, named the state and proposed
+  `triage`.
+- `MIGRATION.md`, its commands taken from the file by a script: a team project at project scope, a
+  user-scope install where every project moves, and one where a project stays on 0.5 all end with
+  the right plugin in the right projects, every command at exit 0. The project-scope route also
+  passes on Windows with 2.1.353. The first rehearsal, before the merge, found two commands that
+  failed as written; #45 fixed them.
+- A 0.5 marketplace entry without a ref, refreshed after the merge: the installed 0.5 copy no longer
+  loads ("not found in marketplace"). Not refreshed, it keeps working.
+
+Not seen: an interactive install with `/plugin`, what a session adds by itself after the trust
+dialog, managed settings, and the migration of a real project (stage F).
+
 ## Not seen in stage D
 
 - A real GitHub: the integration runs use a local bare repository and a fake `gh`.
 - A night longer than its queue: run 3 asked for four hours and ended when its four tasks were
   done, after about five minutes.
 - The integration runs on Windows: they ran on WSL only.
-- A Mermaid diagram rendered by GitHub or an editor.
-- A walk-through of `MIGRATION.md` on a real 0.5 project.
+- A Mermaid diagram rendered by GitHub or an editor: seen in stage E.
+- A walk-through of `MIGRATION.md` on a real 0.5 project: stage E followed its commands in test
+  projects only.
 - `delegate` with a signed-in Grok CLI: not checked, Grok does not work on this machine.
 - `/doctor` in the `init`-made project (criterion 31): still not seen there; stage E ran it by hand
   in this repository, see the context cost section.

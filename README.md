@@ -3,8 +3,10 @@
 A Claude Code plugin for running software work as **one orchestrator, four task tiers and hard local
 gates**. The main session triages each request, hands the work to a small set of focused agents,
 runs a local quality gate, gets an independent review and merges into your integration branch only
-when the gate is green. Guard hooks block the dangerous parts (pushing to protected branches, editing
-generated files, reading secrets, attributing commits to tools) no matter what an agent decides.
+when the gate is green. Guard hooks block the dangerous parts (pushing to protected branches,
+editing generated files, reading secrets, attributing commits to tools) no matter what an agent
+decides. Which branches are protected and which files are generated comes from your project's
+config, so set it up first (`/superflow:init`).
 
 It covers the way from idea to release: shaping a vague idea, the spec, building with a test rule
 per tier, evidence for each acceptance criterion, review, an unattended night run that ends in one
