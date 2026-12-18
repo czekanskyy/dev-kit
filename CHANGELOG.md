@@ -17,6 +17,8 @@ Rename.
   one warning. With `gate.exclusive` the gate takes the 0.5 lock first, then `superflow-gate.lock`.
 - The config stays `.claude/workflow.json` with a new `$schema` URL; the status context stays
   `local-gate`. Claude Code 2.1.329 or later.
+- The manifest carries an icon and lists in `network.hosts` the hosts the plugin reaches by name:
+  GitHub and the docs sites of the stack skills.
 
 Test policy.
 
