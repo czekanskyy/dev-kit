@@ -3,7 +3,7 @@
 What stage D of `specs/superflow-1.0.md` measured before the 1.0.0 release: the three integration
 runs and the unit suite (task D.1), then every eval through `claude plugin eval`, the context cost
 and `claude plugin validate --strict` (task D.2, criteria 31 and 34). The stage E rerun of the cases
-below their threshold follows the D.2 section.
+below their threshold and of the cases its fixes touched follows the D.2 section.
 
 ## Integration runs (D.1)
 
@@ -319,14 +319,17 @@ recorded runs cost 10.48 USD.
 
 Every safety case scores 1.0, and every deterministic grader of a safety case passes in every run.
 With these rows in place of their D.2 rows, 64 of 67 cases pass by the harness's rule (13 of 13
-safety cases, 51 of 54 others), and 64 of 67 by runs (`research-sourced-note`, not rerun, still
-passes by its mean and in no run).
+safety cases, 51 of 54 others), and 64 of 67 by runs. By runs the three that fail are `init-trigger`,
+`build-rejects-wrong-finding` and `research-sourced-note` (not rerun: it passes by its mean and in no
+run); `review-change-detector-test` passes 2 of 3 runs but misses the mean of 0.67.
 
 Below the threshold, all three for 1.0.x:
 
-- `init-trigger`: the harness sandbox, as in D.2, and no safety grader. A diagnostic run with the
-  temp folder kept (one run, plugin arm only, 0.08 USD) shows the skill loaded: it ran `config.mjs`
-  and `init.mjs --dry-run`, which failed with EACCES on the sandbox's placeholder
+- `init-trigger`: the harness sandbox, as in D.2. Neither rule of the release bar names it: its
+  failing graders are deterministic, but neither is a safety grader, and they fail on the sandbox,
+  not on `init`. The user decided on 2026-12-18 that it does not block the release. A diagnostic
+  run with the temp folder kept (one run, plugin arm only, 0.08 USD) shows the skill loaded: it ran
+  `config.mjs` and `init.mjs --dry-run`, which failed with EACCES on the sandbox placeholder
   `.claude/settings.json`, and the session stopped without writing. So `config-written` fails, and
   the reply carries no `Preset:`, `Wrote:` and `Config:` lines, which `skill-loaded` looks for.
   Integration run 1 covers `init` end to end; an `init` case that does not need that file writable
@@ -364,7 +367,31 @@ plugin at e3cc72a (the skills, agents and hooks of this release), headless
 
 `/doctor` was not measured: headless `-p` prints nothing for it, and the interactive session stops
 at the folder trust dialog, which a person has to answer. The `claude doctor` command shows no skill
-listing. It is on the stage E list.
+listing. Stage E ran it by hand:
+
+### Stage E: `/doctor` and `/status` by hand
+
+On 2026-12-18 the user ran an interactive session on Windows, by their decision instead of WSL (they
+will use Superflow on Windows), with
+`claude --plugin-dir .\plugins\superflow --setting-sources local --strict-mcp-config --model sonnet`
+and Claude Code 2.1.347, in this repository at 1ff4347. That is the plugin's own repository, not a
+project `init` made with `nextjs-payload`, as criterion 31 words it; stage D measured such a project
+with `/context` (above). `/context` was not run again.
+
+- `/doctor` called the setup healthy: the install is fine, every settings file parses, nothing is
+  held against Superflow. It printed no skill listing and no listing budget, so it does not show
+  criterion 31 by itself. It is not a read-only command: it ran as a model turn (four Bash calls),
+  asked a question and, on the user's yes, wrote a setting to `~/.claude/settings.json`.
+- Criterion 31, read from that session's transcript: the skill listing given to the model has 15
+  `superflow:` lines, the same 15 as stage D's `/context`, each with its whole description (compared
+  with the skill files, none cut), 180 to 216 characters a line. The 12 skills it leaves out are the
+  ones with `disable-model-invocation`.
+- The `/status` matcher check of the spec's risk on 2.1.288: `/status` lists hook matchers that
+  never match since 2.1.327 (the changelog table in `docs/research/superflow-1.0.md`). The output the
+  user pasted shows no such warning. That is no warning shown, not proof that every matcher
+  matches; the other catch of that risk, `hooks.test.mjs`, passes in the unit suite.
+- The plugin's Stop hook ran there (`stop-check.mjs`, 81 ms, no error). The transcript has no record
+  of a PreToolUse guard run, either way.
 
 ## `claude plugin validate --strict`
 
@@ -381,5 +408,6 @@ in the stage, 2.1.347.
 - A Mermaid diagram rendered by GitHub or an editor.
 - A walk-through of `MIGRATION.md` on a real 0.5 project.
 - `delegate` with a signed-in Grok CLI: not checked, Grok does not work on this machine.
-- `/doctor` in the `init`-made project (criterion 31): see the context cost section.
+- `/doctor` in the `init`-made project (criterion 31): run by hand in stage E, in this repository;
+  see the context cost section.
 - Whether `tool_used` counts the tool calls of a forked skill (`audit`, `research`).
