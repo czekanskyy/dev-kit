@@ -1,5 +1,26 @@
 # Changelog
 
+## Unreleased
+
+Guard.
+
+- A recursive `grep` (or `rg` with `--hidden`, `-u` or `--no-ignore`) that names only files is no longer
+  refused because the current folder holds a secret file: `grep -rn x docs/map.md` and
+  `grep -rn x docs/map/*.md` run next to a `.env`. The pattern is no longer read as a path, so
+  `grep -rn apps docs/map.md` is not checked as a search of `apps`. A path with wildcards is checked by
+  what it matches, so `grep -rn x apps/*/.env*` and a search of `*` next to a folder with a secret
+  file are refused. A search without a path, or with one the guard cannot place, still counts as a search
+  of the folders it names, or of the current folder when it names none.
+- `cat`, `head`, `cp`, a plain `grep` and the other readers are checked for a secret file matched by a
+  wildcard in the folder and in the file name at once: `cat apps/*/.env*` passed in 1.0.0.
+- A word such as `[` or `[z-a]` (`grep "[" notes.md`) made the guard fail. By day a failing guard only
+  asks about a push, a merge or a delete and lets the rest of the command through, so
+  `grep "[" notes.md; cat .env` passed in 1.0.0. The word is read as plain text now.
+- A commit message or pull request text may name `CLAUDE.md` and a command that manages the `claude` CLI
+  (`claude plugin validate`, `claude --version`). A command that starts a session (`claude -p`,
+  `claude agents`) may be named where the text says to run it, and in a fenced code block. Attribution is
+  refused as before, also when such a command is named as the author.
+
 ## 1.0.0
 
 dev-kit is now Superflow: plugin and marketplace `superflow`, installed as `superflow@superflow`.

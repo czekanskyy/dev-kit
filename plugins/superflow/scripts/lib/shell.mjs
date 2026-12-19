@@ -15,8 +15,8 @@ export function baseName(cmd) {
 
 /**
  * Splits a command line into simple commands.
- * Returns [{argv, raw, envAssignments, heredoc, herestring, redirects, wrappers,
- *           fromXargs, fromFind, pipeline, pipeIndex, depth}]
+ * Returns [{argv, rawArgv (the same words as written, quotes included), raw, envAssignments, heredoc, herestring, redirects, wrappers,
+ *           fromXargs, fromFind, pipeline, pipeIndex, depth, inParens (written inside a `( ... )` subshell)}]
  * Commands found inside $(...), backticks, <(...), bash -c, eval, find -exec and
  * here-documents fed to a shell are included as separate entries.
  */
@@ -72,6 +72,7 @@ function lex(src, pos, stopAtParen, out, depth, state, ps = false) {
       cmd.pipeline = pipeline;
       cmd.pipeIndex = pipeIndex;
       cmd.sep = sep;
+      cmd.inParens = parenDepth > 0;
       out.push(cmd);
       if (sep === '|' || sep === '|&') pipeIndex++;
       else {
@@ -566,6 +567,7 @@ function finalize(rc, state) {
   const argv = words.map((w) => w.value);
   const cmd = {
     argv,
+    rawArgv: words.map((w) => w.raw),
     raw: rc.raw ?? '',
     envAssignments,
     heredoc: rc.heredoc,
@@ -579,6 +581,7 @@ function finalize(rc, state) {
     depth: rc.depth,
     dialect: rc.ps ? 'powershell' : 'bash',
   };
+  if (rc.inParens) cmd.inParens = true;
   if (flags.chdir !== undefined) cmd.chdir = flags.chdir;
   if (flags.split) cmd.envSplit = true;
   if (flags.options) cmd.envOptions = true;
