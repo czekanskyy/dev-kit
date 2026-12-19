@@ -7,11 +7,14 @@ Guard.
 - A recursive `grep` (or `rg` with `--hidden`, `-u` or `--no-ignore`) that names only files is no longer
   refused because the current folder holds a secret file: `grep -rn x docs/map.md` and
   `grep -rn x docs/map/*.md` run next to a `.env`. The pattern is no longer read as a path, so
-  `grep -rn apps docs/map.md` is not checked as a search of `apps`. A search without a path, or with one
-  the guard cannot place, still counts as a search of the current folder.
-- A commit message or pull request text may name `CLAUDE.md` and a command of the `claude` CLI with its
-  subcommand or first option (`claude plugin validate`, `claude --version`). Attribution is refused as
-  before, also when such a command is named as the author.
+  `grep -rn apps docs/map.md` is not checked as a search of `apps`. A path with wildcards is checked by
+  the folders it matches, so `grep -rn x apps/*/.env*` and a search of `*` next to a folder with a secret
+  file are refused. A search without a path, or with one the guard cannot place, still counts as a search
+  of the folders it names, or of the current folder when it names none.
+- A commit message or pull request text may name `CLAUDE.md` and a command that manages the `claude` CLI
+  (`claude plugin validate`, `claude --version`). A command that starts a session (`claude -p`,
+  `claude agents`) may be named where the text says to run it, and in a fenced code block. Attribution is
+  refused as before, also when such a command is named as the author.
 
 ## 1.0.0
 

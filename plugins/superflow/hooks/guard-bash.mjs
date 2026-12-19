@@ -39,22 +39,23 @@ export const ATTRIBUTION_PATTERNS = [
   /\bcursor ai\b/i,
   /\bas an ai\b/i,
 ];
-/** "claude" as a word, except in paths such as .claude/settings.json or a/claude/x, and in CLAUDE_NAMES. */
+/** "claude" as a word, except in paths such as .claude/settings.json or a/claude/x, and where namesClaude says it is a name. */
 const CLAUDE_WORD = /(?<![./])\bclaude\b/i;
-/**
- * What a text may name without attributing anything: the project file CLAUDE.md, and a command of the
- * claude CLI with its subcommand or first option (`claude plugin install x`, `claude --version`), in
- * the case both are written in. The words stand on one line: "Reviewed-by: claude" followed by a line
- * that starts with "plugin" is no command.
- */
-const CLAUDE_NAMES =
-  /\b(?:CLAUDE|claude)(?:\.local)?\.md\b|\bclaude +(?:(?:plugins?|mcp|auth|auto-mode) +[a-z]|(?:doctor|install|setup-token|update|upgrade)\b|(agents\b|--?[a-z]))/g;
-/** The words before a command that make it the author of the text: "made with `claude -p`", "Author: claude -p". */
-const AUTHOR_LEAD =
-  /(?:\b(?:made|written|authored|created|implemented|coded|built|developed|drafted|prepared|produced|composed|assisted|powered)\b[^.\n]{0,20}?\b(?:by|with|using|via|through|from|help of)|\bauthors?:)[\s:`"'*_([]*$/i;
-/** `claude agents` and a command with an option are sessions that can write code, so a plain "by" is enough. */
-const BY_LEAD = /\bby[\s:`"'*_([]*$/i;
-
+/** The project file CLAUDE.md, or `claude` with the word after it and the start of the next one, in the case both are written in, on one line. */
+const CLAUDE_MENTION = /\b(?:CLAUDE|claude)(?:\.local)?\.md\b|\bclaude +(--?[a-z][\w-]*|[a-z][a-z-]*)( +(?:--?)?[a-z])?/g;
+/** Subcommands that take a subcommand of their own, and those that do not; neither writes code. */
+const CLAUDE_GROUPS = new Set(['plugin', 'plugins', 'mcp', 'auth', 'auto-mode']);
+const CLAUDE_COMMANDS = new Set([
+  'accept-program', 'attach', 'doctor', 'gateway', 'import', 'install', 'kill', 'logs', 'purge', 'respawn', 'rm', 'setup-token', 'stop', 'update', 'upgrade',
+]);
+const CLAUDE_INFO = new Set(['--version', '-v', '--help', '-h', 'doctor', 'setup-token']);
+/** Right before a command: quotes and markup, then words that credit it, or an article that makes "claude plugin" plain English. */
+const CREDIT_LEAD =
+  /(?:\b(?:made|written|authored|created|implemented|coded|built|developed|drafted|prepared|produced|composed|assisted|powered)\s+(?:by|with|using|via|through)(?:\s+(?:the|an?))?|\bauthors?\s*:|-by\s*:)[\s`"'*_([]*$/i;
+const ARTICLE_LEAD = /\b(?:the|an?|our|my|your|this|that|its)\s+$/i;
+/** Right before a command: words that tell the reader to run it, or "tested with" at the start of a sentence. */
+const RUN_LEAD =
+  /(?:\b(?:run|runs|ran|start|starts|started|call|calls|type|launch|launches)|(?:^|\n\s*\n\s*|\n\s*[-*]\s+|[.:;!?(]\s+)(?:reproduced?|tested|checked|verified|measured|tried)\s+(?:with|using))[\s`"'*_([]*$/i;
 const READERS = new Set([
   'cat', 'less', 'head', 'tail', 'more', 'bat', 'batcat', 'type', 'grep', 'egrep', 'fgrep', 'rg', 'sed', 'awk',
   'gawk', 'cp', 'mv', 'base64', 'xxd', 'strings', 'source', '.', 'tac', 'nl', 'od', 'hexdump',
@@ -234,13 +235,27 @@ export const AUTHORSHIP_PATTERNS = [
   /\u{1F916}/u,
 ];
 
-/** The text without the file names and commands it may name (CLAUDE_NAMES); one named as the author stays in. */
-function withoutClaudeNames(text) {
-  return text.replace(CLAUDE_NAMES, (name, session, offset) => {
-    if (/\.md$/.test(name)) return ' ';
-    const before = text.slice(Math.max(0, offset - 60), offset);
-    return AUTHOR_LEAD.test(before) || (session && BY_LEAD.test(before)) ? name : ' ';
-  });
+/**
+ * True when the mention at `at` is a name and credits nobody. `word` is what follows `claude` (none for
+ * CLAUDE.md), `more` whether a word or an option follows that.
+ * - A command that manages the tool (`claude plugin install x`, `claude --version`) is a name, unless
+ *   the words before it credit it. A subcommand that could be plain English ("claude update the
+ *   docs", "the claude plugin") counts as a command only in a code span.
+ * - Any other one starts a session that can write code (`claude -p`, `claude agents`): a name only
+ *   where the text says to run it.
+ * - A line of a fenced block that starts with a command is one.
+ */
+function namesClaude(text, at, word, more) {
+  if (!word) return true;
+  const group = CLAUDE_GROUPS.has(word);
+  const manages = group || CLAUDE_COMMANDS.has(word) || CLAUDE_INFO.has(word);
+  if (!manages && !word.startsWith('-') && word !== 'agents' && word !== 'ultrareview') return false;
+  const before = text.slice(0, at);
+  if (/(?:^|\n)[ \t]*(?:\$ )?$/.test(before) && (before.match(/^[ \t]*(?:```|~~~)/gm) ?? []).length % 2 === 1) return true;
+  const near = before.length > 200 ? `.${before.slice(-200)}` : before;
+  const span = near.endsWith('`');
+  if (manages && (span || (!ARTICLE_LEAD.test(near) && (group ? more : CLAUDE_INFO.has(word))))) return !CREDIT_LEAD.test(near);
+  return RUN_LEAD.test(near);
 }
 
 /** Returns a description of the first forbidden marker in text, or null. authorshipOnly: only AUTHORSHIP_PATTERNS. */
@@ -252,7 +267,7 @@ export function forbiddenText(text, config, { authorshipOnly = false } = {}) {
     if (m) return `tool attribution "${m[0]}"`;
   }
   if (!authorshipOnly) {
-    const m = CLAUDE_WORD.exec(withoutClaudeNames(s));
+    const m = CLAUDE_WORD.exec(s.replace(CLAUDE_MENTION, (name, word, more, at) => (namesClaude(s, at, word, more) ? ' ' : name)));
     if (m) return `tool attribution "${m[0]}"`;
   }
   for (const p of config?.commit?.forbid ?? []) {
@@ -1215,8 +1230,45 @@ function isFolder(p, cwd) {
   }
 }
 
-/** Folders matched by one glob that are scanned one by one; past that the folder above them is, so one scan's limits hold. */
-const MAX_GLOB_DIRS = 20;
+/** Most names one glob may give; past that its folder is scanned as a whole. */
+const MAX_GLOB_NAMES = 5000;
+
+/** One name of a path with wildcards as a regex. In any case: file systems and the ranges of a locale differ. */
+function globName(seg) {
+  const body = seg.replace(/\[([!^]?)(\]?[^\]]*)\]|[\s\S]/g, (c, not, set) => {
+    if (set !== undefined) return `[${not ? '^' : ''}${set.replace(/[\\\]^[]/g, '\\$&')}]`;
+    return { '*': '.*', '?': '.' }[c] ?? c.replace(/[.+^${}()|[\]\\]/, '\\$&');
+  });
+  try {
+    // A class such as [[:alpha:]] is not read: any name may match.
+    return /\[[:.=]/.test(seg) ? /^/ : new RegExp(`^${body}$`, 'is');
+  } catch {
+    return /^/;
+  }
+}
+
+/** What one name of a glob matches in dir: like the shell, hidden names only when the name starts with a dot. */
+function globIn(dir, seg, cwd) {
+  const join = (n) => (dir.endsWith('/') ? `${dir}${n}` : `${dir}/${n}`);
+  if (!/[*?[]/.test(seg)) return [join(seg)];
+  const read = (d) => {
+    try {
+      return fs.readdirSync(toAbsolute(d, cwd), { withFileTypes: true }).filter((e) => seg.startsWith('.') || !e.name.startsWith('.'));
+    } catch {
+      return [];
+    }
+  };
+  if (seg !== '**') {
+    const re = globName(seg);
+    return read(dir).filter((e) => e.name === seg || re.test(e.name)).map((e) => join(e.name));
+  }
+  // dir and every folder below it, for the shells that read ** so (the others read it as *, which is part of that).
+  const below = [dir];
+  for (let k = 0; k < below.length && below.length <= MAX_GLOB_NAMES; k++) {
+    for (const e of read(below[k])) if (e.isDirectory() && !SCAN_SKIP_DIRS.has(e.name)) below.push(`${below[k].replace(/\/$/, '')}/${e.name}`);
+  }
+  return below;
+}
 
 /**
  * The folders a recursive search reads for one path argument: none when it names files only, null when
@@ -1229,19 +1281,20 @@ function searchedDirs(arg, cwd) {
   const p = normalizePath(expandHome(arg));
   const segs = p.split('/');
   const first = segs.findIndex((s) => /[*?[]/.test(s));
-  const rest = segs.slice(first).join('/');
-  if (first < 0 || /[$`{}()]|(^|\/)\.[.*?[]/.test(rest)) return null;
-  if (!/[/[]/.test(rest)) {
-    // Wildcards in the last name only: what they match.
-    const hits = expandArgGlob(p, cwd).slice(1);
-    if (!hits.length) return null;
-    const dirs = hits.filter((h) => isFolder(h, cwd) && !SCAN_SKIP_DIRS.has(path.posix.basename(h)));
-    if (dirs.length <= MAX_GLOB_DIRS) return dirs;
+  const rest = segs.slice(first);
+  if (first < 0 || /[$`{}()]|(^|\/)\.[.*?[]/.test(rest.join('/'))) return null;
+  const lead = segs.slice(0, first).join('/');
+  const head = /^([a-z]:)?$/i.test(lead) ? (p.startsWith('/') || lead ? `${lead}/` : '.') : lead;
+  let at = [head];
+  for (const seg of rest) {
+    at = at.flatMap((dir) => globIn(dir, seg, cwd));
+    if (at.length > MAX_GLOB_NAMES) return [head];
   }
-  // Any other glob: everything it can match lies under the folder before it.
-  const head = segs.slice(0, first).join('/');
-  const dir = /^([a-z]:)?$/i.test(head) ? (p.startsWith('/') || head ? `${head}/` : '.') : head;
-  return isFolder(dir, cwd) ? [dir] : null;
+  at = at.map((q) => [q, isFolder(q, cwd)]).filter(([, folder]) => folder !== null);
+  if (!at.length) return null;
+  // A glob that only starts with a wildcard does not name node_modules and the like: skipped, as in any scan.
+  const skips = /^[*?[]/.test(rest.at(-1));
+  return at.filter(([q, folder]) => folder && !(skips && SCAN_SKIP_DIRS.has(path.posix.basename(q)))).map(([q]) => q);
 }
 
 function secretHit(arg, ctx, cwd) {
@@ -1252,12 +1305,13 @@ function secretHit(arg, ctx, cwd) {
   return null;
 }
 
-/** First secret file found under dir (bounded walk), or null. */
-export function findSecretUnder(dir, ctx, { maxEntries = 5000, maxDepth = 6 } = {}) {
+/** First secret file found under the folders (absolute paths; one bounded walk over all, level by level), or null. */
+export function findSecretUnder(dirs, ctx, { maxEntries = 5000, maxDepth = 6 } = {}) {
   const config = ctx.config;
-  const opts = { cwd: dir, root: ctx.repoRoot };
-  if (isSecretPath(dir, config, opts)) return dir;
-  const queue = [[dir, 0]];
+  const opts = { cwd: ctx.cwd, root: ctx.repoRoot };
+  const named = dirs.find((d) => isSecretPath(d, config, opts));
+  if (named) return named;
+  const queue = dirs.map((d) => [d, 0]);
   let seen = 0;
   while (queue.length) {
     const [d, depth] = queue.shift();
@@ -1320,14 +1374,16 @@ function evalSecrets(cmd, ctx, state, out) {
       reads = args.some((a) => /^-[a-zA-Z]*[rR]/.test(a) && !a.startsWith('--')) || args.includes('--recursive') || args.includes('--dereference-recursive');
     }
     if (reads) {
-      // The current folder is searched when no path is given. The guard also falls back to it when it
-      // cannot tell: words it cannot sort (searchPaths), a path it cannot place, or more paths from xargs.
-      const places = cmd.fromXargs ? undefined : searchPaths(b, cmd, state.cwd)?.map((p) => searchedDirs(p, state.cwd));
-      const dirs = places ? places.flatMap((d) => d ?? []) : pathArgs(cmd.argv).filter((p) => isFolder(p, state.cwd));
-      const filesOnly = places?.length > 0 && places.every(Boolean);
-      const targets = dirs.length || filesOnly ? dirs : ['.'];
-      for (const d of targets) {
-        const hit = findSecretUnder(toAbsolute(expandHome(d), state.cwd), ctx);
+      // Each path by the folders it reads; without a path, the current folder.
+      const paths = cmd.fromXargs ? null : searchPaths(b, cmd, state.cwd);
+      const places = (paths ?? []).map((p) => [p, searchedDirs(p, state.cwd)]);
+      const placed = paths && places.every(([, dirs]) => dirs);
+      // What the guard cannot place: any word that is a folder may be searched, and without one the current folder.
+      const folders = placed ? [] : pathArgs(cmd.argv).filter((p) => isFolder(p, state.cwd));
+      if (paths?.length === 0 || (!placed && !folders.length)) folders.push('.');
+      places.push(...folders.map((d) => [d, [d]]));
+      for (const [d, dirs] of places) {
+        const hit = dirs?.length ? findSecretUnder(dirs.map((q) => toAbsolute(expandHome(q), state.cwd)), ctx) : null;
         if (hit) {
           const fix =
             b === 'rg'

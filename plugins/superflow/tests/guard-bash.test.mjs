@@ -345,12 +345,23 @@ describe('CLAUDE.md and a command of the claude CLI are names, not attribution',
     'git commit -m "Keep the rules written in CLAUDE.md and CLAUDE.local.md short"',
     'git commit -m "Link claude.md from the template"',
     'git commit -m "Run claude plugin validate --strict in CI"',
+    'git commit -m "Built plugin: check with claude plugin validate"',
+    "git commit -m 'Prepared release: verify with `claude plugin validate --strict`'",
+    "git commit -m 'Implement the installer and check it with `claude plugin validate`'",
+    "git commit -m 'Document `claude mcp`, `claude plugin --help` and `claude auth`'",
+    "git commit -m 'Name `claude stop`, `claude logs`, `claude attach <id>`, `claude rm abc`, `claude respawn --all`, `claude import`, `claude purge` and `claude gateway`'",
+    'git commit -m "Check claude --version and claude -h first"',
+    "git commit -m 'Start `claude agents` from the menu, then run `claude --resume`'",
+    "git commit -m 'Run `claude ultrareview` before the merge'",
+    "gh pr create --title x --body-file - <<'EOF'\nImplemented the importer. Steps:\n\n```\nnpm ci\nclaude -p --model opus\n$ claude update\n```\nEOF",
+    'git commit -m "Fix the importer\n\nReproduced using claude -p in a test project."',
+    'git commit -m "Fix the importer\n\n- Tested with claude --plugin-dir plugins/superflow"',
     'git tag -a v1 -m "Checked with claude plugin validate"',
     'gh pr create --title "Shorten CLAUDE.md" --body "The rules moved out of CLAUDE.md."',
     'gh pr edit 7 --body "Install: claude plugin marketplace add o/r#v1.0.0 --scope project"',
     "gh pr create --title x --body-file - <<'EOF'\nRun `claude plugin install superflow@superflow`, then `claude --version`.\n\n```\nclaude mcp add docs -- npx docs\nclaude -p --plugin-dir plugins/superflow\n```\nBoth are checked by `claude plugin validate --strict`.\nEOF",
     'gh pr create --title x --body "Reproduced with claude -p in a test project"',
-    'gh pr create --title x --body "Run claude doctor and claude update first"',
+    'gh pr create --title x --body "Run claude doctor first, then run claude update"',
   ]);
   cases('real attribution next to such a name', 'deny', [
     'git commit -m "Shorten CLAUDE.md\n\nCo-Authored-By: Claude <noreply@anthropic.com>"',
@@ -367,6 +378,28 @@ describe('CLAUDE.md and a command of the claude CLI are names, not attribution',
     'git commit -m "Fix the importer, by claude -p"',
     "git commit -m 'Implemented entirely using `claude -p`'",
     'git commit -m "Built with claude agents"',
+    'git commit -m "Implemented by three claude agents"',
+    'git commit -m "Built with three claude agents in worktrees"',
+    'git commit -m "Reviewed and fixed by the claude agents"',
+    'git commit -m "claude agents wrote this"',
+    'git commit -m "Written by a claude -p run"',
+    'git commit -m "Implemented guard.mjs with claude -p"',
+    'git commit -m "Implemented the whole importer and its tests with claude -p"',
+    'git commit -m "Written in one long session with claude --model opus"',
+    'git commit -m "Implemented, tested and documented with claude -p"',
+    'git commit -m "Written and tested with claude -p"',
+    'git commit -m "Written and\ntested with claude -p"',
+    'git commit -m "Port the parser using claude -p"',
+    "git commit -m '`claude -p` wrote this'",
+    'git commit -m "Reviewed by claude ultrareview"',
+    'git commit -m "Made with the claude plugin superflow"',
+    'git commit -m "Made with claude plugin superflow"',
+    "git commit -m 'Created with `claude mcp`'",
+    'git commit -m "Reviewed by the claude plugin superflow"',
+    'git commit -m "Let claude update the snapshots"',
+    'git commit -m "Had claude install the missing packages"',
+    "gh pr create --title x --body-file - <<'EOF'\n```\nMade with claude -p\n```\nEOF",
+    "gh pr create --title x --body-file - <<'EOF'\n```\nnpm ci\n```\nclaude -p wrote this\nEOF",
     'git commit -m "Author: claude --print"',
     'git commit -m "Made with help from claude -p"',
     'git commit -m "Written with the help of claude -p"',
@@ -382,6 +415,11 @@ describe('CLAUDE.md and a command of the claude CLI are names, not attribution',
     'git commit -m "Start `claude` in the folder"',
     'git commit -m "By claude - the plugin"',
     'git commit -m "Reviewed-by: claude\nplugin docs follow"',
+    'git commit -m "Run claude on the importer"',
+    'git commit -m "The claude plugin was updated"',
+    'git commit -m "Restart claude plugin"',
+    'git commit -m "Thanks to claude\nplugin docs follow"',
+    `git commit -m "Written and tested with${' '.repeat(189)}claude -p"`,
     'git commit -m "Reviewed-by: claude\n--\nx"',
     'git commit -m "Claude plugin validate"',
     'git commit -m "Use claude-opus-5-5"',
@@ -1167,6 +1205,7 @@ describe('a recursive search reads the paths it names, and the current folder on
   put('docs/map/a.md');
   put('docs/map/b.md');
   put('docs/deep/er/c.md');
+  put('docs/deep/apps/d.md');
   put('docs/app/[slug]/(group)/page.tsx');
   put('docs/app/[...rest]/page.tsx');
   put('apps/web/.env', 'X=1\n');
@@ -1174,6 +1213,10 @@ describe('a recursive search reads the paths it names, and the current folder on
   put('apps/notes.md');
   put('apple.md');
   put('node_modules/pkg/key.pem');
+  put('docs/routes/$post.tsx');
+  put('apps/web/src/a.ts');
+  put('apps/api/src/b.ts');
+  put('apps/api/.cfg/.env', 'X=1\n');
   const cfg = configFor(repo);
   const run = (c, opts = {}) => check(c, { cwd: repo, config: cfg, ...opts });
 
@@ -1215,7 +1258,24 @@ describe('a recursive search reads the paths it names, and the current folder on
     'grep -rn x docs/app/[slug]/*/page.tsx',
     'grep -rn x docs/app/[...rest]/*.tsx',
     'grep -rn x "docs/app/[slug]/(group)/page.tsx"',
-    'grep -rn x node_modules*',
+    'grep -rn x apps/*/src',
+    'grep -rn x apps/*/src/*.ts',
+    'grep -rn x apps/**/*.ts',
+    'grep -rn x apps/*/page.tsx',
+    'grep -rn x [A-Z]*.md',
+    'grep -rn x apps/[a-c]*/src',
+    'grep -rn x apps/[[:alpha:]]*/src',
+    // a path that is not there, next to a folder: as before
+    'grep -rn x docs tests',
+    'grep -rn docs docs/missing.md',
+    // the same next to a folder
+    'grep -rn x docs apps/*/src',
+    'grep -rn x docs [A-Z]*.md',
+    'grep -rn x docs apps/**/*.ts',
+    // a glob that only starts with a wildcard skips node_modules, as a search of the current folder does
+    'grep -rn x [!a]*',
+    // a star does not match hidden names
+    'grep -rn x apps/api/*',
     // the same line serves rg with a flag that reads hidden or ignored files
     'rg --hidden x docs/map.md',
     'rg -uu -g "*.md" x docs/map.md',
@@ -1256,8 +1316,27 @@ describe('a recursive search reads the paths it names, and the current folder on
     'grep -rn x app*',
     'grep -rn x ./*',
     'grep -rn x apps/*',
-    'grep -rn x apps/*/page.tsx',
+    'grep -rn x apps/**',
+    'grep -rn x **/apps',
+    'grep -rn x [A-Z]*',
+    'grep -rn x */web',
+    'grep -rn x ap[!x]s/w*',
+    'grep -rn x ap[[:alpha:]]s/web',
+    'grep -rn x apps/api/.c*',
     'grep -rn x docs/map.md a*',
+    'grep -rn x docs apps/w*',
+    // folders a search of the current folder skips, but the glob names
+    'grep -rn x node_modules*',
+    'grep -rn x node_modules/p*',
+    // a path the guard cannot place next to a glob that matches a clean folder
+    'grep -rn x docs/* apps/{web,api}',
+    'grep -rn x docs/* $DIR',
+    'grep -rn x docs/routes/$post*',
+    'grep -rn x docs/* docs/missing.md',
+    // ... and next to a folder, when the pattern is the folder that holds the secret: refused as before
+    'grep -rn . docs $DIR',
+    'grep -rn -e apps docs $DIR',
+    'grep -rn docs',
     'grep -rn x docs/*/../../apps',
     'grep -rn x [!d]*',
     'grep -rn x apps/w[!x]b',
@@ -1302,6 +1381,7 @@ describe('a recursive search reads the paths it names, and the current folder on
     const reason = (c) => evaluateBash(c, { cwd: repo, config: cfg, exec: mockExec(), branch: 'feature/x', tmpDir: FAKE_TMP, env: {} }).reason;
     assert.match(reason('grep -rn x docs/map.md apps'), /^grep over "apps" would read a secret file/);
     assert.match(reason('grep -rn x'), /^grep over "\." would read a secret file/);
+    assert.match(reason('grep -rn x docs/* apps/w*'), /^grep over "apps\/w\*" would read a secret file/);
   });
   test('paths are read against the folder an earlier cd entered', () => {
     assert.equal(run('cd docs && grep -rn x map.md'), 'allow');
@@ -1322,16 +1402,30 @@ describe('a recursive search reads the paths it names, and the current folder on
     assert.equal(run("grep -rn --some-option 'a*' docs"), 'allow');
     assert.equal(run('grep -rn --some-option x docs/app/[slug]'), 'allow');
   });
-  test('a glob that matches many folders is scanned from the folder above them', () => {
+  test('a glob over many folders finds a secret in the last of them, past the entries one scan may read in the first', () => {
     const many = fakeRepo('superflow-search-many-');
-    for (let k = 0; k < 25; k++) fs.mkdirSync(path.join(many, 'packages', `p${k}`), { recursive: true });
-    const at = (c) => check(c, { cwd: many, config: configFor(many) });
-    assert.equal(at('grep -rn x packages/*'), 'allow');
     fs.writeFileSync(path.join(many, '.env'), 'X=1\n');
-    assert.equal(at('grep -rn x packages/*'), 'allow');
-    fs.writeFileSync(path.join(many, 'packages', 'p24', '.env'), 'X=1\n');
+    fs.mkdirSync(path.join(many, 'packages', 'p0', 'src', 'deep'), { recursive: true });
+    for (let k = 0; k < 5100; k++) fs.writeFileSync(path.join(many, 'packages', 'p0', 'src', 'deep', `f${k}`), '');
+    for (let k = 1; k < 25; k++) fs.mkdirSync(path.join(many, 'packages', `p${k}`));
+    fs.mkdirSync(path.join(many, 'packages', 'z'));
+    fs.writeFileSync(path.join(many, 'packages', 'z', '.env'), 'X=1\n');
+    const at = (c) => check(c, { cwd: many, config: configFor(many) });
+    assert.equal(at('grep -rn x packages/p*'), 'allow');
     assert.equal(at('grep -rn x packages/*'), 'deny');
-    assert.equal(at('grep -rn x packages/p1*'), 'allow');
+    // more names than one glob may give: the folder above it is scanned
+    assert.equal(at('grep -rn x packages/*/src/deep/*'), 'deny');
+    // a folder with a secret name
+    fs.mkdirSync(path.join(many, 'keys', 'a', 'host.pem'), { recursive: true });
+    assert.equal(at('grep -rn x keys/*/h*'), 'deny');
+  });
+  test('a glob in the root of a drive lists the root, not the current folder of the drive', { skip: process.platform !== 'win32' }, () => {
+    const name = path.resolve('/').toLowerCase() === path.parse(repo).root.toLowerCase() ? path.relative(path.parse(repo).root, repo).split(path.sep)[0] : null;
+    const inner = path.relative(path.parse(repo).root, repo).split(path.sep).slice(1).join('/');
+    if (!name) return;
+    const drive = path.parse(repo).root.slice(0, 2);
+    assert.equal(run(`grep -rn x ${drive}/${name.slice(0, -1)}?/${inner}/apps`), 'deny');
+    assert.equal(run(`grep -rn x ${drive}/${name.slice(0, -1)}?/${inner}/docs`), 'allow');
   });
   test('PowerShell paths', () => {
     const ps = (c) => evaluateBash(c, { cwd: repo, config: cfg, exec: mockExec(), branch: 'feature/x', tmpDir: FAKE_TMP, env: {}, dialect: 'powershell' })?.decision ?? 'allow';
