@@ -92,10 +92,13 @@ const PLUGIN_README = path.join(PLUGIN, 'README.md');
 const GUIDE = path.join(PLUGIN, 'skills', 'guide', 'SKILL.md');
 /** The docs a user reads to learn the workflow, the migration guide, and the guide skill that answers from them. */
 const USER_DOCS = [README, PLUGIN_README, WORKFLOW, GUIDE, path.join(REPO, 'MIGRATION.md')];
-/** Each user doc with its text, plus the newest CHANGELOG.md entry (older entries describe older releases). */
+/** The entries of CHANGELOG.md, newest first: the heading's text and the body. */
+const changelogEntries = () =>
+  read(path.join(REPO, 'CHANGELOG.md')).split(/\n## /).slice(1).map((e) => ({ name: e.split('\n')[0].trim(), text: `## ${e}` }));
+/** Each user doc with its text, plus the newest CHANGELOG.md entries: what waits for a release and the last release (older entries describe older releases). */
 const docTexts = () => [
   ...USER_DOCS.map((f) => [f, read(f)]),
-  [path.join(REPO, 'CHANGELOG.md'), `## ${read(path.join(REPO, 'CHANGELOG.md')).split(/\n## /)[1] ?? ''}`],
+  ...changelogEntries().slice(0, changelogEntries()[0]?.name === 'Unreleased' ? 2 : 1).map((e) => [path.join(REPO, 'CHANGELOG.md'), e.text]),
 ];
 const dirs = (d) => fs.readdirSync(d, { withFileTypes: true }).filter((e) => e.isDirectory()).map((e) => e.name).sort();
 const SKILL_NAMES = dirs(path.join(PLUGIN, 'skills'));
@@ -545,10 +548,12 @@ describe('MIGRATION.md (criterion 32)', () => {
 
 describe('CHANGELOG.md (criterion 32, D24)', () => {
   const text = read(CHANGELOG);
-  const top = text.split(/\n## /)[1] ?? '';
+  const entries = changelogEntries();
 
-  test('the newest entry is the version the manifests carry', () => {
-    assert.equal(top.split('\n')[0].trim(), MANIFEST.version);
+  test('the newest released entry is the version the manifests carry, and only what waits for a release stands above it', () => {
+    const names = entries.map((e) => e.name);
+    assert.equal(names.filter((n) => n !== 'Unreleased')[0], MANIFEST.version);
+    assert.ok(names.lastIndexOf('Unreleased') <= 0, 'one Unreleased entry at most, at the top');
     assert.equal(MARKETPLACE_FILE.metadata.version, MANIFEST.version);
   });
 
@@ -559,10 +564,11 @@ describe('CHANGELOG.md (criterion 32, D24)', () => {
   });
 
   test('the 1.0.0 entry names every skill and points to MIGRATION.md and NOTICE.md', () => {
-    const names = ticked(top);
+    const first = entries.find((e) => e.name === '1.0.0').text;
+    const names = ticked(first);
     assert.deepEqual(SKILL_NAMES.filter((s) => !names.includes(s)), []);
-    assert.match(top, /`MIGRATION\.md`/);
-    assert.match(top, /`NOTICE\.md`/);
+    assert.match(first, /`MIGRATION\.md`/);
+    assert.match(first, /`NOTICE\.md`/);
   });
 
   test('the README links the migration guide, the changelog and the notice', () => {

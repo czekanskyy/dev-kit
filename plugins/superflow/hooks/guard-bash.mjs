@@ -38,9 +38,22 @@ export const ATTRIBUTION_PATTERNS = [
   /\bcopilot\b/i,
   /\bcursor ai\b/i,
   /\bas an ai\b/i,
-  // "claude" as a word, except in paths such as .claude/settings.json or a/claude/x.
-  /(?<![./])\bclaude\b/i,
 ];
+/** "claude" as a word, except in paths such as .claude/settings.json or a/claude/x, and in CLAUDE_NAMES. */
+const CLAUDE_WORD = /(?<![./])\bclaude\b/i;
+/**
+ * What a text may name without attributing anything: the project file CLAUDE.md, and a command of the
+ * claude CLI with its subcommand or first option (`claude plugin install x`, `claude --version`), in
+ * the case both are written in. The words stand on one line: "Reviewed-by: claude" followed by a line
+ * that starts with "plugin" is no command.
+ */
+const CLAUDE_NAMES =
+  /\b(?:CLAUDE|claude)(?:\.local)?\.md\b|\bclaude +(?:(?:plugins?|mcp|auth|auto-mode) +[a-z]|(?:doctor|install|setup-token|update|upgrade)\b|(agents\b|--?[a-z]))/g;
+/** The words before a command that make it the author of the text: "made with `claude -p`", "Author: claude -p". */
+const AUTHOR_LEAD =
+  /(?:\b(?:made|written|authored|created|implemented|coded|built|developed|drafted|prepared|produced|composed|assisted|powered)\b[^.\n]{0,20}?\b(?:by|with|using|via|through)|\bauthors?:)[\s:`"'*_([]*$/i;
+/** `claude agents` and a command with an option are sessions that can write code, so a plain "by" is enough. */
+const BY_LEAD = /\bby[\s:`"'*_([]*$/i;
 
 const READERS = new Set([
   'cat', 'less', 'head', 'tail', 'more', 'bat', 'batcat', 'type', 'grep', 'egrep', 'fgrep', 'rg', 'sed', 'awk',
@@ -221,12 +234,25 @@ export const AUTHORSHIP_PATTERNS = [
   /\u{1F916}/u,
 ];
 
+/** The text without the file names and commands it may name (CLAUDE_NAMES); one named as the author stays in. */
+function withoutClaudeNames(text) {
+  return text.replace(CLAUDE_NAMES, (name, session, offset) => {
+    if (/\.md$/.test(name)) return ' ';
+    const before = text.slice(Math.max(0, offset - 60), offset);
+    return AUTHOR_LEAD.test(before) || (session && BY_LEAD.test(before)) ? name : ' ';
+  });
+}
+
 /** Returns a description of the first forbidden marker in text, or null. authorshipOnly: only AUTHORSHIP_PATTERNS. */
 export function forbiddenText(text, config, { authorshipOnly = false } = {}) {
   const s = String(text ?? '');
   if (!s) return null;
   for (const re of authorshipOnly ? AUTHORSHIP_PATTERNS : ATTRIBUTION_PATTERNS) {
     const m = re.exec(s);
+    if (m) return `tool attribution "${m[0]}"`;
+  }
+  if (!authorshipOnly) {
+    const m = CLAUDE_WORD.exec(withoutClaudeNames(s));
     if (m) return `tool attribution "${m[0]}"`;
   }
   for (const p of config?.commit?.forbid ?? []) {
@@ -1123,6 +1149,83 @@ function pathArgs(argv) {
   return out;
 }
 
+/**
+ * Options of the search tools that the guard can place: short and long are those that take a value,
+ * shortFlags and longFlags those that do not. Only what GNU grep 3 and ripgrep 14 both document and
+ * agents use; with any other option the guard does not know which word is the pattern.
+ */
+const GREP_OPTS = {
+  short: 'ABCDdefm',
+  shortFlags: '0123456789EFGHILPRTUVZabchilnoqrsvwxz',
+  long: ['after-context', 'before-context', 'binary-files', 'context', 'devices', 'directories', 'exclude', 'exclude-dir', 'exclude-from', 'file', 'include', 'label', 'max-count', 'regexp'],
+  longFlags: [
+    'basic-regexp', 'byte-offset', 'color', 'colour', 'count', 'dereference-recursive', 'extended-regexp', 'files-with-matches', 'files-without-match', 'fixed-strings',
+    'ignore-case', 'initial-tab', 'invert-match', 'line-buffered', 'line-number', 'line-regexp', 'no-filename', 'no-ignore-case', 'no-messages', 'null', 'null-data',
+    'only-matching', 'perl-regexp', 'quiet', 'recursive', 'silent', 'text', 'with-filename', 'word-regexp',
+  ],
+};
+const RG_OPTS = {
+  short: 'ABCEMTdefgjmrt',
+  shortFlags: '.0FHILNPSUabchilnopqsuvwxz',
+  long: [
+    'after-context', 'before-context', 'color', 'colors', 'context', 'context-separator', 'encoding', 'engine', 'file', 'glob', 'iglob', 'ignore-file',
+    'max-columns', 'max-count', 'max-depth', 'max-filesize', 'regexp', 'replace', 'sort', 'sortr', 'threads', 'type', 'type-not',
+  ],
+  longFlags: [
+    'binary', 'case-sensitive', 'column', 'count', 'count-matches', 'crlf', 'files-with-matches', 'files-without-match', 'fixed-strings', 'follow', 'heading', 'hidden',
+    'ignore-case', 'invert-match', 'json', 'line-number', 'line-regexp', 'multiline', 'multiline-dotall', 'no-filename', 'no-heading', 'no-ignore', 'no-ignore-dot',
+    'no-ignore-exclude', 'no-ignore-files', 'no-ignore-global', 'no-ignore-parent', 'no-ignore-vcs', 'no-line-number', 'no-messages', 'null', 'only-matching', 'pcre2',
+    'pretty', 'quiet', 'smart-case', 'stats', 'text', 'trim', 'vimgrep', 'with-filename', 'word-regexp',
+  ],
+};
+
+/** The path arguments of a grep or rg command without its pattern, or null when it uses an option the guard cannot place. */
+function searchPaths(b, args) {
+  const spec = b === 'rg' ? RG_OPTS : GREP_OPTS;
+  const o = parseOpts(args, spec);
+  const known = (n) => (n.length === 1 ? spec.short.includes(n) || spec.shortFlags.includes(n) : spec.long.includes(n) || spec.longFlags.includes(n));
+  if (![...o.flags].every(known)) return null;
+  return ['e', 'regexp', 'f', 'file'].some((n) => o.flags.has(n)) ? o.pos : o.pos.slice(1);
+}
+
+/** True for a folder, false for a file, null when nothing is there. */
+function isFolder(p, cwd) {
+  try {
+    return fs.statSync(toAbsolute(expandHome(p), cwd)).isDirectory();
+  } catch {
+    return null;
+  }
+}
+
+/** Folders matched by one glob that are scanned one by one; past that the folder above them is, so one scan's limits hold. */
+const MAX_GLOB_DIRS = 20;
+
+/**
+ * The folders a recursive search reads for one path argument: none when it names files only, null when
+ * the guard cannot tell (a variable, a path that is not there, a glob that matches nothing or may
+ * climb: `.*` matches `..` in some shells).
+ */
+function searchedDirs(arg, cwd) {
+  const found = isFolder(arg, cwd);
+  if (found !== null) return found ? [arg] : [];
+  const p = normalizePath(expandHome(arg));
+  const segs = p.split('/');
+  const first = segs.findIndex((s) => /[*?[]/.test(s));
+  const rest = segs.slice(first).join('/');
+  if (first < 0 || /[$`{}()]|(^|\/)\.[.*?[]/.test(rest)) return null;
+  if (!/[/[]/.test(rest)) {
+    // Wildcards in the last name only: what they match.
+    const hits = expandArgGlob(p, cwd).slice(1);
+    if (!hits.length) return null;
+    const dirs = hits.filter((h) => isFolder(h, cwd) && !SCAN_SKIP_DIRS.has(path.posix.basename(h)));
+    if (dirs.length <= MAX_GLOB_DIRS) return dirs;
+  }
+  // Any other glob: everything it can match lies under the folder before it.
+  const head = segs.slice(0, first).join('/');
+  const dir = /^([a-z]:)?$/i.test(head) ? (p.startsWith('/') || head ? `${head}/` : '.') : head;
+  return isFolder(dir, cwd) ? [dir] : null;
+}
+
 function secretHit(arg, ctx, cwd) {
   if (!arg || /^[a-z]+:\/\//i.test(arg)) return null;
   for (const p of expandArgGlob(expandHome(arg), cwd)) {
@@ -1199,14 +1302,12 @@ function evalSecrets(cmd, ctx, state, out) {
       reads = args.some((a) => /^-[a-zA-Z]*[rR]/.test(a) && !a.startsWith('--')) || args.includes('--recursive') || args.includes('--dereference-recursive');
     }
     if (reads) {
-      const dirs = pathArgs(cmd.argv).filter((p) => {
-        try {
-          return fs.statSync(toAbsolute(expandHome(p), state.cwd)).isDirectory();
-        } catch {
-          return false;
-        }
-      });
-      const targets = dirs.length ? dirs : ['.'];
+      // The current folder is searched when no path is given. The guard also falls back to it when it
+      // cannot tell: an option it does not know, a path it cannot place, or more paths from xargs.
+      const places = cmd.fromXargs ? undefined : searchPaths(b, args)?.map((p) => searchedDirs(p, state.cwd));
+      const dirs = places ? places.flatMap((d) => d ?? []) : pathArgs(cmd.argv).filter((p) => isFolder(p, state.cwd));
+      const filesOnly = places?.length > 0 && places.every(Boolean);
+      const targets = dirs.length || filesOnly ? dirs : ['.'];
       for (const d of targets) {
         const hit = findSecretUnder(toAbsolute(expandHome(d), state.cwd), ctx);
         if (hit) {

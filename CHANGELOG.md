@@ -1,5 +1,18 @@
 # Changelog
 
+## Unreleased
+
+Guard.
+
+- A recursive `grep` (or `rg` with `--hidden`, `-u` or `--no-ignore`) that names only files is no longer
+  refused because the current folder holds a secret file: `grep -rn x docs/map.md` and
+  `grep -rn x docs/map/*.md` run next to a `.env`. The pattern is no longer read as a path, so
+  `grep -rn apps docs/map.md` is not checked as a search of `apps`. A search without a path, or with one
+  the guard cannot place, still counts as a search of the current folder.
+- A commit message or pull request text may name `CLAUDE.md` and a command of the `claude` CLI with its
+  subcommand or first option (`claude plugin validate`, `claude --version`). Attribution is refused as
+  before, also when such a command is named as the author.
+
 ## 1.0.0
 
 dev-kit is now Superflow: plugin and marketplace `superflow`, installed as `superflow@superflow`.
