@@ -41,21 +41,27 @@ export const ATTRIBUTION_PATTERNS = [
 ];
 /** "claude" as a word, except in paths such as .claude/settings.json or a/claude/x, and where namesClaude says it is a name. */
 const CLAUDE_WORD = /(?<![./])\bclaude\b/i;
-/** The project file CLAUDE.md, or `claude` with the word after it and the start of the next one, in the case both are written in, on one line. */
-const CLAUDE_MENTION = /\b(?:CLAUDE|claude)(?:\.local)?\.md\b|\bclaude +(--?[a-z][\w-]*|[a-z][a-z-]*)( +(?:--?)?[a-z])?/g;
+/** The project file CLAUDE.md, or `claude` with the two words after it, in the case both are written in; a line may break between them. */
+const CLAUDE_MENTION = /\b(?:CLAUDE|claude)(?:\.local)?\.md\b|\bclaude(?: +| *\r?\n *)(--?[a-z][\w-]*|[a-z][a-z-]*)(?:(?: +| *\r?\n *)(--?[a-z][\w-]*|[a-z][a-z-]*))?/g;
 /** Subcommands that take a subcommand of their own, and those that do not; neither writes code. */
 const CLAUDE_GROUPS = new Set(['plugin', 'plugins', 'mcp', 'auth', 'auto-mode']);
 const CLAUDE_COMMANDS = new Set([
   'accept-program', 'attach', 'doctor', 'gateway', 'import', 'install', 'kill', 'logs', 'purge', 'respawn', 'rm', 'setup-token', 'stop', 'update', 'upgrade',
 ]);
+const CLAUDE_SUBCOMMANDS = new Set([
+  'add', 'add-from-claude-desktop', 'add-json', 'autoremove', 'config', 'configure', 'critique', 'defaults', 'details', 'disable', 'enable', 'eval', 'get', 'help', 'i', 'init', 'install',
+  'list', 'login', 'logout', 'marketplace', 'new', 'prune', 'remove', 'reset', 'reset-project-choices', 'restore-set-aside', 'serve', 'status', 'tag', 'test', 'uninstall', 'update', 'validate',
+]);
 const CLAUDE_INFO = new Set(['--version', '-v', '--help', '-h', 'doctor', 'setup-token']);
-/** Right before a command: quotes and markup, then words that credit it, or an article that makes "claude plugin" plain English. */
+/**
+ * Right before a command, with quotes and markup between: words that credit it. "By" does, unless the
+ * verb before it says what the command did ("refused by").
+ */
 const CREDIT_LEAD =
-  /(?:\b(?:made|written|authored|created|implemented|coded|built|developed|drafted|prepared|produced|composed|assisted|powered)\s+(?:by|with|using|via|through)(?:\s*:|\s+(?:the|an?))?|\bauthors?\s*:|-by\s*:)[\s`"'*_([]*$/i;
-const ARTICLE_LEAD = /\b(?:the|an?|our|my|your|this|that|its)\s+$/i;
+  /(?:(?<!\b(?:accepted|checked|expected|flagged|found|installed|listed|needed|printed|read|refused|rejected|reported|required|returned|shown|tested|used|validated|verified)\s+)\bby|\b(?:authored|built|coded|composed|created|developed|drafted|generated|implemented|made|prepared|produced|scaffolded|written)\s+(?:with|using|via|through)|\bauthors?(?=\s*:))(?:\s*:|\s+(?:the|an?))?[\s`"'*_([]*$/i;
 /** Right before a command: words that tell the reader to run it, or "tested with" at the start of a sentence. */
 const RUN_LEAD =
-  /(?:\b(?:run|runs|ran|start|starts|started|call|calls|type|launch|launches)|(?:^|\n\s*\n\s*|\n\s*[-*]\s+|[.:;!?(]\s+)(?:reproduced?|tested|checked|verified|measured|tried)\s+(?:with|using))[\s`"'*_([]*$/i;
+  /(?:\b(?:run|runs|start|starts|call|calls|type|launch|launches)|(?:^|\n\s*\n\s*|\n\s*[-*]\s+|[.:;!?(]\s+)(?:reproduced?|tested|checked|verified|measured|tried)\s+(?:with|using))[\s`"'*_([]*$/i;
 const READERS = new Set([
   'cat', 'less', 'head', 'tail', 'more', 'bat', 'batcat', 'type', 'grep', 'egrep', 'fgrep', 'rg', 'sed', 'awk',
   'gawk', 'cp', 'mv', 'base64', 'xxd', 'strings', 'source', '.', 'tac', 'nl', 'od', 'hexdump',
@@ -237,10 +243,10 @@ export const AUTHORSHIP_PATTERNS = [
 
 /**
  * True when the mention at `at` is a name and credits nobody. `word` is what follows `claude` (none for
- * CLAUDE.md), `more` whether a word or an option follows that.
+ * CLAUDE.md), `more` the word after that.
  * - A command that manages the tool (`claude plugin install x`, `claude --version`) is a name, unless
- *   the words before it credit it. A subcommand that could be plain English ("claude update the
- *   docs", "the claude plugin") counts as a command only in a code span.
+ *   the words before it credit it. What could be plain English ("claude update the docs", "the claude
+ *   plugin") counts as a command only in a code span.
  * - Any other one starts a session that can write code (`claude -p`, `claude agents`): a name only
  *   where the text says to run it.
  * - A line of a fenced block that starts with a command is one.
@@ -254,8 +260,8 @@ function namesClaude(text, at, word, more) {
   if (/(?:^|\n)[ \t]*(?:\$ )?$/.test(before) && (before.match(/^[ \t]*(?:```|~~~)/gm) ?? []).length % 2 === 1) return true;
   const near = before.length > 200 ? `.${before.slice(-200)}` : before;
   const span = near.endsWith('`');
-  const command = group ? more && !ARTICLE_LEAD.test(near) : CLAUDE_INFO.has(word);
-  if (manages && (span || command)) return !CREDIT_LEAD.test(near);
+  const command = group ? (more ? more.startsWith('-') || CLAUDE_SUBCOMMANDS.has(more) : span) : manages && (span || CLAUDE_INFO.has(word));
+  if (command) return !CREDIT_LEAD.test(near);
   return RUN_LEAD.test(near);
 }
 
@@ -1131,16 +1137,20 @@ function evalPrMerge(args, ctx, state, cmd, out, globalRepo) {
 // ---------------------------------------------------------------------------
 // Files, secrets, deletion
 
+/** The argument and what it matches on disk. In a folder named without wildcards `*` matches hidden names too, as in PowerShell. */
 function expandArgGlob(arg, cwd) {
   if (!/[*?[]/.test(arg)) return [arg];
   const norm = normalizePath(arg);
   const slash = norm.lastIndexOf('/');
   const dirPart = slash >= 0 ? norm.slice(0, slash) || '/' : '.';
   const pat = slash >= 0 ? norm.slice(slash + 1) : norm;
-  if (/[*?[]/.test(dirPart)) return [arg];
-  const re = new RegExp(`^${pat.replace(/[.+^${}()|\\]/g, '\\$&').replace(/\*/g, '.*').replace(/\?/g, '.')}$`, 'i');
+  if (/[*?[]/.test(dirPart)) {
+    const { head, names } = globPaths(norm, cwd);
+    return [arg, ...(names ?? [head])];
+  }
+  const fits = globName(pat);
   try {
-    const names = fs.readdirSync(toAbsolute(dirPart, cwd)).filter((n) => re.test(n));
+    const names = fs.readdirSync(toAbsolute(dirPart, cwd)).filter((n) => fits(n) && !(n.startsWith('.') && /^\[[!^]/.test(pat)));
     return [arg, ...names.map((n) => (slash >= 0 ? `${dirPart}/${n}` : n))];
   } catch {
     return [arg];
@@ -1208,20 +1218,21 @@ function maySplit(word, raw, cwd, ps) {
   // What a brace list or a glob makes of an option starts like the option.
   if (bare.startsWith('-')) return false;
   if (/\{[^}]*(,|\.\.)/.test(bare)) return true;
-  return /[*?[]/.test(bare) && (/\[|[*?].*\//.test(bare) || expandArgGlob(word, cwd).length > 1);
+  return /[*?[]/.test(bare) && expandArgGlob(word, cwd).length > 1;
 }
 
 /**
  * The path arguments of a grep or rg command without its pattern, or null when the guard cannot tell
- * them apart: an option it does not know, a pattern or value that may be more words than one, or a
- * variable that makes grep read its words in another way.
+ * them apart: an option it does not know, a pattern or value that may be more words than one, a
+ * variable that makes grep read its words in another way, or a folder it does not know (cwdLost, env -C).
  */
-function searchPaths(o, spec, cmd, ctx, cwd) {
+function searchPaths(o, spec, cmd, ctx, state) {
+  if (cmd.fromXargs || state.cwdLost || cmd.chdir !== undefined || cmd.envSplit || cmd.envOptions) return null;
   if (['POSIXLY_CORRECT', 'GREP_OPTIONS'].some((n) => (cmd.envAssignments?.[n] ?? ctx.env?.[n]) !== undefined)) return null;
   const known = (n) => (n.length === 1 ? spec.short.includes(n) || spec.shortFlags.includes(n) : spec.long.includes(n) || spec.longFlags.includes(n));
   if (![...o.flags].every(known)) return null;
   const paths = ['e', 'regexp', 'f', 'file'].some((n) => o.flags.has(n)) ? o.pos : o.pos.slice(1);
-  if (cmd.argv.some((a, k) => k > 0 && !paths.includes(a) && maySplit(a, cmd.rawArgv[k], cwd, cmd.dialect === 'powershell'))) return null;
+  if (cmd.argv.some((a, k) => k > 0 && !paths.includes(a) && maySplit(a, cmd.rawArgv[k], state.cwd, cmd.dialect === 'powershell'))) return null;
   return paths;
 }
 
@@ -1239,18 +1250,18 @@ const MAX_GLOB_NAMES = 5000;
 
 /** A test for one name of a path with wildcards. A name counts when it matches in either reading of the case: file systems and the ranges of a locale differ. */
 function globName(seg) {
-  const body = seg.replace(/\[([!^]?)(\]?[^\]]*)\]|[\s\S]/g, (c, not, set) => {
-    if (set !== undefined) return `[${not ? '^' : ''}${set.replace(/[\\\]^[]/g, '\\$&')}]`;
-    return { '*': '.*', '?': '.' }[c] ?? c.replace(/[.+^${}()|[\]\\]/, '\\$&');
+  const body = seg.replace(/\[([!^]?)(\]?(?:\[[:.=][^\]]*\]|[^\]])*)\]|[\s\S]/g, (c, not, set) => {
+    if (set === undefined) return { '*': '.*', '?': '.' }[c] ?? c.replace(/[.+^${}()|[\]\\]/, '\\$&');
+    const one = `[${not ? '^' : ''}${set.replace(/[\\\]^[]/g, '\\$&')}]`;
+    try {
+      // A class such as [:alpha:] and a range a locale orders another way ([a-Z]): any character.
+      return /\[[:.=]/.test(set) ? '.' : new RegExp(one) && one;
+    } catch {
+      return '.';
+    }
   });
-  try {
-    // A class such as [[:alpha:]] is not read: any name may match.
-    if (/\[[:.=]/.test(seg)) return () => true;
-    const res = ['s', 'is'].map((flags) => new RegExp(`^${body}$`, flags));
-    return (name) => res.some((re) => re.test(name));
-  } catch {
-    return () => true;
-  }
+  const res = ['s', 'is'].map((flags) => new RegExp(`^${body}$`, flags));
+  return (name) => res.some((re) => re.test(name));
 }
 
 /** What one name of a glob matches in dir: like the shell, hidden names only when the name starts with a dot. */
@@ -1276,31 +1287,38 @@ function globIn(dir, seg, cwd) {
   return below;
 }
 
-/**
- * What a recursive search reads for one path argument: the folder, what a glob matches, nothing for
- * one file (secretHit checks it by its name), null when the guard cannot tell (a variable, a path that
- * is not there, a glob that matches nothing or may climb: `.*` matches `..` in some shells).
- */
-function searchedDirs(arg, cwd) {
-  const found = isFolder(arg, cwd);
-  if (found !== null) return found ? [arg] : [];
-  const p = normalizePath(expandHome(arg));
+/** The folder before the first wildcard of a path (head), and the paths it matches, or no names when they are too many. */
+function globPaths(p, cwd) {
   const segs = p.split('/');
   const first = segs.findIndex((s) => /[*?[]/.test(s));
-  const rest = segs.slice(first);
-  if (first < 0 || /[$`{}()]|(^|\/)\.[.*?[]/.test(rest.join('/'))) return null;
   const lead = segs.slice(0, first).join('/');
   const head = /^([a-z]:)?$/i.test(lead) ? (p.startsWith('/') || lead ? `${lead}/` : '.') : lead;
-  let at = [head];
-  for (const seg of rest) {
-    at = at.flatMap((dir) => globIn(dir, seg, cwd));
-    if (at.length > MAX_GLOB_NAMES) return [head];
+  let names = [head];
+  for (const seg of segs.slice(first)) {
+    names = names.flatMap((dir) => globIn(dir, seg, cwd));
+    if (names.length > MAX_GLOB_NAMES) return { head };
   }
-  at = at.map((q) => [q, isFolder(q, cwd)]).filter(([, folder]) => folder !== null);
-  if (!at.length) return null;
+  return { head, names };
+}
+
+/**
+ * The folders a recursive search reads for one path argument: none when it names files only (secretHit
+ * checks those by their names). placed is false when there may be more (a variable, a path that is not there, a glob that matches nothing or may climb: `.*` matches `..` in some shells).
+ */
+function searchedDirs(arg, cwd) {
+  const found = arg === '/dev/null' ? false : isFolder(arg, cwd);
+  if (found !== null) return { placed: true, dirs: found ? [arg] : [] };
+  const p = normalizePath(expandHome(arg));
+  const wild = /(?:^|\/)([^/]*[*?[].*)$/.exec(p)?.[1];
+  if (!wild || /[$`{}()]|(^|\/)\.[.*?[]/.test(wild)) return { placed: false, dirs: [] };
+  const { head, names } = globPaths(p, cwd);
+  if (!names) return { placed: true, dirs: [head] };
+  const at = names.map((q) => [q, isFolder(q, cwd)]).filter(([, folder]) => folder !== null);
   // A glob that only starts with a wildcard does not name node_modules and the like: skipped, as in any scan.
-  const skips = /^[*?[]/.test(rest.at(-1));
-  return at.filter(([q, folder]) => !(folder && skips && SCAN_SKIP_DIRS.has(path.posix.basename(q)))).map(([q]) => q);
+  const skips = /^[*?[]/.test(path.posix.basename(p));
+  const folders = at.filter(([, folder]) => folder).map(([q]) => q);
+  const dirs = folders.filter((q) => !(skips && SCAN_SKIP_DIRS.has(path.posix.basename(q))));
+  return { placed: at.length > 0 && dirs.length === folders.length, dirs };
 }
 
 function secretHit(arg, ctx, cwd) {
@@ -1311,7 +1329,7 @@ function secretHit(arg, ctx, cwd) {
   return null;
 }
 
-/** First secret file among the given files and folders or below them (absolute paths; one bounded walk over all, level by level), or null. */
+/** First secret file found under the folders (absolute paths; one bounded walk over all, level by level), or null. */
 export function findSecretUnder(dirs, ctx, { maxEntries = 5000, maxDepth = 6 } = {}) {
   const config = ctx.config;
   const opts = { cwd: ctx.cwd, root: ctx.repoRoot };
@@ -1386,15 +1404,15 @@ function evalSecrets(cmd, ctx, state, out) {
     }
     if (reads) {
       // Each path by the folders it reads; without a path, the current folder.
-      const paths = cmd.fromXargs ? null : searchPaths(o, spec, cmd, ctx, state.cwd);
-      const places = (paths ?? []).map((p) => [p, searchedDirs(p, state.cwd)]);
-      const placed = paths && places.every(([, dirs]) => dirs);
+      const paths = searchPaths(o, spec, cmd, ctx, state);
+      const places = (paths ?? []).map((p) => ({ name: p, ...searchedDirs(p, state.cwd) }));
+      const placed = paths && places.every((p) => p.placed);
       // What the guard cannot place: any word that is a folder may be searched, and without one the current folder.
       const folders = placed ? [] : pathArgs(cmd.argv).filter((p) => isFolder(p, state.cwd));
       if (paths?.length === 0 || (!placed && !folders.length)) folders.push('.');
-      places.push(...folders.map((d) => [d, [d]]));
-      for (const [d, dirs] of places) {
-        const hit = dirs?.length ? findSecretUnder(dirs.map((q) => toAbsolute(expandHome(q), state.cwd)), ctx) : null;
+      places.push(...folders.map((d) => ({ name: d, dirs: [d] })));
+      for (const { name: d, dirs } of places) {
+        const hit = dirs.length ? findSecretUnder(dirs.map((q) => toAbsolute(expandHome(q), state.cwd)), ctx) : null;
         if (hit) {
           const fix =
             b === 'rg'
@@ -2533,6 +2551,8 @@ export function evaluateBash(command, ctxOpts = {}) {
       }
       const b = baseName(cmd.argv[0]);
       const isCd = b === 'cd' || b === 'pushd' || b === 'set-location' || b === 'sl' || b === 'chdir';
+      // A cd that moves only a subshell or a nested command, and the directory stack, are not followed here.
+      if ((isCd && (cmd.depth > 0 || cmd.inParens)) || ['popd', 'pop-location', 'push-location'].includes(b)) state.cwdLost = true;
       if (nightSession(ctx) && (b === 'popd' || b === 'pop-location')) {
         // The directory stack is not followed: after popd the working directory is unknown.
         if (cmd.depth > 0 || b === 'pop-location') state.nightCwdUnknown = true;

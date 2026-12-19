@@ -345,12 +345,19 @@ describe('CLAUDE.md and a command of the claude CLI are names, not attribution',
     'git commit -m "Keep the rules written in CLAUDE.md and CLAUDE.local.md short"',
     'git commit -m "Link claude.md from the template"',
     'git commit -m "Run claude plugin validate --strict in CI"',
+    "git commit -m 'Fix the manifest refused by `claude plugin validate`'",
+    "git commit -m 'Read the list shown by `claude mcp list`'",
     'git commit -m "Built plugin: check with claude plugin validate"',
     "git commit -m 'Prepared release: verify with `claude plugin validate --strict`'",
     "git commit -m 'Implement the installer and check it with `claude plugin validate`'",
     "git commit -m 'Document `claude mcp`, `claude plugin --help` and `claude auth`'",
     "git commit -m 'Name `claude stop`, `claude logs`, `claude attach <id>`, `claude rm abc`, `claude respawn --all`, `claude import`, `claude purge` and `claude gateway`'",
     'git commit -m "Check claude --version and claude -h first"',
+    'git commit -m "Compare claude -v, claude --help, claude doctor and claude setup-token"',
+    'git commit -m "The claude mcp list command hangs without a network"',
+    'git commit -m "Fix a claude plugin install race"',
+    "git commit -m 'Check the manifest of the plugin with `claude\nplugin validate --strict` first'",
+    'git commit -m "Check the manifest of the plugin with claude plugin\nvalidate first"',
     'git commit -m "Read the claude --version output without its suffix"',
     "git commit -m 'Start `claude agents` from the menu, then run `claude --resume`'",
     "git commit -m 'Run `claude ultrareview` before the merge'",
@@ -397,6 +404,19 @@ describe('CLAUDE.md and a command of the claude CLI are names, not attribution',
     'git commit -m "Made with claude plugin superflow"',
     "git commit -m 'Created with `claude mcp`'",
     "git commit -m 'Made with: `claude plugin init`'",
+    "git commit -m 'Initial plugin scaffold by `claude plugin init`'",
+    'git commit -m "Importer, by claude plugin superflow"',
+    'git commit -m "Fixed by claude plugin superflow"',
+    "git commit -m 'Fixed by `claude plugin init`'",
+    "git commit -m 'Refactored by the `claude plugin init` command'",
+    "git commit -m 'Powered by `claude plugin init`'",
+    "git commit -m 'Auto-generated via `claude plugin init`'",
+    "git commit -m '`claude plugin superflow` wrote this'",
+    "git commit -m '`claude agents` wrote this'",
+    'git commit -m "Updated with claude mcp github server"',
+    "git commit -m 'Ran `claude -p` to generate the code'",
+    'git commit -m "I started claude agents to write this"',
+    "git commit -m 'Scaffolded with `claude plugin init`'",
     'git commit -m "Reviewed by the claude plugin superflow"',
     'git commit -m "Let claude update the snapshots"',
     'git commit -m "Had claude install the missing packages"',
@@ -1219,6 +1239,7 @@ describe('a recursive search reads the paths it names, and the current folder on
   put('apps/web/server.key');
   put('infra/prod/tls.key');
   put('infra/prod/main.tf');
+  put('keys/host.pem/readme');
   put('apps/web/src/a.ts');
   put('apps/api/src/b.ts');
   put('apps/api/.cfg/.env', 'X=1\n');
@@ -1228,6 +1249,10 @@ describe('a recursive search reads the paths it names, and the current folder on
   for (const c of [
     'grep -rn x docs/map.md',
     'grep -rn x docs/map/*.md',
+    'grep -rn x README.md /dev/null',
+    'rg --hidden --glob "*.md" x README.md',
+    'cd docs && grep -rnE "(a|b)" map.md',
+    '(cd docs; ls) && cat README.md',
     'grep -rn x docs/map.md README.md',
     'grep -Rn x ./docs/map.md',
     'grep -rn x "docs/map.md"',
@@ -1253,6 +1278,8 @@ describe('a recursive search reads the paths it names, and the current folder on
     'grep -rn "user[@]host" README.md',
     'grep -rn x$ README.md',
     'grep -rn x{2} README.md',
+    'grep -rn x[0-9]+ README.md',
+    'grep -rn "[" README.md',
     'grep -rn foo.*bar README.md',
     'grep -rn \\$X README.md',
     'grep -rn --include=*.{md,txt} x README.md',
@@ -1279,8 +1306,6 @@ describe('a recursive search reads the paths it names, and the current folder on
     'grep -rn x docs apps/*/src',
     'grep -rn x docs [A-Z]*.md',
     'grep -rn x docs apps/**/*.ts',
-    // a glob that only starts with a wildcard skips node_modules, as a search of the current folder does
-    'grep -rn x [!ai]*',
     // a star does not match hidden names
     'grep -rn x apps/api/*',
     // the same line serves rg with a flag that reads hidden or ignored files
@@ -1328,7 +1353,7 @@ describe('a recursive search reads the paths it names, and the current folder on
     'grep -rn x [A-Z]*',
     'grep -rn x */web',
     'grep -rn x ap[!x]s/w*',
-    'grep -rn x ap[[:alpha:]]s/web',
+    'grep -rn x ap[[:alnum:]]s/web',
     'grep -rn x apps/api/.c*',
     'grep -rn x docs/map.md a*',
     'grep -rn x docs apps/w*',
@@ -1343,8 +1368,11 @@ describe('a recursive search reads the paths it names, and the current folder on
     // folders a search of the current folder skips, but the glob names
     'grep -rn x node_modules*',
     'grep -rn x node_modules/p*',
+    // a wildcard that also matches node_modules: the current folder counts as well, as before
+    'grep -rn x [!aik]*',
     // a path the guard cannot place next to a glob that matches a clean folder
     'grep -rn x docs/* apps/{web,api}',
+    'cd keys/host.pem && grep -rn x',
     'grep -rn x docs/* $DIR',
     'grep -rn x docs/routes/$post*',
     'grep -rn x docs/* docs/missing.md',
@@ -1355,7 +1383,7 @@ describe('a recursive search reads the paths it names, and the current folder on
     'grep -rn x docs/*/../../apps',
     'grep -rn x [!d]*',
     // a negated class leaves out one case only, and other locales order the letters otherwise
-    'grep -rn x [!AI]*',
+    'grep -rn x [!AIKN]*',
     // the file of patterns is read too
     'grep -rn -f.env README.md',
     'grep -rnf.env README.md',
@@ -1409,6 +1437,94 @@ describe('a recursive search reads the paths it names, and the current folder on
     assert.match(reason('grep -rn x docs/map.md apps'), /^grep over "apps" would read a secret file/);
     assert.match(reason('grep -rn x'), /^grep over "\." would read a secret file/);
     assert.match(reason('grep -rn x docs/* apps/w*'), /^grep over "apps\/w\*" would read a secret file/);
+  });
+  describe('a reader that is not recursive: the files a glob matches, with wildcards in any name', () => {
+    put('apps/web/.env.example', 'X=\n');
+    for (const c of [
+      'cat apps/*/.env*',
+      'grep -n x apps/*/.env*',
+      'head -5 */web/.env*',
+      'cat infra/*/*',
+      'cat infra/*/tls.*',
+      'cat apps/web/[!z]*',
+      'cp apps/*/.env* /tmp/x',
+      'cat < apps/*/.env*',
+      'cat apps/**/.env*',
+      'cat apps/[a-Z]*/.env*',
+      'cat apps/w[[:alnum:]]b/.env*',
+      'cat ./*',
+      // words the shell does not read as a pattern: the rest of the command is still checked
+      'grep "[" README.md; cat .env',
+      'grep -n "\\[" README.md && cat .env',
+      'grep "[z-a]" README.md; cat .env',
+      'grep -n "a[" docs/*/*.md; git push --force origin main',
+    ]) test(`denied: ${c}`, () => assert.equal(run(c), 'deny'));
+    for (const c of [
+      'cat docs/*/*.md',
+      'cat infra/*/*.tf',
+      'grep -n TODO apps/*/src/*.ts',
+      'cat apps/*/.env.ex*',
+      'cat apps/*/page.*',
+      // a star does not match hidden names
+      'cat docs/* apps/*/p*',
+      // words with wildcards that are no paths
+      "sed -n '/a*/,/b*/p' README.md",
+      "sed 's/.*/x/' README.md",
+      "grep -n 'docs/.*/.*' README.md",
+      'grep "[" README.md',
+      'grep -n "\\[x\\]" docs/map.md',
+      'cat [!a]*',
+      // ** does not enter node_modules
+      'cat **/key.*',
+    ]) test(`allowed: ${c}`, () => assert.equal(run(c), 'allow'));
+  });
+  test('a wildcard that matches node_modules does not scan it', () => {
+    const deps = fakeRepo('superflow-search-deps-');
+    for (const f of ['node_modules/pkg/key.pem', 'src/a.ts']) {
+      fs.mkdirSync(path.dirname(path.join(deps, f)), { recursive: true });
+      fs.writeFileSync(path.join(deps, f), '');
+    }
+    const at = (c) => check(c, { cwd: deps, config: configFor(deps) });
+    assert.equal(at('grep -rn x *'), 'allow');
+    assert.equal(at('grep -rn x node_modules/*'), 'deny');
+    assert.equal(at('grep -rn x node_modules*'), 'deny');
+  });
+  describe('after a cd the guard does not follow, a search is checked as before: no glob is matched in the wrong folder', () => {
+    // The root has a clean config/ and .env.example; apps/web has the secrets.
+    const mono = fakeRepo('superflow-search-cd-');
+    for (const f of ['.env.example', 'README.md', 'config/app.json', 'apps/web/.env', 'apps/web/config/prod.key', 'apps/web/README.md/.env', 'keys/config/a.txt', 'keys/b.txt']) {
+      fs.mkdirSync(path.dirname(path.join(mono, f)), { recursive: true });
+      fs.writeFileSync(path.join(mono, f), 'X=1\n');
+    }
+    const at = (c, dialect) => evaluateBash(c, { cwd: mono, config: configFor(mono), exec: mockExec(), branch: 'feature/x', tmpDir: FAKE_TMP, env: {}, dialect })?.decision ?? 'allow';
+    for (const c of [
+      'bash -c "cd apps/web && grep -rn x .env*"',
+      'bash -c "cd apps/web && grep -rn x config/*"',
+      'bash -c "cd apps/web && rg --hidden x .env*"',
+      'x=$(cd apps/web && grep -rn x .env*); echo "$x"',
+      'cat <(cd apps/web && grep -rn x .env*)',
+      'eval "cd apps/web && grep -rn x .env*"',
+      "bash <<'EOF'\ncd apps/web\ngrep -rn x config/*\nEOF",
+      'ls apps | xargs -I{} sh -c "cd apps/{} && grep -rn x .env*"',
+      'env -C apps/web grep -rn x .env*',
+      'bash -c "cd apps/web && grep -rn x README.md"',
+    ]) test(`denied: ${c.split('\n').join(' / ')}`, () => assert.equal(at(c), 'deny'));
+    for (const c of ['Push-Location apps/web; grep -rn x .env*; Pop-Location', 'bash -c "cd apps/web && grep -rn x .env*"']) {
+      test(`denied in PowerShell: ${c}`, () => assert.equal(at(c, 'powershell'), 'deny'));
+    }
+    test('the guard does not see where popd and the end of a subshell lead', () => {
+      assert.equal(at('(cd keys && ls) && grep -rn x config/*'), 'allow'); // nothing secret below keys
+      fs.writeFileSync(path.join(mono, 'keys', '.env'), 'X=1\n');
+      assert.equal(at('(cd keys && ls) && grep -rn x config/*'), 'deny');
+      assert.equal(at('pushd keys && ls && popd && grep -rn x config/*'), 'deny');
+      assert.equal(at('cd keys && grep -rn x config/*'), 'allow');
+    });
+    test('without such a cd the named files are enough', () => {
+      assert.equal(at('bash -c "grep -rn x README.md config/*"'), 'allow');
+      assert.equal(at('x=$(grep -rn x README.md); echo "$x"'), 'allow');
+      assert.equal(at('(grep -rn x README.md)'), 'allow');
+      assert.equal(at('cd config && grep -rn x *.json'), 'allow');
+    });
   });
   test('a variable that changes how grep reads its words counts when the session has it set', () => {
     assert.equal(run('grep -rn README.md -e apps README.md'), 'allow');
@@ -1465,6 +1581,9 @@ describe('a recursive search reads the paths it names, and the current folder on
     assert.equal(ps('grep -rn @words README.md'), 'deny');
     assert.equal(ps("grep -rn 'x y' README.md"), 'allow');
     assert.equal(ps('grep -rn x apps/*/.env*'), 'deny');
+    assert.equal(ps('Get-Content apps/*/.env*'), 'deny');
+    assert.equal(ps('Get-Content apps\\*\\.env*'), 'deny');
+    assert.equal(ps('Get-Content docs/*/*.md'), 'allow');
     assert.equal(ps('grep -rn x docs/map.md'), 'allow');
     assert.equal(ps('grep -rn x docs/map.md,apps'), 'deny');
     assert.equal(ps('grep -rn x $dir'), 'deny');
