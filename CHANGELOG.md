@@ -8,7 +8,7 @@ Guard.
   refused because the current folder holds a secret file: `grep -rn x docs/map.md` and
   `grep -rn x docs/map/*.md` run next to a `.env`. The pattern is no longer read as a path, so
   `grep -rn apps docs/map.md` is not checked as a search of `apps`. A path with wildcards is checked by
-  the folders it matches, so `grep -rn x apps/*/.env*` and a search of `*` next to a folder with a secret
+  what it matches, so `grep -rn x apps/*/.env*` and a search of `*` next to a folder with a secret
   file are refused. A search without a path, or with one the guard cannot place, still counts as a search
   of the folders it names, or of the current folder when it names none.
 - A commit message or pull request text may name `CLAUDE.md` and a command that manages the `claude` CLI

@@ -51,7 +51,7 @@ const CLAUDE_COMMANDS = new Set([
 const CLAUDE_INFO = new Set(['--version', '-v', '--help', '-h', 'doctor', 'setup-token']);
 /** Right before a command: quotes and markup, then words that credit it, or an article that makes "claude plugin" plain English. */
 const CREDIT_LEAD =
-  /(?:\b(?:made|written|authored|created|implemented|coded|built|developed|drafted|prepared|produced|composed|assisted|powered)\s+(?:by|with|using|via|through)(?:\s+(?:the|an?))?|\bauthors?\s*:|-by\s*:)[\s`"'*_([]*$/i;
+  /(?:\b(?:made|written|authored|created|implemented|coded|built|developed|drafted|prepared|produced|composed|assisted|powered)\s+(?:by|with|using|via|through)(?:\s*:|\s+(?:the|an?))?|\bauthors?\s*:|-by\s*:)[\s`"'*_([]*$/i;
 const ARTICLE_LEAD = /\b(?:the|an?|our|my|your|this|that|its)\s+$/i;
 /** Right before a command: words that tell the reader to run it, or "tested with" at the start of a sentence. */
 const RUN_LEAD =
@@ -254,7 +254,8 @@ function namesClaude(text, at, word, more) {
   if (/(?:^|\n)[ \t]*(?:\$ )?$/.test(before) && (before.match(/^[ \t]*(?:```|~~~)/gm) ?? []).length % 2 === 1) return true;
   const near = before.length > 200 ? `.${before.slice(-200)}` : before;
   const span = near.endsWith('`');
-  if (manages && (span || (!ARTICLE_LEAD.test(near) && (group ? more : CLAUDE_INFO.has(word))))) return !CREDIT_LEAD.test(near);
+  const command = group ? more && !ARTICLE_LEAD.test(near) : CLAUDE_INFO.has(word);
+  if (manages && (span || command)) return !CREDIT_LEAD.test(near);
   return RUN_LEAD.test(near);
 }
 
@@ -1196,10 +1197,13 @@ const RG_OPTS = {
 
 /**
  * True when the shell may turn the word into several, or into none: outside quotes it holds a
- * variable, a command substitution, a brace list, or a glob that matches something in cwd.
+ * variable, a command substitution, a brace list, or a glob that matches something in cwd. Inside
+ * quotes only "$@" and "${list[@]}" do. PowerShell drops the quotes, and the grep of Git for Windows
+ * then expands braces and globs itself.
  */
-function maySplit(word, raw, cwd) {
-  const bare = raw.replace(/\\[\s\S]|'[^']*'|"(?:[^"\\]|\\[\s\S])*"/g, '');
+function maySplit(word, raw, cwd, ps) {
+  const bare = ps ? word : raw.replace(/\\[\s\S]|'[^']*'|"(?:[^"\\]|\\[\s\S])*"/g, (q) => /^".*\$(?:@|\{(?:@|\w+\[@))/s.exec(q) ? '$@' : '');
+  if (ps && /^@\w/.test(raw)) return true;
   if (/\$[\w{(@*#?!$-]|`/.test(bare)) return true;
   // What a brace list or a glob makes of an option starts like the option.
   if (bare.startsWith('-')) return false;
@@ -1209,15 +1213,15 @@ function maySplit(word, raw, cwd) {
 
 /**
  * The path arguments of a grep or rg command without its pattern, or null when the guard cannot tell
- * them apart: an option it does not know, or a pattern or value that may be more words than one.
+ * them apart: an option it does not know, a pattern or value that may be more words than one, or a
+ * variable that makes grep read its words in another way.
  */
-function searchPaths(b, cmd, cwd) {
-  const spec = b === 'rg' ? RG_OPTS : GREP_OPTS;
-  const o = parseOpts(cmd.argv.slice(1), spec);
+function searchPaths(o, spec, cmd, ctx, cwd) {
+  if (['POSIXLY_CORRECT', 'GREP_OPTIONS'].some((n) => (cmd.envAssignments?.[n] ?? ctx.env?.[n]) !== undefined)) return null;
   const known = (n) => (n.length === 1 ? spec.short.includes(n) || spec.shortFlags.includes(n) : spec.long.includes(n) || spec.longFlags.includes(n));
   if (![...o.flags].every(known)) return null;
   const paths = ['e', 'regexp', 'f', 'file'].some((n) => o.flags.has(n)) ? o.pos : o.pos.slice(1);
-  if (cmd.argv.some((a, k) => k > 0 && !paths.includes(a) && maySplit(a, cmd.rawArgv[k], cwd))) return null;
+  if (cmd.argv.some((a, k) => k > 0 && !paths.includes(a) && maySplit(a, cmd.rawArgv[k], cwd, cmd.dialect === 'powershell'))) return null;
   return paths;
 }
 
@@ -1233,7 +1237,7 @@ function isFolder(p, cwd) {
 /** Most names one glob may give; past that its folder is scanned as a whole. */
 const MAX_GLOB_NAMES = 5000;
 
-/** One name of a path with wildcards as a regex. In any case: file systems and the ranges of a locale differ. */
+/** A test for one name of a path with wildcards. A name counts when it matches in either reading of the case: file systems and the ranges of a locale differ. */
 function globName(seg) {
   const body = seg.replace(/\[([!^]?)(\]?[^\]]*)\]|[\s\S]/g, (c, not, set) => {
     if (set !== undefined) return `[${not ? '^' : ''}${set.replace(/[\\\]^[]/g, '\\$&')}]`;
@@ -1241,9 +1245,11 @@ function globName(seg) {
   });
   try {
     // A class such as [[:alpha:]] is not read: any name may match.
-    return /\[[:.=]/.test(seg) ? /^/ : new RegExp(`^${body}$`, 'is');
+    if (/\[[:.=]/.test(seg)) return () => true;
+    const res = ['s', 'is'].map((flags) => new RegExp(`^${body}$`, flags));
+    return (name) => res.some((re) => re.test(name));
   } catch {
-    return /^/;
+    return () => true;
   }
 }
 
@@ -1259,8 +1265,8 @@ function globIn(dir, seg, cwd) {
     }
   };
   if (seg !== '**') {
-    const re = globName(seg);
-    return read(dir).filter((e) => e.name === seg || re.test(e.name)).map((e) => join(e.name));
+    const fits = globName(seg);
+    return read(dir).filter((e) => e.name === seg || fits(e.name)).map((e) => join(e.name));
   }
   // dir and every folder below it, for the shells that read ** so (the others read it as *, which is part of that).
   const below = [dir];
@@ -1271,9 +1277,9 @@ function globIn(dir, seg, cwd) {
 }
 
 /**
- * The folders a recursive search reads for one path argument: none when it names files only, null when
- * the guard cannot tell (a variable, a path that is not there, a glob that matches nothing or may
- * climb: `.*` matches `..` in some shells).
+ * What a recursive search reads for one path argument: the folder, what a glob matches, nothing for
+ * one file (secretHit checks it by its name), null when the guard cannot tell (a variable, a path that
+ * is not there, a glob that matches nothing or may climb: `.*` matches `..` in some shells).
  */
 function searchedDirs(arg, cwd) {
   const found = isFolder(arg, cwd);
@@ -1294,7 +1300,7 @@ function searchedDirs(arg, cwd) {
   if (!at.length) return null;
   // A glob that only starts with a wildcard does not name node_modules and the like: skipped, as in any scan.
   const skips = /^[*?[]/.test(rest.at(-1));
-  return at.filter(([q, folder]) => folder && !(skips && SCAN_SKIP_DIRS.has(path.posix.basename(q)))).map(([q]) => q);
+  return at.filter(([q, folder]) => !(folder && skips && SCAN_SKIP_DIRS.has(path.posix.basename(q)))).map(([q]) => q);
 }
 
 function secretHit(arg, ctx, cwd) {
@@ -1305,7 +1311,7 @@ function secretHit(arg, ctx, cwd) {
   return null;
 }
 
-/** First secret file found under the folders (absolute paths; one bounded walk over all, level by level), or null. */
+/** First secret file among the given files and folders or below them (absolute paths; one bounded walk over all, level by level), or null. */
 export function findSecretUnder(dirs, ctx, { maxEntries = 5000, maxDepth = 6 } = {}) {
   const config = ctx.config;
   const opts = { cwd: ctx.cwd, root: ctx.repoRoot };
@@ -1363,6 +1369,11 @@ function evalSecrets(cmd, ctx, state, out) {
   // Recursive search that reads hidden or ignored files.
   if (isSearch) {
     const args = cmd.argv.slice(1);
+    const spec = b === 'rg' ? RG_OPTS : GREP_OPTS;
+    const o = parseOpts(args, spec);
+    // -f.env: pathArgs does not see a value attached to a short option.
+    const listed = (o.values.f ?? []).map((v) => v && secretHit(v, ctx, state.cwd)).find(Boolean);
+    if (listed) deny(listed);
     let reads = false;
     if (b === 'rg') {
       // A single -u already equals --no-ignore, and -. is --hidden: any such flag in any single-dash cluster counts.
@@ -1375,7 +1386,7 @@ function evalSecrets(cmd, ctx, state, out) {
     }
     if (reads) {
       // Each path by the folders it reads; without a path, the current folder.
-      const paths = cmd.fromXargs ? null : searchPaths(b, cmd, state.cwd);
+      const paths = cmd.fromXargs ? null : searchPaths(o, spec, cmd, ctx, state.cwd);
       const places = (paths ?? []).map((p) => [p, searchedDirs(p, state.cwd)]);
       const placed = paths && places.every(([, dirs]) => dirs);
       // What the guard cannot place: any word that is a folder may be searched, and without one the current folder.

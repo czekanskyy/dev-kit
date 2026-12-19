@@ -351,6 +351,7 @@ describe('CLAUDE.md and a command of the claude CLI are names, not attribution',
     "git commit -m 'Document `claude mcp`, `claude plugin --help` and `claude auth`'",
     "git commit -m 'Name `claude stop`, `claude logs`, `claude attach <id>`, `claude rm abc`, `claude respawn --all`, `claude import`, `claude purge` and `claude gateway`'",
     'git commit -m "Check claude --version and claude -h first"',
+    'git commit -m "Read the claude --version output without its suffix"',
     "git commit -m 'Start `claude agents` from the menu, then run `claude --resume`'",
     "git commit -m 'Run `claude ultrareview` before the merge'",
     "gh pr create --title x --body-file - <<'EOF'\nImplemented the importer. Steps:\n\n```\nnpm ci\nclaude -p --model opus\n$ claude update\n```\nEOF",
@@ -395,6 +396,7 @@ describe('CLAUDE.md and a command of the claude CLI are names, not attribution',
     'git commit -m "Made with the claude plugin superflow"',
     'git commit -m "Made with claude plugin superflow"',
     "git commit -m 'Created with `claude mcp`'",
+    "git commit -m 'Made with: `claude plugin init`'",
     'git commit -m "Reviewed by the claude plugin superflow"',
     'git commit -m "Let claude update the snapshots"',
     'git commit -m "Had claude install the missing packages"',
@@ -1214,6 +1216,9 @@ describe('a recursive search reads the paths it names, and the current folder on
   put('apple.md');
   put('node_modules/pkg/key.pem');
   put('docs/routes/$post.tsx');
+  put('apps/web/server.key');
+  put('infra/prod/tls.key');
+  put('infra/prod/main.tf');
   put('apps/web/src/a.ts');
   put('apps/api/src/b.ts');
   put('apps/api/.cfg/.env', 'X=1\n');
@@ -1245,6 +1250,7 @@ describe('a recursive search reads the paths it names, and the current folder on
     "grep -rn '{x,apps}' README.md",
     'grep -rn "a*" README.md',
     'grep -rn "$X" README.md',
+    'grep -rn "user[@]host" README.md',
     'grep -rn x$ README.md',
     'grep -rn x{2} README.md',
     'grep -rn foo.*bar README.md',
@@ -1262,6 +1268,7 @@ describe('a recursive search reads the paths it names, and the current folder on
     'grep -rn x apps/*/src/*.ts',
     'grep -rn x apps/**/*.ts',
     'grep -rn x apps/*/page.tsx',
+    'grep -rn x infra/*/*.tf',
     'grep -rn x [A-Z]*.md',
     'grep -rn x apps/[a-c]*/src',
     'grep -rn x apps/[[:alpha:]]*/src',
@@ -1273,7 +1280,7 @@ describe('a recursive search reads the paths it names, and the current folder on
     'grep -rn x docs [A-Z]*.md',
     'grep -rn x docs apps/**/*.ts',
     // a glob that only starts with a wildcard skips node_modules, as a search of the current folder does
-    'grep -rn x [!a]*',
+    'grep -rn x [!ai]*',
     // a star does not match hidden names
     'grep -rn x apps/api/*',
     // the same line serves rg with a flag that reads hidden or ignored files
@@ -1325,6 +1332,14 @@ describe('a recursive search reads the paths it names, and the current folder on
     'grep -rn x apps/api/.c*',
     'grep -rn x docs/map.md a*',
     'grep -rn x docs apps/w*',
+    // a glob whose last name matches a secret file, not a folder
+    'grep -rn x apps/*/.env*',
+    'cd apps && grep -rn x */.env*',
+    'grep -rn x apps/**/.env*',
+    'grep -rn x infra/*/*',
+    'grep -rn x infra/*/tls.*',
+    'grep -rn x apps/web/[!z]*',
+    'rg --hidden x apps/*/.env*',
     // folders a search of the current folder skips, but the glob names
     'grep -rn x node_modules*',
     'grep -rn x node_modules/p*',
@@ -1339,6 +1354,18 @@ describe('a recursive search reads the paths it names, and the current folder on
     'grep -rn docs',
     'grep -rn x docs/*/../../apps',
     'grep -rn x [!d]*',
+    // a negated class leaves out one case only, and other locales order the letters otherwise
+    'grep -rn x [!AI]*',
+    // the file of patterns is read too
+    'grep -rn -f.env README.md',
+    'grep -rnf.env README.md',
+    // quoted, and still several words
+    'grep -rn "${a[@]}" README.md',
+    'grep -rn "$@" README.md',
+    'rg -uf.env README.md',
+    // a variable that changes how grep reads its words
+    'POSIXLY_CORRECT=1 grep -rn README.md -e apps README.md',
+    'GREP_OPTIONS="-e x" grep -rn apps README.md',
     'grep -rn x apps/w[!x]b',
     // a secret file named as the path
     'grep -rn x apps/web/.env',
@@ -1382,6 +1409,10 @@ describe('a recursive search reads the paths it names, and the current folder on
     assert.match(reason('grep -rn x docs/map.md apps'), /^grep over "apps" would read a secret file/);
     assert.match(reason('grep -rn x'), /^grep over "\." would read a secret file/);
     assert.match(reason('grep -rn x docs/* apps/w*'), /^grep over "apps\/w\*" would read a secret file/);
+  });
+  test('a variable that changes how grep reads its words counts when the session has it set', () => {
+    assert.equal(run('grep -rn README.md -e apps README.md'), 'allow');
+    assert.equal(run('grep -rn README.md -e apps README.md', { env: { POSIXLY_CORRECT: '1' } }), 'deny');
   });
   test('paths are read against the folder an earlier cd entered', () => {
     assert.equal(run('cd docs && grep -rn x map.md'), 'allow');
@@ -1429,6 +1460,11 @@ describe('a recursive search reads the paths it names, and the current folder on
   });
   test('PowerShell paths', () => {
     const ps = (c) => evaluateBash(c, { cwd: repo, config: cfg, exec: mockExec(), branch: 'feature/x', tmpDir: FAKE_TMP, env: {}, dialect: 'powershell' })?.decision ?? 'allow';
+    // PowerShell drops the quotes, and grep.exe of Git for Windows expands braces and globs itself
+    assert.equal(ps("grep -rn '{x,apps}' README.md"), 'deny');
+    assert.equal(ps('grep -rn @words README.md'), 'deny');
+    assert.equal(ps("grep -rn 'x y' README.md"), 'allow');
+    assert.equal(ps('grep -rn x apps/*/.env*'), 'deny');
     assert.equal(ps('grep -rn x docs/map.md'), 'allow');
     assert.equal(ps('grep -rn x docs/map.md,apps'), 'deny');
     assert.equal(ps('grep -rn x $dir'), 'deny');
