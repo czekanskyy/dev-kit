@@ -368,6 +368,8 @@ describe('CLAUDE.md and a command of the claude CLI are names, not attribution',
     "git commit -m 'Implemented entirely using `claude -p`'",
     'git commit -m "Built with claude agents"',
     'git commit -m "Author: claude --print"',
+    'git commit -m "Made with help from claude -p"',
+    'git commit -m "Written with the help of claude -p"',
     'git commit -m "Co-Author: claude -p"',
     'git commit -m "Authored-by: claude -p"',
     'git commit -m "Reviewed-by: claude -p"',
@@ -1170,6 +1172,7 @@ describe('a recursive search reads the paths it names, and the current folder on
   put('apps/web/.env', 'X=1\n');
   put('apps/web/page.tsx');
   put('apps/notes.md');
+  put('apple.md');
   put('node_modules/pkg/key.pem');
   const cfg = configFor(repo);
   const run = (c, opts = {}) => check(c, { cwd: repo, config: cfg, ...opts });
@@ -1195,6 +1198,16 @@ describe('a recursive search reads the paths it names, and the current folder on
     'grep -rn apps docs/map.md',
     'grep -rn . docs/map.md',
     'grep -rn apps docs',
+    // a pattern the shell hands over as one word
+    "grep -rn '{x,apps}' README.md",
+    'grep -rn "a*" README.md',
+    'grep -rn "$X" README.md',
+    'grep -rn x$ README.md',
+    'grep -rn x{2} README.md',
+    'grep -rn foo.*bar README.md',
+    'grep -rn \\$X README.md',
+    'grep -rn --include=*.{md,txt} x README.md',
+    'grep -rn "^export function ${name}" README.md',
     // a glob: the folders it matches, or the folder above a wildcard in the middle
     'grep -rn x docs/*',
     'grep -rn x docs/**/*.md',
@@ -1265,6 +1278,19 @@ describe('a recursive search reads the paths it names, and the current folder on
     'grep -rn x --some-new-option docs/map.md',
     'rg --hidden x --some-new-option docs/map.md',
     'rg --hidden --files apps',
+    // an unquoted pattern or value that the shell turns into more words, or none: one of them is a path
+    'grep -rn {x,apps} README.md',
+    'grep -rn a* README.md',
+    'grep -rn [ax]p?s README.md',
+    'grep -rn [!z]pp* README.md',
+    'grep -rn -e a* README.md',
+    'grep -rn --include {x,y,apps} README.md',
+    'grep -rn $X README.md',
+    'grep -rn $(cat words) README.md',
+    'grep -rn `cat words` README.md',
+    'grep -rn $OPTS x README.md',
+    'grep -rn --include=$X x README.md',
+    'rg --hidden {x,apps} README.md',
     'echo a | xargs grep -rn x',
     'echo . | xargs grep -rn x docs/map.md',
     'find . -name "*.md" -exec grep -rn x {} +',
@@ -1312,6 +1338,7 @@ describe('a recursive search reads the paths it names, and the current folder on
     assert.equal(ps('grep -rn x docs/map.md'), 'allow');
     assert.equal(ps('grep -rn x docs/map.md,apps'), 'deny');
     assert.equal(ps('grep -rn x $dir'), 'deny');
+    assert.equal(ps('grep -rn $words docs/map.md'), 'deny');
   });
 });
 cases('secret uploads denied whatever the host', 'deny', [

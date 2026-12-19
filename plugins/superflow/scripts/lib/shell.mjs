@@ -15,7 +15,7 @@ export function baseName(cmd) {
 
 /**
  * Splits a command line into simple commands.
- * Returns [{argv, raw, envAssignments, heredoc, herestring, redirects, wrappers,
+ * Returns [{argv, rawArgv (the same words as written, quotes included), raw, envAssignments, heredoc, herestring, redirects, wrappers,
  *           fromXargs, fromFind, pipeline, pipeIndex, depth}]
  * Commands found inside $(...), backticks, <(...), bash -c, eval, find -exec and
  * here-documents fed to a shell are included as separate entries.
@@ -566,6 +566,7 @@ function finalize(rc, state) {
   const argv = words.map((w) => w.value);
   const cmd = {
     argv,
+    rawArgv: words.map((w) => w.raw),
     raw: rc.raw ?? '',
     envAssignments,
     heredoc: rc.heredoc,

@@ -51,7 +51,7 @@ const CLAUDE_NAMES =
   /\b(?:CLAUDE|claude)(?:\.local)?\.md\b|\bclaude +(?:(?:plugins?|mcp|auth|auto-mode) +[a-z]|(?:doctor|install|setup-token|update|upgrade)\b|(agents\b|--?[a-z]))/g;
 /** The words before a command that make it the author of the text: "made with `claude -p`", "Author: claude -p". */
 const AUTHOR_LEAD =
-  /(?:\b(?:made|written|authored|created|implemented|coded|built|developed|drafted|prepared|produced|composed|assisted|powered)\b[^.\n]{0,20}?\b(?:by|with|using|via|through)|\bauthors?:)[\s:`"'*_([]*$/i;
+  /(?:\b(?:made|written|authored|created|implemented|coded|built|developed|drafted|prepared|produced|composed|assisted|powered)\b[^.\n]{0,20}?\b(?:by|with|using|via|through|from|help of)|\bauthors?:)[\s:`"'*_([]*$/i;
 /** `claude agents` and a command with an option are sessions that can write code, so a plain "by" is enough. */
 const BY_LEAD = /\bby[\s:`"'*_([]*$/i;
 
@@ -1179,13 +1179,31 @@ const RG_OPTS = {
   ],
 };
 
-/** The path arguments of a grep or rg command without its pattern, or null when it uses an option the guard cannot place. */
-function searchPaths(b, args) {
+/**
+ * True when the shell may turn the word into several, or into none: outside quotes it holds a
+ * variable, a command substitution, a brace list, or a glob that matches something in cwd.
+ */
+function maySplit(word, raw, cwd) {
+  const bare = raw.replace(/\\[\s\S]|'[^']*'|"(?:[^"\\]|\\[\s\S])*"/g, '');
+  if (/\$[\w{(@*#?!$-]|`/.test(bare)) return true;
+  // What a brace list or a glob makes of an option starts like the option.
+  if (bare.startsWith('-')) return false;
+  if (/\{[^}]*(,|\.\.)/.test(bare)) return true;
+  return /[*?[]/.test(bare) && (/\[|[*?].*\//.test(bare) || expandArgGlob(word, cwd).length > 1);
+}
+
+/**
+ * The path arguments of a grep or rg command without its pattern, or null when the guard cannot tell
+ * them apart: an option it does not know, or a pattern or value that may be more words than one.
+ */
+function searchPaths(b, cmd, cwd) {
   const spec = b === 'rg' ? RG_OPTS : GREP_OPTS;
-  const o = parseOpts(args, spec);
+  const o = parseOpts(cmd.argv.slice(1), spec);
   const known = (n) => (n.length === 1 ? spec.short.includes(n) || spec.shortFlags.includes(n) : spec.long.includes(n) || spec.longFlags.includes(n));
   if (![...o.flags].every(known)) return null;
-  return ['e', 'regexp', 'f', 'file'].some((n) => o.flags.has(n)) ? o.pos : o.pos.slice(1);
+  const paths = ['e', 'regexp', 'f', 'file'].some((n) => o.flags.has(n)) ? o.pos : o.pos.slice(1);
+  if (cmd.argv.some((a, k) => k > 0 && !paths.includes(a) && maySplit(a, cmd.rawArgv[k], cwd))) return null;
+  return paths;
 }
 
 /** True for a folder, false for a file, null when nothing is there. */
@@ -1303,8 +1321,8 @@ function evalSecrets(cmd, ctx, state, out) {
     }
     if (reads) {
       // The current folder is searched when no path is given. The guard also falls back to it when it
-      // cannot tell: an option it does not know, a path it cannot place, or more paths from xargs.
-      const places = cmd.fromXargs ? undefined : searchPaths(b, args)?.map((p) => searchedDirs(p, state.cwd));
+      // cannot tell: words it cannot sort (searchPaths), a path it cannot place, or more paths from xargs.
+      const places = cmd.fromXargs ? undefined : searchPaths(b, cmd, state.cwd)?.map((p) => searchedDirs(p, state.cwd));
       const dirs = places ? places.flatMap((d) => d ?? []) : pathArgs(cmd.argv).filter((p) => isFolder(p, state.cwd));
       const filesOnly = places?.length > 0 && places.every(Boolean);
       const targets = dirs.length || filesOnly ? dirs : ['.'];
